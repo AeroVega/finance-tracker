@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateLedger} from '../js/canonical-import.mjs';
+import {applyFinancialEvent, validateLedger} from '../js/canonical-import.mjs';
 import {assertCanonicalLedgerTransition} from '../js/canonical-history.mjs';
 import {categoryCatalog} from '../js/category-catalog.mjs';
 import {applyCategoryEvents} from '../js/category-records.mjs';
@@ -72,6 +72,17 @@ test('implied categories keep their IDs and land on the list that uses them', ()
   assert.equal(catalog.get('groceries').direction, 'spending');
   assert.equal(catalog.get('salary').builtIn, false);
   assert.ok(catalog.choices('income').some(item => item.id === 'paycheck'));
+});
+
+test('existing category IDs remain editable when they are not generated slugs', () => {
+  const activityId = recipe.ledger.events.find(event => event.eventType === 'classification' && event.activityKind === 'spending').activityId;
+  const ledger = applyFinancialEvent(recipe.ledger, {type:'classification', activityId,
+    activityKind:'spending', categoryId:'Work Lunches', commandId:'legacy-work-lunches'}, options);
+  assert.equal(categoryCatalog(ledger).get('Work Lunches').label, 'Work Lunches');
+  const edited = apply(ledger, {type:'define', categoryId:'Work Lunches', label:'Team meals', direction:'spending'});
+  assert.equal(categoryCatalog(edited).get('Work Lunches').label, 'Team meals');
+  const deleted = apply(edited, {type:'delete', categoryId:'Work Lunches'});
+  assert.equal(categoryCatalog(deleted).get('Work Lunches'), null);
 });
 
 test('a deleted category sends its transactions to Needs review and out of category totals', () => {
