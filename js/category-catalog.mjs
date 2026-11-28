@@ -76,7 +76,7 @@ function replay(ledger, ids = new Set(), commands = new Map()) {
       typeof e.categoryId !== 'string' || e.categoryId.length > 200 || !CATEGORY_ID.test(e.categoryId) ||
       typeof e.label !== 'string' || !e.label.trim() || e.label !== e.label.trim() || e.label.length > LABEL_MAX ||
       !DIRECTIONS.includes(e.direction) || typeof e.deleted !== 'boolean' ||
-      (e.parentId !== null && (typeof e.parentId !== 'string' || !CATEGORY_ID.test(e.parentId)))) fail('invalid-category-event');
+      (e.parentId !== null && typeof e.parentId !== 'string')) fail('invalid-category-event');
     seenIds.add(e.eventId); seenCommands.add(e.commandId);
     if (retired.has(e.categoryId)) fail('retired-category');
     const current = defs.get(e.categoryId);
