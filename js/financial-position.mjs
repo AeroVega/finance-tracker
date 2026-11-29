@@ -1,7 +1,7 @@
 import {validateKnownLedger as validateLedger,getEffectiveActivities} from './canonical-import.mjs';
 import {isCalendarDate,exactSignedDecimal} from './import-reconciliation.mjs';
 import {canonicalizeJcs} from './transaction-protocol.mjs';
-import {LIABILITY_TYPES,INVESTMENT_TYPES,SUPPORTED_HOLDINGS,exactAmount,addExact,negateExact,equalExact,monthBounds,selectBalance,supportsBalanceAnchor} from './financial-position-contract.mjs';
+import {LIABILITY_TYPES,INVESTMENT_TYPES,SUPPORTED_HOLDINGS,exactAmount,addExact,negateExact,equalExact,negativeExact,monthBounds,selectBalance,supportsBalanceAnchor} from './financial-position-contract.mjs';
 
 const fail=message=>{throw new TypeError(message);};
 const eventsFor=ledger=>ledger.positionEvents??[];
@@ -14,7 +14,7 @@ function selectedAccounts(ledger,accountIds) {
   return accountIds.map(id=>ledger.accounts.find(a=>a.accountId===id)??fail('unknown-position-account'));
 }
 function commandPayload(command,account) {
-  const {type,commandId,accountId,...data}=structuredClone(command);
+  const {type,commandId,accountId,...data}=structuredClone(command);delete data.eventId;
   if(type==='balance-snapshot') {data.currency=account.currency;data.amountText=exactAmount(data.amountText,account.currency);}
   if(type==='holdings-snapshot') {data.currency=account.currency;data.scope??='partial';data.holdings=data.holdings.map(h=>({...h,valueText:exactAmount(h.valueText,account.currency)}));}
   if(type==='reconciliation') {data.method??='cash-rollforward';data.scope??='account-total';data.components=(data.components??[]).map(c=>({...c,amountText:exactAmount(c.amountText,account.currency)}));}
@@ -32,10 +32,93 @@ export function applyPositionEvent(ledger,command,options={}) {
     return structuredClone(ledger);
   }
   const next=structuredClone(ledger);
-  const event={...payload,eventId:(options.idFactory??(()=>globalThis.crypto.randomUUID()))(),recordedAt:typeof options.now==='function'?options.now():options.now??new Date().toISOString(),appendOnly:true};
+  const event={...payload,eventId:command.eventId??(options.idFactory??(()=>globalThis.crypto.randomUUID()))(),recordedAt:typeof options.now==='function'?options.now():options.now??new Date().toISOString(),appendOnly:true};
   (next.positionEvents??=[]).push(event);
   validateLedger(next);
   return next;
+}
+
+const nextDate=date=>{const value=new Date(date+'T00:00:00.000Z');value.setUTCDate(value.getUTCDate()+1);return value.toISOString().slice(0,10);};
+function covers(runs,start,end) {
+  let next=start;
+  for(const run of [...runs].sort((a,b)=>a.declaredCoverage.start.localeCompare(b.declaredCoverage.start))) {
+    const interval=run.declaredCoverage;if(interval.end<next)continue;if(interval.start>next)return false;
+    if(interval.end>=end)return true;next=nextDate(interval.end);
+  }
+  return false;
+}
+function monthBefore(date) {
+  const value=new Date(date.slice(0,7)+'-01T00:00:00.000Z');value.setUTCDate(0);return value.toISOString().slice(0,7);
+}
+
+// Backfill is a provisional roll-back from one selected, non-derived balance.
+// It refuses gaps and unresolved activity, and never creates reconciliation events.
+export function planCashBalanceBackfill(ledger,{accountId,anchorEventId,idFactory=()=>globalThis.crypto.randomUUID()}={}) {
+  validateLedger(ledger);
+  const account=ledger.accounts.find(value=>value.accountId===accountId);
+  if(!account)fail('unknown-position-account');
+  if(!['checking','savings','credit-card'].includes(account.accountType))return {commands:[],snapshots:[],reason:'unsupported-backfill-account'};
+  const events=eventsFor(ledger),anchor=events.find(event=>event.eventId===anchorEventId&&event.eventType==='balance-snapshot'&&event.accountId===accountId);
+  if(!anchor||anchor.basis==='derived')return {commands:[],snapshots:[],reason:'backfill-anchor-required'};
+  const selected=selectBalance(events,accountId,anchor.effectiveDate);
+  if(selected.conflict||!supportsBalanceAnchor(selected,anchor.eventId))return {commands:[],snapshots:[],reason:'backfill-anchor-conflict'};
+  const runs=ledger.imports.filter(run=>run.accountId===accountId);
+  if(!covers(runs,anchor.effectiveDate,anchor.effectiveDate))return {commands:[],snapshots:[],reason:'backfill-coverage-does-not-reach-anchor'};
+  const connected=[...runs].map(run=>run.declaredCoverage).sort((a,b)=>a.start.localeCompare(b.start));
+  let connectedStart=null,connectedEnd=null;
+  for(const interval of connected) {
+    if(connectedEnd===null||interval.start>nextDate(connectedEnd)) {connectedStart=interval.start;connectedEnd=interval.end;}
+    else if(interval.end>connectedEnd)connectedEnd=interval.end;
+    if(connectedStart<=anchor.effectiveDate&&connectedEnd>=anchor.effectiveDate)break;
+  }
+  if(!connectedStart||connectedEnd<anchor.effectiveDate)return {commands:[],snapshots:[],reason:'backfill-coverage-does-not-reach-anchor'};
+  const activities=getEffectiveActivities(ledger).filter(activity=>activity.accountId===accountId&&activity.active);
+  const observations=ledger.observations.filter(observation=>observation.accountId===accountId);
+  if(observations.some(observation=>!isCalendarDate(observation.candidate.effectiveDate)||(observation.candidate.postedDate!==null&&!isCalendarDate(observation.candidate.postedDate))))return {commands:[],snapshots:[],reason:'backfill-unknown-source-date'};
+  const earliestDate=connectedStart;
+  if(observations.some(observation=>!observation.resolved&&['review','rejected'].includes(observation.disposition)&&[observation.candidate.effectiveDate,observation.candidate.postedDate].some(date=>date&&date>=earliestDate&&date<=anchor.effectiveDate)))return {commands:[],snapshots:[],reason:'backfill-unresolved-source'};
+  for(const activity of activities) {
+    const date=movementDate(activity);
+    if(date===null) return {commands:[],snapshots:[],reason:'backfill-unknown-source-date'};
+    if(date<earliestDate||date>anchor.effectiveDate)continue;
+    if(!['posted','corrected'].includes(activity.lifecycleStatus))return {commands:[],snapshots:[],reason:activity.lifecycleStatus==='pending'?'backfill-pending-activity':'backfill-unresolved-activity'};
+    if(activity.activityKind==='refund'&&activity.postedDate===null)return {commands:[],snapshots:[],reason:'backfill-refund-posting-date-required'};
+    if(exactSignedDecimal(activity)===null||activity.currency!==account.currency)return {commands:[],snapshots:[],reason:'backfill-unknown-activity-amount'};
+  }
+  const commands=[],snapshots=[];let current=anchor,working=ledger,month=monthBefore(anchor.effectiveDate),coveredMonths=0;
+  for(let count=0;count<2400;count++,month=monthBefore(month+'-01')) {
+    const bounds=monthBounds(month);
+    if(bounds.end>=anchor.effectiveDate||bounds.start<connectedStart||!covers(runs,bounds.start,bounds.end))break;
+    coveredMonths++;
+    const opening=nextDate(bounds.end),movementActivities=activities.filter(activity=>movementDate(activity)>=opening&&movementDate(activity)<=current.effectiveDate);
+    let movement='0';for(const activity of movementActivities)movement=addExact(movement,account.accountType==='credit-card'?negateExact(exactSignedDecimal(activity)):exactSignedDecimal(activity));
+    const amountText=exactAmount(addExact(current.amountText,negateExact(movement)),account.currency);
+    if(account.accountType==='credit-card'&&negativeExact(amountText))return {commands,snapshots,reason:'backfill-negative-liability'};
+    const exactDateEvents=eventsFor(working).filter(event=>event.accountId===accountId&&['balance-snapshot','balance-resolution'].includes(event.eventType)&&event.effectiveDate===bounds.end);
+    const atDate=selectBalance(exactDateEvents,accountId,bounds.end);
+    if(atDate.conflict)return {commands,snapshots,reason:'backfill-existing-balance-conflict'};
+    let refreshExisting=false;
+    if(atDate.selected) {
+      const stale=atDate.selected.basis==='derived'&&!derivedBalanceFresh(working,atDate.selected,activities);
+      if(stale) {
+        if(atDate.candidates.some(event=>event.basis!=='derived'))return {commands,snapshots,reason:'backfill-stale-existing-estimate'};
+        refreshExisting=true;
+      } else {
+        if(!equalExact(atDate.selected.amountText,amountText))return {commands,snapshots,reason:'backfill-existing-balance-differs'};
+        current=atDate.selected;continue;
+      }
+    }
+    const eventId=idFactory(),command={type:'balance-snapshot',commandId:idFactory(),eventId,accountId,effectiveDate:bounds.end,amountText,basis:'derived',source:{kind:'manual',reference:`Calculated from balance on ${current.effectiveDate}`},derivation:{anchorEventId:current.eventId,movementStart:opening,movementEnd:current.effectiveDate,movementAmountText:exactAmount(movement,account.currency),activityIds:movementActivities.map(activity=>activity.activityId)}};
+    working=applyPositionEvent(working,command);
+    commands.push(command);snapshots.push({effectiveDate:bounds.end,amountText,currency:account.currency,movementStart:opening,movementEnd:current.effectiveDate,activityCount:movementActivities.length,refreshed:refreshExisting});
+    if(refreshExisting) {
+      const candidateEventIds=eventsFor(working).filter(event=>event.eventType==='balance-snapshot'&&event.accountId===accountId&&event.effectiveDate===bounds.end).map(event=>event.eventId);
+      const resolution={type:'balance-resolution',commandId:idFactory(),eventId:idFactory(),accountId,effectiveDate:bounds.end,selectedEventId:eventId,candidateEventIds,reason:`Refreshed by backfill from the selected balance on ${anchor.effectiveDate} using current posted activity.`};
+      working=applyPositionEvent(working,resolution);commands.push(resolution);
+    }
+    current=working.positionEvents.find(event=>event.eventId===eventId);
+  }
+  return {commands,snapshots,reason:commands.length?'backfill-ready':coveredMonths?'backfill-no-new-estimates':'backfill-no-covered-months'};
 }
 function sameHoldings(left,right) {
   if(left.scope!==right.scope||left.holdings.length!==right.holdings.length)return false;
@@ -71,6 +154,7 @@ export function buildFinancialPosition(ledger,{asOf,accountIds}={}) {
     const role=LIABILITY_TYPES.includes(account.accountType)?'liability':['checking','savings',...INVESTMENT_TYPES].includes(account.accountType)?'asset':'unknown';
     const reasons=[];
     if(!balance)reasons.push(selection.conflict?'conflicting-balances':'missing-balance');
+    if(balance?.basis==='derived')reasons.push(derivedBalanceFresh(ledger,balance,activities)?'provisional-balance':'stale-derived-balance');
     if(role==='unknown')reasons.push('unknown-account-scope');
     const ageDays=balance?(Date.parse(asOf)-Date.parse(balance.effectiveDate))/86400000:null;
     const stale=ageDays!==null&&ageDays>35;if(stale)reasons.push('stale-balance');
@@ -116,6 +200,22 @@ function declaredMonth(runs,start,end) {
   }
   return false;
 }
+function derivedBalanceFresh(ledger,event,activities,seen=new Set()) {
+  if(event.basis!=='derived')return true;
+  if(seen.has(event.eventId))return false;
+  seen.add(event.eventId);
+  const d=event.derivation,anchor=eventsFor(ledger).find(value=>value.eventId===d?.anchorEventId&&value.eventType==='balance-snapshot');
+  if(!anchor||!derivedBalanceFresh(ledger,anchor,activities,seen))return false;
+  const anchorSelection=selectBalance(eventsFor(ledger),event.accountId,anchor.effectiveDate);
+  if(!supportsBalanceAnchor(anchorSelection,anchor.eventId))return false;
+  if(ledger.observations.some(observation=>observation.accountId===event.accountId&&(!isCalendarDate(observation.candidate.effectiveDate)||(observation.candidate.postedDate!==null&&!isCalendarDate(observation.candidate.postedDate))||(!observation.resolved&&['review','rejected'].includes(observation.disposition)&&[observation.candidate.effectiveDate,observation.candidate.postedDate].some(date=>date&&date>=d.movementStart&&date<=d.movementEnd)))))return false;
+  if(activities.some(activity=>activity.accountId===event.accountId&&activity.active&&movementDate(activity)===null))return false;
+  const movement=activities.filter(activity=>activity.accountId===event.accountId&&activity.active&&movementDate(activity)!==null&&movementDate(activity)>=d.movementStart&&movementDate(activity)<=d.movementEnd);
+  if(movement.some(activity=>!['posted','corrected'].includes(activity.lifecycleStatus)||exactSignedDecimal(activity)===null||activity.currency!==event.currency||(activity.activityKind==='refund'&&activity.postedDate===null)))return false;
+  const movementAmount=movement.reduce((sum,activity)=>addExact(sum,LIABILITY_TYPES.includes(ledger.accounts.find(account=>account.accountId===event.accountId)?.accountType)?negateExact(exactSignedDecimal(activity)):exactSignedDecimal(activity)),'0');
+  const ids=movement.map(activity=>activity.activityId).sort(),recorded=[...d.activityIds].sort();
+  return canonicalizeJcs(ids)===canonicalizeJcs(recorded)&&equalExact(movementAmount,d.movementAmountText)&&equalExact(event.amountText,addExact(anchor.amountText,negateExact(movementAmount)));
+}
 export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
   validateLedger(ledger);const {start,end,opening}=monthBounds(month),selected=selectedAccounts(ledger,accountIds),events=eventsFor(ledger),activities=getEffectiveActivities(ledger);
   const accounts=selected.map(account=>{
@@ -137,12 +237,19 @@ export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
     if(inMonth.some(a=>a.lifecycleStatus==='pending'))reasons.push('pending-activity');
     if(inMonth.some(a=>['posted','corrected'].includes(a.lifecycleStatus)&&(exactSignedDecimal(a)===null||a.currency!==account.currency)))reasons.push('unknown-activity-amount');
     let discrepancy=null;
-    if(!request)reasons.push('reconciliation-required');
+    if(!request) {
+      reasons.push('reconciliation-required');
+      const openingSelection=selectBalance(events,account.accountId,opening),closingSelection=selectBalance(events,account.accountId,end);
+      const derived=[openingSelection.selected,closingSelection.selected].filter(event=>event?.basis==='derived');
+      if(derived.length)reasons.push(derived.some(event=>!derivedBalanceFresh(ledger,event,activities))?'stale-derived-balance':'derived-balance-anchor');
+    }
     else {
       const open=selectBalance(events,account.accountId,opening),close=selectBalance(events,account.accountId,end);
       if(open.conflict||close.conflict)reasons.push('conflicting-balance-anchors');
       if(!supportsBalanceAnchor(open,request.openingBalanceEventId)||!supportsBalanceAnchor(close,request.closingBalanceEventId))reasons.push('superseded-balance-anchors');
       const first=events.find(e=>e.eventId===request.openingBalanceEventId),last=events.find(e=>e.eventId===request.closingBalanceEventId);
+      const derivedAnchors=[first,last].filter(event=>event?.basis==='derived');
+      if(derivedAnchors.length)reasons.push(derivedAnchors.some(event=>!derivedBalanceFresh(ledger,event,activities))?'stale-derived-balance':'derived-balance-anchor');
       let movement='0';
       if(request.method==='cash-rollforward') {
         if(!['checking','savings','credit-card'].includes(account.accountType))reasons.push('unsupported-reconciliation-method');
@@ -162,8 +269,9 @@ export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
       if(holdings)reasons.push(...holdings.reasons.filter(r=>r!=='partial-holdings'));
     }
     const unique=[...new Set(reasons)],complete=unique.length===0;
+    const provisional=unique.includes('derived-balance-anchor')&&unique.every(r=>['reconciliation-required','missing-declared-coverage','derived-balance-anchor'].includes(r));
     const blocking=unique.some(r=>!['reconciliation-required','missing-declared-coverage'].includes(r));
-    return {accountId:account.accountId,state:complete?'reconciled-complete':blocking||request?'incomplete':observed?'observed':declared?'declared':'incomplete',declared,observed,complete,reasons:unique,openingBalanceEventId:request?.openingBalanceEventId??null,closingBalanceEventId:request?.closingBalanceEventId??null,discrepancy};
+    return {accountId:account.accountId,state:complete?'reconciled-complete':provisional?'provisional':blocking||request?'incomplete':observed?'observed':declared?'declared':'incomplete',declared,observed,complete,reasons:unique,openingBalanceEventId:request?.openingBalanceEventId??null,closingBalanceEventId:request?.closingBalanceEventId??null,discrepancy};
   });
   const reasons=[...new Set(accounts.flatMap(a=>a.reasons))];if(!accounts.length)reasons.push('empty-account-scope');
   return {month,accounts,complete:reasons.length===0,reasons};

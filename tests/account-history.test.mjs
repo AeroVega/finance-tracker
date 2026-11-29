@@ -43,6 +43,7 @@ test('state mapping separates procedural gaps from problems that need a fix', ()
   assert.equal(coverageState({...base, reasons:['reconciliation-required', 'missing-declared-coverage']}), 'none');
   assert.equal(coverageState({...base, declared:true, reasons:['reconciliation-required']}), 'declared');
   assert.equal(coverageState({...base, declared:true, observed:true, reasons:['reconciliation-required']}), 'imported');
+  assert.equal(coverageState({...base, state:'provisional', declared:true, reasons:['reconciliation-required','derived-balance-anchor']}), 'provisional');
   assert.equal(coverageState({...base, observed:true, reasons:['reconciliation-required', 'pending-activity']}), 'needs-fix');
   assert.equal(coverageState({...base, reasons:['balance-discrepancy']}), 'needs-fix');
 });

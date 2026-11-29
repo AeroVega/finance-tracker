@@ -8,7 +8,7 @@ This milestone adds dated balances, dated holdings evidence, explicit balance-co
 
 Transaction imports remain evidence of activity. The supported Fidelity history CSV is not a holdings or account-valuation export. A trade price, quantity, dividend, contribution or running sum of transactions must not become an invented market value. The existing CSV parser does not gain an unsupported balance/holdings importer in this milestone.
 
-Every balance has an account, effective date, exact amount, account currency, basis and source reference. Statements, provider evidence and explicit manual records remain distinguishable. References in the bundled fixture are deliberately invented. Agents must not substitute actual account identifiers or financial records in code, tests, screenshots or public PR material.
+Every balance has an account, effective date, exact amount, account currency, basis and source reference. Statement, provider and manual records remain distinguishable from derived estimates. References in the bundled fixture are deliberately invented. Agents must not substitute actual account identifiers or financial records in code, tests, screenshots or public PR material.
 
 ## Point-in-time rules
 
@@ -28,6 +28,14 @@ For each account/month the model checks declared coverage, unresolved observatio
 
 Bank and credit-card reconciliation uses the effective canonical amounts, including transfers and card payments. Movement uses a known posting date, falling back to the source effective date for other posted activity; refunds require their posting date. This prevents a January pending item or refund that posts in February from entering January movement. It does not use the spending report subtotal. Card activity signs invert when checking the amount owed. Manual corrections affect the rollforward while preserving original source evidence.
 
+### Provisional cash balance backfill
+
+On Activity > Reconcile, **Backfill provisional month end balances** calculates earlier month end balance estimates from one selected, non-derived balance. It supports checking, savings and credit card accounts. The selected balance date must fall inside declared CSV coverage. Backfill proceeds only through a continuous declared coverage window and stops before the first month that is not fully covered.
+
+The calculation subtracts posted account movement after each month end from the later anchor. Credit card movement uses the liability sign convention. The preview refuses unknown dates or amounts, unresolved source rows, pending or unresolved activity, refunds without a posting date, and conflicts or differences with existing month-end balance evidence. It stages estimates as append-only balance snapshots with the starting balance, activity IDs, date range and exact movement recorded as derivation evidence. A later import or activity correction makes any estimate that no longer matches current activity stale. You can refresh a stale estimate from the same independent balance. The app keeps the earlier estimate and records a balance resolution that selects the refreshed estimate.
+
+Backfilled balances appear in position views as estimates. Account-month coverage uses the **Backfilled estimate** state when estimates are the only missing evidence. A month that uses a derived opening or closing balance stays incomplete even when the arithmetic difference is zero. The backfill never writes reconciliation events. A statement or other independent balance record is still required for reconciled-complete coverage. Investment and loan accounts stay on statement-based reconciliation because transaction activity does not establish their historical value.
+
 The workspace supports manual account creation, dated holdings entry, holdings-conflict selection, cash/card reconciliation and investment/loan statement components. These are explicit synthetic inputs, not provider file importers. Complete and partial holdings sets remain distinct. Same-date holdings conflicts require an append-only holdings-resolution with a reason and the exact candidate set.
 
 Investment and loan statements may use explicitly evidenced statement components rather than inferring market changes or a principal/interest split from cash movement. A component needs its own statement reference. An optional explicit full-month statement declaration can supply declared coverage for a manual investment or loan statement without fabricating a CSV import. It must match the selected calendar month exactly. It does not bypass anchor, discrepancy, posting or unresolved-evidence checks. An unsupported or missing method stays incomplete.
@@ -36,7 +44,7 @@ A reconciliation event is a request supported by evidence, not a trusted `comple
 
 ## Compatible records and recovery
 
-The version-1 ledger gains an optional `positionEvents` collection. Old six-collection ledgers remain readable and keep their exact graph, including the absence of this property. The collection is added only when needed. New immutable records carry an event ID, command ID, timestamp, account ID and event type.
+The version-1 ledger gains an optional `positionEvents` collection. Old six-collection ledgers remain readable and keep their exact graph, including the absence of this property. The collection is added only when needed. New immutable records carry an event ID, command ID, timestamp, account ID and event type. A derived balance snapshot records its prior anchor, movement date range, exact movement and contributing activity IDs. The current app recomputes this evidence. New activity or a correction that changes the calculation marks the estimate stale.
 
 The records are indexed in both supported per-record v1 and fragmented v3 layouts. They cannot be hidden in index metadata, rewritten or removed on later saves. Deprecated standalone grouped v2 remains refused. Existing old app versions cannot safely read the new collection; they must refuse it rather than discard it. Keep a reviewed compatible app version for reopening an upgraded copy.
 

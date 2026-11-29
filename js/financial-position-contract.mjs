@@ -8,7 +8,7 @@ export const INVESTMENT_TYPES = ['brokerage','retirement'];
 export const SUPPORTED_HOLDINGS = ['stock','bond','mutual-fund','etf','cash'];
 const common = ['eventId','eventType','commandId','recordedAt','accountId','appendOnly'];
 const fields = {
-  'balance-snapshot':['effectiveDate','amountText','currency','basis','source'],
+  'balance-snapshot':['effectiveDate','amountText','currency','basis','source','derivation'],
   'balance-resolution':['effectiveDate','selectedEventId','candidateEventIds','reason'],
   'holdings-resolution':['effectiveDate','selectedEventId','candidateEventIds','reason'],
   'holdings-snapshot':['effectiveDate','currency','scope','holdings','source'],
@@ -68,9 +68,21 @@ export function validatePositionEvents(ledger, existingIds=new Set(), existingCo
     if(e.source)source(e.source,ledger,e.accountId);
     if(['balance-snapshot','holdings-snapshot','account-closure','reconciliation'].includes(e.eventType)&&!e.source)fail('position-source-required');
     if(e.eventType==='balance-snapshot') {
-      if(e.currency!==account.currency||!['statement','manual','provider'].includes(e.basis))fail('invalid-position-basis');
+      if(e.currency!==account.currency||!['statement','manual','provider','derived'].includes(e.basis))fail('invalid-position-basis');
       money(e.amountText,e.currency);
       if(LIABILITY_TYPES.includes(account.accountType)&&negativeExact(e.amountText))fail('liability-balance-must-be-positive');
+      if(e.basis==='derived') {
+        const d=e.derivation, anchor=seen.find(x=>x.eventId===d?.anchorEventId&&x.eventType==='balance-snapshot'&&x.accountId===e.accountId);
+        const start=new Date(e.effectiveDate+'T00:00:00.000Z');start.setUTCDate(start.getUTCDate()+1);
+        if(!['checking','savings','credit-card'].includes(account.accountType)||!keys(d,['anchorEventId','movementStart','movementEnd','movementAmountText','activityIds'])||!anchor||anchor.effectiveDate!==d.movementEnd||d.movementEnd<=e.effectiveDate||d.movementStart!==start.toISOString().slice(0,10)||!isCalendarDate(d.movementEnd)||!Array.isArray(d.activityIds)||new Set(d.activityIds).size!==d.activityIds.length)fail('invalid-derived-balance');
+        money(d.movementAmountText,account.currency);
+        if(!equalExact(e.amountText,addExact(anchor.amountText,negateExact(d.movementAmountText))))fail('invalid-derived-balance');
+        const activityById=new Map(ledger.activities.map(activity=>[activity.activityId,activity]));
+        for(const id of d.activityIds) {
+          const activity=activityById.get(id);
+          if(!activity||activity.accountId!==e.accountId)fail('invalid-derived-balance');
+        }
+      } else if(e.derivation!==undefined) fail('invalid-derived-balance');
     } else if(['balance-resolution','holdings-resolution'].includes(e.eventType)) {
       const snapshotType=e.eventType==='balance-resolution'?'balance-snapshot':'holdings-snapshot';
       const candidates=seen.filter(x=>x.accountId===e.accountId&&x.eventType===snapshotType&&x.effectiveDate===e.effectiveDate).map(x=>x.eventId);
