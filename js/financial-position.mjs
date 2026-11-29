@@ -47,11 +47,7 @@ function covers(runs,start,end) {
   }
   return false;
 }
-function monthBefore(date) {
-  const value=new Date(date.slice(0,7)+'-01T00:00:00.000Z');value.setUTCDate(0);return value.toISOString().slice(0,7);
-}
-
-// Backfill is a provisional roll-back from one selected, non-derived balance.
+// Backfill derives provisional month ends on both sides of one independent balance.
 // It refuses gaps and unresolved activity, and never creates reconciliation events.
 export function planCashBalanceBackfill(ledger,{accountId,anchorEventId,idFactory=()=>globalThis.crypto.randomUUID()}={}) {
   validateLedger(ledger);
@@ -65,34 +61,45 @@ export function planCashBalanceBackfill(ledger,{accountId,anchorEventId,idFactor
   const runs=ledger.imports.filter(run=>run.accountId===accountId);
   if(!covers(runs,anchor.effectiveDate,anchor.effectiveDate))return {commands:[],snapshots:[],reason:'backfill-coverage-does-not-reach-anchor'};
   const connected=[...runs].map(run=>run.declaredCoverage).sort((a,b)=>a.start.localeCompare(b.start));
-  let connectedStart=null,connectedEnd=null;
+  const merged=[];
   for(const interval of connected) {
-    if(connectedEnd===null||interval.start>nextDate(connectedEnd)) {connectedStart=interval.start;connectedEnd=interval.end;}
-    else if(interval.end>connectedEnd)connectedEnd=interval.end;
-    if(connectedStart<=anchor.effectiveDate&&connectedEnd>=anchor.effectiveDate)break;
+    const prior=merged.at(-1);
+    if(!prior||interval.start>nextDate(prior.end))merged.push({...interval});
+    else if(interval.end>prior.end)prior.end=interval.end;
   }
+  const connectedWindow=merged.find(interval=>interval.start<=anchor.effectiveDate&&interval.end>=anchor.effectiveDate);
+  const connectedStart=connectedWindow?.start??null,connectedEnd=connectedWindow?.end??null;
   if(!connectedStart||connectedEnd<anchor.effectiveDate)return {commands:[],snapshots:[],reason:'backfill-coverage-does-not-reach-anchor'};
   const activities=getEffectiveActivities(ledger).filter(activity=>activity.accountId===accountId&&activity.active);
   const observations=ledger.observations.filter(observation=>observation.accountId===accountId);
   if(observations.some(observation=>!isCalendarDate(observation.candidate.effectiveDate)||(observation.candidate.postedDate!==null&&!isCalendarDate(observation.candidate.postedDate))))return {commands:[],snapshots:[],reason:'backfill-unknown-source-date'};
   const earliestDate=connectedStart;
-  if(observations.some(observation=>!observation.resolved&&['review','rejected'].includes(observation.disposition)&&[observation.candidate.effectiveDate,observation.candidate.postedDate].some(date=>date&&date>=earliestDate&&date<=anchor.effectiveDate)))return {commands:[],snapshots:[],reason:'backfill-unresolved-source'};
+  if(observations.some(observation=>!observation.resolved&&['review','rejected'].includes(observation.disposition)&&[observation.candidate.effectiveDate,observation.candidate.postedDate].some(date=>date&&date>=earliestDate&&date<=connectedEnd)))return {commands:[],snapshots:[],reason:'backfill-unresolved-source'};
   for(const activity of activities) {
     const date=movementDate(activity);
     if(date===null) return {commands:[],snapshots:[],reason:'backfill-unknown-source-date'};
-    if(date<earliestDate||date>anchor.effectiveDate)continue;
+    if(date<earliestDate||date>connectedEnd)continue;
     if(!['posted','corrected'].includes(activity.lifecycleStatus))return {commands:[],snapshots:[],reason:activity.lifecycleStatus==='pending'?'backfill-pending-activity':'backfill-unresolved-activity'};
     if(activity.activityKind==='refund'&&activity.postedDate===null)return {commands:[],snapshots:[],reason:'backfill-refund-posting-date-required'};
     if(exactSignedDecimal(activity)===null||activity.currency!==account.currency)return {commands:[],snapshots:[],reason:'backfill-unknown-activity-amount'};
   }
-  const commands=[],snapshots=[];let current=anchor,working=ledger,month=monthBefore(anchor.effectiveDate),coveredMonths=0;
-  for(let count=0;count<2400;count++,month=monthBefore(month+'-01')) {
+  const commands=[],snapshots=[];let working=ledger,coveredMonths=0;
+  const months=[];let month=connectedStart.slice(0,7);
+  for(let count=0;count<2400;count++) {
     const bounds=monthBounds(month);
-    if(bounds.end>=anchor.effectiveDate||bounds.start<connectedStart||!covers(runs,bounds.start,bounds.end))break;
+    if(bounds.start>connectedEnd)break;
+    if(bounds.end>=connectedStart&&bounds.end<=connectedEnd&&bounds.end!==anchor.effectiveDate&&covers(runs,bounds.start,bounds.end))months.push(bounds);
+    const next=new Date(month+'-01T00:00:00.000Z');next.setUTCMonth(next.getUTCMonth()+1);month=next.toISOString().slice(0,7);
+  }
+  months.sort((a,b)=>a.end.localeCompare(b.end));
+  for(const bounds of months) {
     coveredMonths++;
-    const opening=nextDate(bounds.end),movementActivities=activities.filter(activity=>movementDate(activity)>=opening&&movementDate(activity)<=current.effectiveDate);
+    const beforeAnchor=bounds.end<anchor.effectiveDate;
+    const movementStart=beforeAnchor?nextDate(bounds.end):nextDate(anchor.effectiveDate);
+    const movementEnd=beforeAnchor?anchor.effectiveDate:bounds.end;
+    const movementActivities=activities.filter(activity=>movementDate(activity)>=movementStart&&movementDate(activity)<=movementEnd);
     let movement='0';for(const activity of movementActivities)movement=addExact(movement,account.accountType==='credit-card'?negateExact(exactSignedDecimal(activity)):exactSignedDecimal(activity));
-    const amountText=exactAmount(addExact(current.amountText,negateExact(movement)),account.currency);
+    const amountText=exactAmount(addExact(anchor.amountText,beforeAnchor?negateExact(movement):movement),account.currency);
     if(account.accountType==='credit-card'&&negativeExact(amountText))return {commands,snapshots,reason:'backfill-negative-liability'};
     const exactDateEvents=eventsFor(working).filter(event=>event.accountId===accountId&&['balance-snapshot','balance-resolution'].includes(event.eventType)&&event.effectiveDate===bounds.end);
     const atDate=selectBalance(exactDateEvents,accountId,bounds.end);
@@ -105,18 +112,17 @@ export function planCashBalanceBackfill(ledger,{accountId,anchorEventId,idFactor
         refreshExisting=true;
       } else {
         if(!equalExact(atDate.selected.amountText,amountText))return {commands,snapshots,reason:'backfill-existing-balance-differs'};
-        current=atDate.selected;continue;
+        continue;
       }
     }
-    const eventId=idFactory(),command={type:'balance-snapshot',commandId:idFactory(),eventId,accountId,effectiveDate:bounds.end,amountText,basis:'derived',source:{kind:'manual',reference:`Calculated from balance on ${current.effectiveDate}`},derivation:{anchorEventId:current.eventId,movementStart:opening,movementEnd:current.effectiveDate,movementAmountText:exactAmount(movement,account.currency),activityIds:movementActivities.map(activity=>activity.activityId)}};
+    const eventId=idFactory(),command={type:'balance-snapshot',commandId:idFactory(),eventId,accountId,effectiveDate:bounds.end,amountText,basis:'derived',source:{kind:'manual',reference:`Calculated from balance on ${anchor.effectiveDate}`},derivation:{anchorEventId:anchor.eventId,movementStart,movementEnd,movementAmountText:exactAmount(movement,account.currency),activityIds:movementActivities.map(activity=>activity.activityId)}};
     working=applyPositionEvent(working,command);
-    commands.push(command);snapshots.push({effectiveDate:bounds.end,amountText,currency:account.currency,movementStart:opening,movementEnd:current.effectiveDate,activityCount:movementActivities.length,refreshed:refreshExisting});
+    commands.push(command);snapshots.push({effectiveDate:bounds.end,amountText,currency:account.currency,movementStart,movementEnd,activityCount:movementActivities.length,refreshed:refreshExisting});
     if(refreshExisting) {
       const candidateEventIds=eventsFor(working).filter(event=>event.eventType==='balance-snapshot'&&event.accountId===accountId&&event.effectiveDate===bounds.end).map(event=>event.eventId);
       const resolution={type:'balance-resolution',commandId:idFactory(),eventId:idFactory(),accountId,effectiveDate:bounds.end,selectedEventId:eventId,candidateEventIds,reason:`Refreshed by backfill from the selected balance on ${anchor.effectiveDate} using current posted activity.`};
       working=applyPositionEvent(working,resolution);commands.push(resolution);
     }
-    current=working.positionEvents.find(event=>event.eventId===eventId);
   }
   return {commands,snapshots,reason:commands.length?'backfill-ready':coveredMonths?'backfill-no-new-estimates':'backfill-no-covered-months'};
 }
@@ -212,9 +218,10 @@ function derivedBalanceFresh(ledger,event,activities,seen=new Set()) {
   if(activities.some(activity=>activity.accountId===event.accountId&&activity.active&&movementDate(activity)===null))return false;
   const movement=activities.filter(activity=>activity.accountId===event.accountId&&activity.active&&movementDate(activity)!==null&&movementDate(activity)>=d.movementStart&&movementDate(activity)<=d.movementEnd);
   if(movement.some(activity=>!['posted','corrected'].includes(activity.lifecycleStatus)||exactSignedDecimal(activity)===null||activity.currency!==event.currency||(activity.activityKind==='refund'&&activity.postedDate===null)))return false;
-  const movementAmount=movement.reduce((sum,activity)=>addExact(sum,LIABILITY_TYPES.includes(ledger.accounts.find(account=>account.accountId===event.accountId)?.accountType)?negateExact(exactSignedDecimal(activity)):exactSignedDecimal(activity)),'0');
+  const account=ledger.accounts.find(value=>value.accountId===event.accountId),beforeAnchor=event.effectiveDate<anchor.effectiveDate;
+  const movementAmount=movement.reduce((sum,activity)=>addExact(sum,account.accountType==='credit-card'?negateExact(exactSignedDecimal(activity)):exactSignedDecimal(activity)),'0');
   const ids=movement.map(activity=>activity.activityId).sort(),recorded=[...d.activityIds].sort();
-  return canonicalizeJcs(ids)===canonicalizeJcs(recorded)&&equalExact(movementAmount,d.movementAmountText)&&equalExact(event.amountText,addExact(anchor.amountText,negateExact(movementAmount)));
+  return canonicalizeJcs(ids)===canonicalizeJcs(recorded)&&equalExact(movementAmount,d.movementAmountText)&&equalExact(event.amountText,addExact(anchor.amountText,beforeAnchor?negateExact(movementAmount):movementAmount));
 }
 export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
   validateLedger(ledger);const {start,end,opening}=monthBounds(month),selected=selectedAccounts(ledger,accountIds),events=eventsFor(ledger),activities=getEffectiveActivities(ledger);

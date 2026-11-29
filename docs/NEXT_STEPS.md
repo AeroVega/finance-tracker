@@ -7,7 +7,7 @@ This is the active priority queue. It grants no permission to merge, deploy or c
 
 ## Goals to v1.0.0
 
-Checked against `main` at `a4a9f25` on 2026-11-28. The target is 2027-01-01, five weeks out. The shell, Home, Activity, Accounts, Planning, storage, backup and the three provider imports are merged. What remains is a few missing scope items, owner decisions, owner-only data entry, live acceptance and release hardening.
+Checked against `main` at `2bc19fa` on 2026-11-28. The target is 2027-01-01, five weeks out. The shell, Home, Activity, Accounts, Planning, storage, backup and the three provider imports are merged. What remains is a few missing scope items, owner decisions, owner-only data entry, live acceptance and release hardening.
 
 ### 1. Close the scope gaps (build)
 

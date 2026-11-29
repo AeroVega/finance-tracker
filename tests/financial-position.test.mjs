@@ -36,7 +36,7 @@ test('cash backfill rolls a dated balance backward exactly and remains provision
   ]);
   ledger=balance(ledger,options,'2026-04-15','100.00');
   const anchor=ledger.positionEvents.at(-1),plan=planCashBalanceBackfill(ledger,{accountId:ledger.accounts[0].accountId,anchorEventId:anchor.eventId,idFactory:(()=>{let n=0;return()=>`10000000-0000-4000-8000-${String(++n).padStart(12,'0')}`;})()});
-  assert.deepEqual(plan.snapshots.map(({effectiveDate,amountText})=>[effectiveDate,amountText]),[['2026-03-31','100.00'],['2026-02-28','110.00'],['2026-01-31','104.50']]);
+  assert.deepEqual(plan.snapshots.map(({effectiveDate,amountText})=>[effectiveDate,amountText]),[['2026-01-31','104.50'],['2026-02-28','110.00'],['2026-03-31','100.00']]);
   for(const command of plan.commands)ledger=applyPositionEvent(ledger,command,options);
   assert.deepEqual(applyPositionEvent(ledger,plan.commands[0],options),ledger);
   const positionAtJan=buildFinancialPosition(ledger,{asOf:'2026-01-31'});
@@ -44,6 +44,22 @@ test('cash backfill rolls a dated balance backward exactly and remains provision
   assert.ok(positionAtJan.accounts[0].reasons.includes('provisional-balance'));
   const provisional=buildAccountMonthCoverage(ledger,{month:'2026-03'}).accounts[0];
   assert.equal(provisional.state,'provisional');assert.equal(provisional.complete,false);
+});
+
+test('cash backfill derives covered month ends before and after a dated balance',()=>{
+  let {ledger,options}=setup();
+  ledger=addDatedImport(ledger,options,[
+    {effectiveDate:'2026-02-10',amountText:'5.50'},
+    {effectiveDate:'2026-03-10',amountText:'-10.00'}
+  ],0,{start:'2026-01-01',end:'2026-04-15'});
+  ledger=balance(ledger,options,'2026-02-15','100.00');
+  const anchor=ledger.positionEvents.at(-1),plan=planCashBalanceBackfill(ledger,{accountId:ledger.accounts[0].accountId,anchorEventId:anchor.eventId});
+  assert.deepEqual(plan.snapshots.map(({effectiveDate,amountText})=>[effectiveDate,amountText]),[
+    ['2026-01-31','94.50'],['2026-02-28','100.00'],['2026-03-31','90.00']
+  ]);
+  for(const command of plan.commands)ledger=applyPositionEvent(ledger,command,options);
+  assert.equal(buildFinancialPosition(ledger,{asOf:'2026-03-31'}).accounts[0].balance,'90.00');
+  assert.equal(buildAccountMonthCoverage(ledger,{month:'2026-03'}).accounts[0].state,'provisional');
 });
 
 test('backfill refuses coverage gaps, unsettled activity, unsupported accounts, and conflicting anchors',()=>{

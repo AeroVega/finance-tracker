@@ -220,9 +220,15 @@
             <label for="reconcile-account">Account<select id="reconcile-account" disabled></select></label>
             <p id="reconcile-anchor-help">Select an account and activity month to choose balance evidence.</p>
             <details class="disclosure" id="balance-backfill">
-              <summary>Backfill provisional month end balances</summary>
-              <p>Choose a dated checking, savings, or credit card balance. The app calculates earlier month end estimates from posted activity and continuous CSV coverage. Estimates remain provisional and do not mark months reconciled. Investments and loans need statement evidence.</p>
-              <label for="backfill-anchor">Starting balance evidence<select id="backfill-anchor" disabled></select></label>
+              <summary>Seed a balance and backfill month ends</summary>
+              <p>Enter one known balance for this checking, savings, or credit card account. The app estimates every fully covered month end before and after that date from posted activity. Estimates remain provisional and do not mark months reconciled. Investments and loans need statement evidence.</p>
+              <label for="backfill-seed-date">Known balance date<input id="backfill-seed-date" type="date" disabled></label>
+              <label for="backfill-seed-amount">Known balance<input id="backfill-seed-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" disabled></label>
+              <label for="backfill-seed-basis">Evidence type<select id="backfill-seed-basis" disabled><option value="statement">Statement</option><option value="manual">Manual entry</option></select></label>
+              <label for="backfill-seed-source">Source reference<input id="backfill-seed-source" type="text" maxlength="300" disabled></label>
+              <button id="stage-backfill-seed" type="button" class="secondary-button" disabled>Stage known balance</button>
+              <p id="backfill-seed-status" class="status-message" aria-live="polite"></p>
+              <label for="backfill-anchor">Calculation anchor<select id="backfill-anchor" disabled></select></label>
               <button id="preview-balance-backfill" type="button" class="secondary-button" disabled>Preview backfill</button>
               <div id="balance-backfill-preview" aria-live="polite"></div>
               <button id="stage-balance-backfill" type="button" class="secondary-button" disabled>Stage estimates</button>
