@@ -1,4 +1,4 @@
-import {getEffectiveActivities, reportActivityContribution} from './canonical-import.mjs';
+import {getEffectiveActivities, reportActivityContribution, reportingDate} from './canonical-import.mjs';
 import {isCalendarDate} from './import-reconciliation.mjs';
 import {addExact, monthBounds} from './financial-position-contract.mjs';
 import {canonicalizeJcs} from './transaction-protocol.mjs';
@@ -6,7 +6,6 @@ import {canonicalizeJcs} from './transaction-protocol.mjs';
 const ownedIndexes = new WeakSet();
 export const isCanonicalMonthIndexFor = (index,ledger) => ownedIndexes.has(index) && index.matches(ledger);
 const fail = message => { throw new TypeError(message); };
-const reportDate = a => a.activityKind === 'refund' ? a.postedDate : a.effectiveDate;
 const zero = () => ({income:'0',spending:'0',cash:'0',eligibleActivityCount:0,cashActivityCount:0});
 function sum(target, values) {
   for (const key of ['income','spending','cash']) target[key] = addExact(target[key], values[key]);
@@ -57,7 +56,7 @@ export function createCanonicalMonthIndex(ledger) {
   }
   for (const [ordinal, activity] of effective.entries()) {
     if (!activity.active) continue;
-    const account = accounts.get(activity.accountId), date = reportDate(activity);
+    const account = accounts.get(activity.accountId), date = reportingDate(activity);
     const entry = {ordinal,activity,undatedRefund:activity.activityKind === 'refund' && activity.lifecycleStatus === 'posted' && activity.postedDate === null,
       contribution:reportActivityContribution(activity,account.account,activity.currency)};
     const bucket = bucketFor(account,isCalendarDate(date) ? date.slice(0,7) : '');
@@ -109,7 +108,7 @@ export function createCanonicalMonthIndex(ledger) {
       const bounds = month ? monthBounds(month) : null;
       if (bounds && (start > bounds.start || end < bounds.end)) {
         for (const entry of bucket.entries) {
-          const date = reportDate(entry.activity);
+          const date = reportingDate(entry.activity);
           if (date < start || date > end) continue;
           visitedDetails++;
           const omitted = exclude(entry,currency);

@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {planningLedger} from './helpers/planning-fixture.mjs';
+import {applyPositionEvent, monthCheckReader} from '../js/financial-position.mjs';
+import {createWorkspaceViewReader} from '../js/canonical-workspace-model.mjs';
 import {categoryCatalog} from '../js/category-catalog.mjs';
 import {buildPeriodReport, evidenceBasis, resolveMonth, periodBounds, stepPeriod, periodKind, currentMonth, NOT_BROKEN_DOWN, NO_CATEGORY} from '../js/home-period-report.mjs';
 
@@ -118,4 +121,71 @@ test('period bounds and steps stay between the first evidence and the later of t
   assert.equal(stepPeriod('', 1, bounds), null);
   assert.deepEqual(['', '2025', '2025-03'].map(periodKind), ['lifetime', 'year', 'month']);
   assert.equal(currentMonth(new Date(2026, 10, 30, 23, 30)), '2026-11', 'the local month, not UTC');
+});
+
+test('Home checks the card behind a refund posted in the next month', () => {
+  const makeFixture = card => planningLedger({accounts:[{key:'checking',type:'checking'},{key:'card',type:'credit-card'}],
+    coverage:{checking:{'2026-11':'2026-11-30'},card},
+    rows:[{account:'checking',date:'2026-11-05',amount:'100.00',kind:'income'},
+      {account:'card',date:'2026-10-31',postedDate:'2026-11-02',amount:'25.00',kind:'refund',category:'groceries'}]});
+  const fixture = makeFixture({'2026-10':'2026-10-31'});
+  addBankBalances(fixture, 'checking', [['2026-10-31','1000.00'], ['2026-11-30','1100.00']]);
+  const combined = ledgerHomeMonth(fixture, '2026-11');
+  assert.equal(combined.spending, '-25.00');
+  assert.equal(combined.source, 'Known transactions · possibly incomplete');
+  assert.equal(ledgerHomeMonth(fixture, '2026-11', fixture.ids.checking).source, 'Checked against bank balances');
+  assert.equal(ledgerHomeMonth(fixture, '2026-11', fixture.ids.card).source, 'Known transactions · possibly incomplete');
+  const confirmed = makeFixture({'2026-10':'2026-10-31','2026-11':'2026-11-02'});
+  addBankBalances(confirmed, 'checking', [['2026-10-31','1000.00'], ['2026-11-30','1100.00']]);
+  addBankBalances(confirmed, 'card', [['2026-10-31','100.00'], ['2026-11-30','75.00']]);
+  confirmed.ledger = applyPositionEvent(confirmed.ledger, {type:'quiet-period',accountId:confirmed.ids.card,commandId:'quiet-card-nov',
+    start:'2026-11-03',end:'2026-11-30',source:{kind:'manual',reference:'Invented quiet period'}}, confirmed.options);
+  assert.equal(ledgerHomeMonth(confirmed, '2026-11').source, 'Checked against bank balances');
+});
+
+test('Home coverage does not depend on an account in a different currency', () => {
+  const fixture = planningLedger({accounts:[{key:'checking',type:'checking'},{key:'foreign',type:'savings',currency:'EUR'}],
+    coverage:{checking:{'2026-11':'2026-11-30'},foreign:{'2026-11':'2026-11-30'}},
+    rows:[{account:'checking',date:'2026-11-05',amount:'100.00',kind:'income'}]});
+  addBankBalances(fixture, 'checking', [['2026-10-31','1000.00'], ['2026-11-30','1100.00']]);
+  assert.equal(ledgerHomeMonth(fixture, '2026-11', '', [row('2026-10')]).source, 'Checked against bank balances');
+});
+
+test('a checked zero month stays in the same-month annual comparison', () => {
+  const fixture = planningLedger({accounts:[{key:'checking',type:'checking'}],
+    coverage:{checking:{'2025-01':'2025-01-31','2025-02':'2025-02-28','2026-01':'2026-01-31'}},
+    rows:[{account:'checking',date:'2025-01-05',amount:'100.00',kind:'income'},
+      {account:'checking',date:'2025-02-05',amount:'200.00',kind:'income'},
+      {account:'checking',date:'2026-01-05',amount:'100.00',kind:'income'}]});
+  addBankBalances(fixture, 'checking', [['2025-12-31','1000.00'],['2026-01-31','1100.00'],['2026-02-28','1100.00']]);
+  assert.equal(ledgerHomeMonth(fixture, '2026-02').income, null);
+  fixture.ledger = applyPositionEvent(fixture.ledger, {type:'quiet-period',accountId:fixture.ids.checking,commandId:'quiet-feb',
+    start:'2026-02-01',end:'2026-02-28',source:{kind:'manual',reference:'Invented quiet period'}}, fixture.options);
+  const feb = ledgerHomeMonth(fixture, '2026-02');
+  assert.deepEqual([feb.source, feb.income, feb.spending], ['Checked against bank balances','0','0']);
+  const reader = createWorkspaceViewReader(fixture.ledger);
+  const report = buildPeriodReport({history:[],view:reader.view({}),reader,period:'2026',today:'2026-02',checkedMonth:monthCheckReader(fixture.ledger)});
+  assert.deepEqual(report.comparison.months, ['2025-01','2025-02']);
+  assert.equal(report.comparison.summary.income, '300.00');
+});
+
+function addBankBalances(fixture, key, entries) {
+  for (const [effectiveDate, amountText] of entries) fixture.ledger = applyPositionEvent(fixture.ledger,
+    {type:'balance-snapshot',accountId:fixture.ids[key],commandId:`balance-${key}-${effectiveDate}`,effectiveDate,
+      amountText,basis:'statement',source:{kind:'statement',reference:'Invented bank balance'}}, fixture.options);
+}
+
+function ledgerHomeMonth(fixture, month, accountId = '', history = []) {
+  const reader = createWorkspaceViewReader(fixture.ledger);
+  const basis = evidenceBasis({history, view:reader.view({accountId}), checkedMonth:monthCheckReader(fixture.ledger)});
+  return resolveMonth({basis, reader}, month);
+}
+
+test('balance agreement does not turn unclassified report amounts into zero', () => {
+  const fixture = planningLedger({accounts:[{key:'checking',type:'checking'}],
+    coverage:{checking:{'2026-11':'2026-11-30'}},
+    rows:[{account:'checking',date:'2026-11-05',amount:'100.00'}]});
+  addBankBalances(fixture, 'checking', [['2026-10-31','1000.00'], ['2026-11-30','1100.00']]);
+  assert.equal(monthCheckReader(fixture.ledger)('2026-11', '', 'USD'), true);
+  assert.equal(ledgerHomeMonth(fixture, '2026-11').income, null);
 });
