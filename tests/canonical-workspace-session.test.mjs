@@ -348,6 +348,15 @@ test('position updates stage locally, preserve observations and independently sa
   assert.equal(h.calls.writes, 1);
 });
 
+test('a batch of provisional balances is one undoable position change',()=>{
+  const h={session:new CanonicalWorkspaceSession({storage:{},online:()=>true})};h.session.preview(recipe.ledger);
+  const original=structuredClone(h.session.ledger),first=positionCommand(h.session.ledger);
+  const second={...positionCommand(h.session.ledger,'1275.00'),effectiveDate:'2025-11-30'};
+  h.session.recordPositions([first,second]);
+  assert.equal(h.session.ledger.positionEvents.length,2);assert.equal(h.session.canUndo(),true);
+  h.session.undoLastStagedChange();assert.deepEqual(h.session.ledger,original);assert.equal(h.session.dirty,false);
+});
+
 test('mixed activity and position undo restores exact previous graphs including absent collection', async () => {
   const h = await setup(); h.session.preview(recipe.ledger);
   const original = structuredClone(h.session.ledger);

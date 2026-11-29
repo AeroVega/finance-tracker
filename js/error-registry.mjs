@@ -65,6 +65,7 @@ const workspace = {
   'invalid-reconciliation-component': 'Each component needs a supported movement kind, signed exact amount and statement reference.',
   'invalid-position-statement-coverage': 'Complete statement coverage must match the selected full month and account scope.',
   'invalid-position-amount': 'Enter an exact decimal balance without a currency symbol or separators.',
+  'invalid-derived-balance': 'The calculated balance does not match its dated anchor and recorded activity.',
   'invalid-position-money': 'Enter an exact decimal amount without currency symbols or separators.',
   'negative-holding-value': 'Enter a nonnegative statement value for each holding. Short positions are not supported.',
   'invalid-position-month': 'Choose a calendar month before recording reconciliation evidence.',
@@ -362,7 +363,7 @@ const codeGroups = {
     invalid-amount
     canonical-ledger-required cash-reconciliation-cannot-add-components closure-requires-selected-zero-balance
     correction-rationale-required invalid-balance-resolution invalid-holding invalid-holdings-snapshot
-    invalid-position-account-scope invalid-position-amount invalid-position-as-of invalid-position-basis
+    invalid-position-account-scope invalid-position-amount invalid-position-as-of invalid-position-basis invalid-derived-balance
     invalid-position-command invalid-position-date invalid-position-event invalid-position-events
     invalid-position-money invalid-position-month invalid-position-source invalid-position-source-import
     invalid-reconciliation-anchors invalid-reconciliation-component invalid-reconciliation-method

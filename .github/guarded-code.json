@@ -21,7 +21,7 @@
         "js/dashboard-synthetic-storage.mjs", "js/session-coordination.mjs",
         "js/full-snapshot-application.mjs", "js/workspace-navigation.js", "js/workspace-pages.mjs",
         "js/workspace-chrome.mjs", "js/workspace-motion.mjs", "js/more-drawer.mjs", "js/historical-monthly-summary-workflow.mjs", "js/home-dashboard.mjs", "js/home-period-report.mjs",
-        "js/canonical-workspace-model.mjs", "js/canonical-month-index.mjs", "js/financial-position.mjs",
+        "js/canonical-workspace-model.mjs", "js/canonical-month-index.mjs", "js/financial-position.mjs", "js/accounts-view.mjs", "js/account-history.mjs",
         "js/historical-monthly-summary.mjs", "js/historical-monthly-summary-validation.mjs", "js/success-metrics.mjs",
         "js/provider-csv-import-workflow.mjs", "js/provider-csv-preview.mjs", "js/provider-csv.mjs",
         "js/app-diagnostic-codes.mjs", "js/app-diagnostic-messages.mjs", "js/app-diagnostics.mjs",
@@ -33,9 +33,9 @@
         "docs/SESSION_COORDINATION.md", "docs/APP_DIAGNOSTICS.md", "manifest.webmanifest"
       ],
       "tests": [
-        "canonical-workspace-ui", "home-period-report", "dashboard-clear-race", "dashboard-release-ui", "privacy-account", "production-app-flow",
+        "canonical-workspace-ui", "account-history", "financial-position", "home-period-report", "dashboard-clear-race", "dashboard-release-ui", "privacy-account", "production-app-flow",
         "native-ownership-lifetime", "session-coordination", "session-write-guard-race",
-        "provider-import-privacy-boundary", "provider-csv-import-workflow", "app-diagnostics", "error-reporting", "success-metrics"
+        "provider-import-privacy-boundary", "provider-csv-import-workflow", "provider-source-review-ui", "app-diagnostics", "error-reporting", "success-metrics"
       ],
       "manual": "In two tabs, verify the non-owner cannot write. Cancel release and confirm staged work stays. Complete release and confirm both financial displays and unfinished forms clear. Check history navigation and exported diagnostics for unintended financial data. Use supported Safari devices when browser behavior is affected."
     },
@@ -60,7 +60,7 @@
         "full-snapshot-witness-concurrency", "full-snapshot-version-convergence",
         "drive-session-adapter", "drive-mutation-lifetime", "drive-transaction-engine", "drive-request-metrics",
         "transaction-protocol", "canonical-workspace-session", "drive-feasibility-spike", "historical-workspace-persistence",
-        "financial-position-adversarial", "planning-records", "planning-persistence", "category-catalog", "rules", "transfers"
+        "financial-position-adversarial", "financial-position", "planning-records", "planning-persistence", "category-catalog", "rules", "transfers"
       ],
       "manual": "Interrupt a synthetic save, follow recheck/recovery without blindly retrying, and independently reopen to verify one committed result. For limit or cost changes, record workload size, requests, rejection/recovery at admitted limits, and any current provider quota assumptions."
     },

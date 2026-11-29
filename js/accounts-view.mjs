@@ -7,7 +7,7 @@ export const INSTITUTIONS = {'wells-fargo':'Wells Fargo', sofi:'SoFi', fidelity:
 export const ACCOUNT_TYPES = {checking:'Checking', savings:'Savings', 'credit-card':'Credit card', brokerage:'Personal investments',
   retirement:'Retirement', mortgage:'Mortgage', 'auto-loan':'Auto loan', other:'Other'};
 export const COVERAGE_STATES = {reconciled:'Reconciled', imported:'Imported, not reconciled', declared:'Declared, no activity',
-  none:'No data', 'needs-fix':'Needs a fix'};
+  provisional:'Backfilled estimate', none:'No data', 'needs-fix':'Needs a fix'};
 // Coverage reasons, phrased as what is true about the month.
 export const COVERAGE_REASONS = {
   'missing-declared-coverage':'No import declares the whole month.',
@@ -22,6 +22,8 @@ export const COVERAGE_REASONS = {
   'superseded-balance-anchors':'The balances used to reconcile have changed since.',
   'unsupported-reconciliation-method':'This account type cannot be reconciled with that method.',
   'balance-discrepancy':'Activity does not add up to the change in balance.',
+  'derived-balance-anchor':'A calculated balance is provisional and does not prove statement reconciliation.',
+  'stale-derived-balance':'Activity changed after this estimate was calculated. Backfill it again.',
   'conflicting-holdings':'Holdings statements conflict.',
   'unsupported-holding-type':'A holding has an unsupported type.',
   'holdings-balance-discrepancy':'Holdings do not match the balance.'
@@ -31,7 +33,8 @@ export const POSITION_REASONS = {
   'missing-balance':'a balance is missing', 'conflicting-balances':'balances conflict', 'stale-balance':'a balance is more than 35 days old',
   'unknown-account-scope':'an account type is unknown', 'closure-contradicted':'a closure is contradicted by later evidence',
   'conflicting-holdings':'holdings statements conflict', 'unsupported-holding-type':'a holding type is unsupported',
-  'holdings-balance-discrepancy':'holdings do not match the balance', 'empty-account-scope':'no accounts are in scope'
+  'holdings-balance-discrepancy':'holdings do not match the balance', 'empty-account-scope':'no accounts are in scope',
+  'provisional-balance':'the balance is a calculated estimate, not statement evidence', 'stale-derived-balance':'the calculated balance no longer matches current activity'
 };
 const SHORT_DATE = {month:'short', day:'numeric', year:'numeric', timeZone:'UTC'};
 export const dateLabel = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', SHORT_DATE);
@@ -44,7 +47,7 @@ export function freshness(account) {
   if (account.status === 'closed') return {text:`Closed ${dateLabel(account.balanceDate)}`, warn:false};
   if (account.status === 'conflict') return {text:`Conflicting balances${account.balanceDate ? ' on ' + dateLabel(account.balanceDate) : ''}`, warn:true};
   if (account.balance === null) return {text:'No balance yet', warn:true};
-  const basis = account.basis === 'statement' ? 'Statement' : 'Manual entry';
+  const basis = account.basis === 'statement' ? 'Statement' : account.basis === 'derived' ? 'Backfilled estimate' : 'Manual entry';
   if (account.stale) return {text:`${account.ageDays} days old · ${basis}, ${dateLabel(account.balanceDate)}`, short:`${account.ageDays} days old`, warn:true};
   const other = account.reasons.filter(reason => reason !== 'stale-balance');
   const issues = other.map(reason => POSITION_REASONS[reason] || reason).join('; ');

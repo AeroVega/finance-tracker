@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLedger,registerAccount,prepareCanonicalImport,applyFinancialEvent,validateLedger} from '../js/canonical-import.mjs';
-import {applyPositionEvent,buildFinancialPosition,buildAccountMonthCoverage} from '../js/financial-position.mjs';
+import {applyPositionEvent,buildFinancialPosition,buildAccountMonthCoverage,planCashBalanceBackfill} from '../js/financial-position.mjs';
 
 function setup(types=['checking'],currencies=[]) {
   let n=0;const options={now:()=> '2026-02-01T00:00:00.000Z',idFactory:()=>`00000000-0000-4000-8000-${String(++n).padStart(12,'0')}`};
@@ -18,10 +18,84 @@ function addImport(ledger,options,amounts=[],index=0,extra={},range={start:'2026
   const accountId=ledger.accounts[index].accountId;
   return prepareCanonicalImport(ledger,{syntheticOnly:true,parsed:{sourceFormat:'sofi-csv-v1',institutionId:'sofi',fileFingerprint:'invented-'+ledger.imports.length,rowsSeen:amounts.length,ignoredCount:0,sourceAccountKeys:['default'],records:amounts.map((amountText,i)=>({sourceAccountKey:'default',sourceFields:{Amount:amountText},rowOrdinal:i+1,physicalLine:i+2,sourceDescription:'INVENTED ACTIVITY '+i,normalizedDescription:'invented activity '+i,sourceAction:'Payment',sourceRecordId:null,amountText,currency:'USD',effectiveDate:'2026-01-15',postedDate:null,settlementDate:null,lifecycleStatus:'posted',valid:true,errorCode:null,...extra}))},accountMappings:{default:accountId},coverageByAccount:{[accountId]:{...range,provenance:'user-confirmed'}}},options).ledger;
 }
+function addDatedImport(ledger,options,rows,index=0,range={start:'2026-01-01',end:'2026-04-15'}) {
+  const accountId=ledger.accounts[index].accountId;
+  return prepareCanonicalImport(ledger,{syntheticOnly:true,parsed:{sourceFormat:'sofi-csv-v1',institutionId:'sofi',fileFingerprint:'invented-backfill-'+ledger.imports.length,rowsSeen:rows.length,ignoredCount:0,sourceAccountKeys:['default'],records:rows.map((row,i)=>({sourceAccountKey:'default',sourceFields:{Amount:row.amountText,Date:row.effectiveDate},rowOrdinal:i+1,physicalLine:i+2,sourceDescription:'INVENTED BACKFILL ACTIVITY '+i,normalizedDescription:'invented backfill activity '+i,sourceAction:'Payment',sourceRecordId:null,amountText:row.amountText,currency:'USD',effectiveDate:row.effectiveDate,postedDate:row.postedDate??null,settlementDate:null,lifecycleStatus:row.lifecycleStatus??'posted',valid:true,errorCode:null}))},accountMappings:{default:accountId},coverageByAccount:{[accountId]:{...range,provenance:'user-confirmed'}}},options).ledger;
+}
 function reconcile(ledger,options,index=0,extra={}) {
   const anchors=ledger.positionEvents.filter(e=>e.accountId===ledger.accounts[index].accountId&&e.eventType==='balance-snapshot');
   return event(ledger,options,'reconciliation',{month:'2026-01',openingBalanceEventId:anchors.find(e=>e.effectiveDate==='2025-12-31').eventId,closingBalanceEventId:anchors.find(e=>e.effectiveDate==='2026-01-31').eventId,source,...extra},index);
 }
+
+test('cash backfill rolls a dated balance backward exactly and remains provisional',()=>{
+  let {ledger,options}=setup();
+  ledger=addDatedImport(ledger,options,[
+    {effectiveDate:'2026-01-10',amountText:'-2.25'},
+    {effectiveDate:'2026-02-10',amountText:'5.50'},
+    {effectiveDate:'2026-03-10',amountText:'-10.00'}
+  ]);
+  ledger=balance(ledger,options,'2026-04-15','100.00');
+  const anchor=ledger.positionEvents.at(-1),plan=planCashBalanceBackfill(ledger,{accountId:ledger.accounts[0].accountId,anchorEventId:anchor.eventId,idFactory:(()=>{let n=0;return()=>`10000000-0000-4000-8000-${String(++n).padStart(12,'0')}`;})()});
+  assert.deepEqual(plan.snapshots.map(({effectiveDate,amountText})=>[effectiveDate,amountText]),[['2026-03-31','100.00'],['2026-02-28','110.00'],['2026-01-31','104.50']]);
+  for(const command of plan.commands)ledger=applyPositionEvent(ledger,command,options);
+  assert.deepEqual(applyPositionEvent(ledger,plan.commands[0],options),ledger);
+  const positionAtJan=buildFinancialPosition(ledger,{asOf:'2026-01-31'});
+  assert.equal(positionAtJan.accounts[0].balance,'104.50');
+  assert.ok(positionAtJan.accounts[0].reasons.includes('provisional-balance'));
+  const provisional=buildAccountMonthCoverage(ledger,{month:'2026-03'}).accounts[0];
+  assert.equal(provisional.state,'provisional');assert.equal(provisional.complete,false);
+});
+
+test('backfill refuses coverage gaps, unsettled activity, unsupported accounts, and conflicting anchors',()=>{
+  let {ledger,options}=setup();ledger=addDatedImport(ledger,options,[],0,{start:'2026-04-01',end:'2026-04-15'});ledger=balance(ledger,options,'2026-04-15','100');
+  const accountId=ledger.accounts[0].accountId,anchor=ledger.positionEvents.at(-1);
+  assert.equal(planCashBalanceBackfill(ledger,{accountId,anchorEventId:anchor.eventId}).reason,'backfill-no-covered-months');
+  let gapped=addDatedImport(ledger,options,[],0,{start:'2026-03-01',end:'2026-04-15'});
+  assert.equal(planCashBalanceBackfill(gapped,{accountId,anchorEventId:anchor.eventId}).snapshots.some(row=>row.effectiveDate==='2026-01-31'),false);
+  let unsettled=addDatedImport(ledger,options,[{effectiveDate:'2026-03-10',amountText:'-1',lifecycleStatus:'pending'}]);
+  assert.equal(planCashBalanceBackfill(unsettled,{accountId,anchorEventId:anchor.eventId}).reason,'backfill-pending-activity');
+  let {ledger:investment}=setup(['brokerage']);investment=addDatedImport(investment,options,[]);investment=balance(investment,options,'2026-04-15','100');
+  assert.equal(planCashBalanceBackfill(investment,{accountId:investment.accounts[0].accountId,anchorEventId:investment.positionEvents.at(-1).eventId}).reason,'unsupported-backfill-account');
+  let mismatch=addDatedImport(ledger,options,[],0,{start:'2026-01-01',end:'2026-04-15'});
+  mismatch=balance(mismatch,options,'2026-03-31','99');
+  assert.equal(planCashBalanceBackfill(mismatch,{accountId,anchorEventId:mismatch.positionEvents.find(e=>e.effectiveDate==='2026-04-15').eventId}).reason,'backfill-existing-balance-differs');
+});
+
+test('credit card estimates reverse liability movement, become stale, and refresh append-only',()=>{
+  let {ledger,options}=setup(['credit-card']);
+  ledger=addDatedImport(ledger,options,[{effectiveDate:'2026-02-10',amountText:'20.00'}]);
+  ledger=balance(ledger,options,'2026-04-15','500.00');
+  const accountId=ledger.accounts[0].accountId,anchor=ledger.positionEvents.at(-1);
+  const plan=planCashBalanceBackfill(ledger,{accountId,anchorEventId:anchor.eventId});
+  assert.equal(plan.snapshots.find(snapshot=>snapshot.effectiveDate==='2026-01-31').amountText,'520.00');
+  for(const command of plan.commands)ledger=applyPositionEvent(ledger,command,options);
+  assert.ok(buildFinancialPosition(ledger,{asOf:'2026-01-31'}).accounts[0].reasons.includes('provisional-balance'));
+  ledger=addDatedImport(ledger,options,[{effectiveDate:'2026-02-20',amountText:'5.00'}]);
+  assert.ok(buildFinancialPosition(ledger,{asOf:'2026-01-31'}).accounts[0].reasons.includes('stale-derived-balance'));
+  assert.equal(buildAccountMonthCoverage(ledger,{month:'2026-01'}).accounts[0].state,'incomplete');
+  const refreshed=planCashBalanceBackfill(ledger,{accountId,anchorEventId:anchor.eventId});
+  assert.equal(refreshed.reason,'backfill-ready');
+  assert.deepEqual(refreshed.snapshots.map(({effectiveDate,amountText,refreshed})=>[effectiveDate,amountText,refreshed]),[['2026-01-31','525.00',true]]);
+  assert.ok(refreshed.commands.some(command=>command.type==='balance-resolution'));
+  for(const command of refreshed.commands)ledger=applyPositionEvent(ledger,command,options);
+  const report=buildFinancialPosition(ledger,{asOf:'2026-01-31'});
+  assert.equal(report.accounts[0].balance,'525.00');
+  assert.ok(report.accounts[0].reasons.includes('provisional-balance'));
+  assert.equal(report.accounts[0].reasons.includes('stale-derived-balance'),false);
+  assert.equal(buildAccountMonthCoverage(ledger,{month:'2026-01'}).accounts[0].state,'provisional');
+  assert.equal(ledger.positionEvents.filter(event=>event.eventType==='balance-snapshot'&&event.effectiveDate==='2026-01-31'&&event.basis==='derived').length,2);
+});
+
+test('backfill accepts an older same-value balance event as a supported anchor',()=>{
+  let {ledger,options}=setup();
+  ledger=addDatedImport(ledger,options,[]);
+  ledger=balance(ledger,options,'2026-04-15','100.00');
+  const older=ledger.positionEvents.at(-1);
+  ledger=balance(ledger,options,'2026-04-15','100.00');
+  const plan=planCashBalanceBackfill(ledger,{accountId:ledger.accounts[0].accountId,anchorEventId:older.eventId});
+  assert.equal(plan.reason,'backfill-ready');
+  assert.ok(plan.snapshots.length>0);
+});
 
 test('dated balances, never transaction sums, determine exact position and freshness boundary',()=>{
   let {ledger,options}=setup();ledger=addImport(ledger,options,['900.00']);

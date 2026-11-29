@@ -376,8 +376,14 @@ export class CanonicalWorkspaceSession {
   }
 
   recordPosition(command) {
+    return this.recordPositions([command]);
+  }
+
+  recordPositions(commands) {
     if (!this.canEdit()) fail('reopen-before-editing');
-    const next = applyPositionEvent(this.ledger, { ...command, commandId: crypto.randomUUID() });
+    if (!Array.isArray(commands) || !commands.length) fail('invalid-position-command');
+    let next = this.ledger;
+    for (const command of commands) next = applyPositionEvent(next, { ...command, commandId: command.commandId ?? crypto.randomUUID() });
     this.stageCheckpoint();
     this.ledger = next;
     this.updateDirty();
