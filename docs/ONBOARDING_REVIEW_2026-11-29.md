@@ -1,125 +1,93 @@
 # Onboarding review, 2026-11-29
 
-This page records what an experienced web developer sees when they join the project today, and what they would change before v1.0.0. It is an explanation with opinions. [Next steps](NEXT_STEPS.md) owns the priority queue; the items this review adds are listed there under goal 6.
+This page records what an experienced web developer sees when they join the project today, and what changed because of it. It is an explanation with opinions. [Next steps](NEXT_STEPS.md) owns the priority queue; this review's items are goal 6 there.
 
 **Checked against:** `main` at `842c2af`.
 **Method:** read the docs and code, then used the app in WebKit at 390 px and 320 px wide with the invented preview data, and imported `fixtures/wells-fargo.csv`. No live Drive folder, real data, or physical iPhone was used.
+**Owner decisions, 2026-11-29:** approve all seven recommendations; checks between any two bank balances; quiet periods without a file; the name "Balance check"; import suggests the file's dates.
 
 ## Short answer
 
-The financial core is in good shape. The ledger, import, storage, and recovery code has narrow contracts and a large test suite, and nothing in this review asks to change a financial rule.
+The financial core is in good shape. The ledger, import, storage, and recovery code has narrow contracts and a large test suite.
 
-The parts the owner touches every week are less steady. Three habits cause most of the friction:
+The parts the owner touches every week were less steady. Three habits caused most of the friction:
 
-- Every safeguard is shown all the time. At `842c2af`, `index.html` has 45 help paragraphs, 37 buttons that start disabled, and 16 copies of "Unavailable until the workspace is ready."
-- New features were added as new forms beside old ones, instead of being merged into them. Three different forms record a dated balance. Five links in `index.html` open Import. Planning has its own month, separate from the period bar.
-- The interface uses the storage engine's words: stage, ledger, session, release, evidence, declared coverage, parser-valid.
+- Every safeguard was shown all the time. At `842c2af`, `index.html` has 45 help paragraphs, 37 buttons that start disabled, and 16 copies of "Unavailable until the workspace is ready."
+- New features were added as new forms beside old ones, instead of being merged into them. Three different forms recorded a dated balance. Five links in `index.html` open Import. Planning had its own month, separate from the period bar.
+- The interface used the storage engine's words: stage, ledger, session, release, evidence, declared coverage, parser-valid.
 
-An iPhone feels easy because it shows one obvious next step and hides the machinery until something goes wrong. The recommendations below apply that rule without weakening a check.
+An iPhone feels easy because it shows one obvious next step and hides the machinery until something goes wrong. The changes below apply that rule without weakening a check.
+
+## What reconciling was for
+
+Reconciling answers one question: does the app have every transaction for a stretch of time? The bank's own balance is the independent witness. If the balance moved by exactly what the imported transactions add up to, nothing is missing and nothing is counted twice.
+
+The old feature asked that question in a way that rarely worked:
+
+- **It was built on calendar months.** A month needed an independent balance on the last day of the month before and on its own last day. Credit card statements close mid-month, so a card month almost never qualified.
+- **It did not scale.** A year of six accounts needed about 70 dated balances and 66 reconciliation forms.
+- **It had no visible payoff.** Home labelled every month after the workbook history **Partial**, reconciled or not. Only the Accounts strip and the Planning projection gate noticed.
+- **It lived in the wrong place.** It sat under Activity, while balances lived in Accounts.
+
+### The balance check that replaces it
+
+The owner chose this rule on 2026-11-29. Any two balances the bank reported form a check. The check covers the stretch between them. It matches when imports and quiet periods cover every day of that stretch, nothing in the stretch waits for review, and the posted transactions add up to exactly the change. Every month inside matching checks is checked, and Home labels it **Checked** instead of **Partial**. The rule is in [Financial position](FINANCIAL_POSITION.md#balance-check-for-checking-savings-and-credit-cards).
+
+For 2026, that can be two numbers per account: a statement balance from before the first import, and today's balance in the bank's app. Statement cycles work, because a check needs no month-end date.
+
+The trade-off is that a missing $50 and a doubled $50 in the same stretch cancel out. More balances narrow that risk. A mismatch says which stretch is off, and the app suggests a month end in the middle, so one more balance halves the search.
+
+The 2023 to 2025 workbook history needs no check. Those months come from the workbook summaries and keep their **Reported** label. The balance check applies only where transactions were imported.
+
+### Quiet days
+
+An export cannot show a day with no transactions, and some banks will not export an empty range at all. Two things now cover that:
+
+- On import, the coverage fields start with the file's first and last transaction dates. Widening them states that the days in between had no transactions. A **Start on …, the day after your last import** button closes the gap to the previous file in one tap.
+- In an account's balance check, a gap offers **No transactions on these days**. It records a quiet period, which counts as covered days. A quiet period can be removed, and a transaction inside one blocks the checks around it.
 
 ## Changed in this PR
 
-These are presentation changes. No ledger record, storage path, or guarded file changes.
+Each item is its own commit on [PR 90](https://github.com/AeroVega/finance-tracker/pull/90).
 
-- **Activity and Home header on a phone.** The period stepper and the account chip now share one row. At 390 px the first transaction moves above the fold. At 320 px, or with large text, the controls wrap to the earlier stacked layout.
-- **Rules.** The search and the four filter menus stay hidden until at least one rule exists.
-- **Recovery and diagnostics.** A recovery button shows only when it can act. When none can, the section says "Nothing needs recovery right now." Storage format and timing details move into a closed **Storage details** disclosure. Recent problems stay visible.
-- **Import summary.** "wells-fargo-csv-v1 · 2 transaction rows · 2 parser-valid · 0 requiring review. All source rows remain represented." now reads "Wells Fargo export · 2 transactions · every row read cleanly." The account menu label is "Which account is this?"
-- **First-generation app unlinked.** More no longer links to `prototype/local-preview.html`. Deleting the files is a guarded change; see [Remove the first-generation app](#remove-the-first-generation-app).
-- **Stale docs.** [Current state](CURRENT_STATE.md) listed PR 77 as unmerged and stopped at PR 77. [Canonical main workspace](CANONICAL_MAIN_WORKSPACE.md) said file import was still outstanding. Both are corrected.
+- **Balance check.** It is the first block of a checking, savings or credit card account's detail. The bank balances run down a timeline, with **Matches**, **Off by** an amount, or **Can’t check yet** between each pair. One form, **Add a balance from your bank**, replaces three. The Reconcile tab left Activity; investment and loan statements use the **Statement check** page, opened from a month in Accounts. The Planning projection starts from an exact balance inside a matching check. That fixed a crash: a month checked by bank balances has no month-end reconciliation record to read.
+- **Import.** The file's dates fill the coverage fields. The only account at that institution starts selected. **Import transactions** replaces **Confirm coverage**: pressing it accepts the dates on screen.
+- **Plain words.** The save bar says "3 unsaved changes". Buttons name their action: **Apply decision**, **Add account**, **Record closure**, **Set budgets from …**. More offers **Undo last change** and **Discard all unsaved changes**.
+- **Planning follows the shared period.** Home, Activity and Planning show the same month, and Planning's arrows move it.
+- **Page modules.** Rules, Categories and the Balance check each live in their own module that owns its state. `js/canonical-workspace.mjs` went from 2,357 to 2,019 lines.
+- **Smaller fixes.** The phone header puts the period stepper and the account chip on one row. Rules hides its filters until a rule exists. Recovery buttons show only when one can act. The import summary reads "Wells Fargo export · 2 transactions · every row read cleanly." More no longer links the first-generation CSV preview.
+- **Browser check.** `scripts/check-apple-ui.cjs` had not passed since the Accounts and Home redesigns. It passes again at all nine viewports in Chromium. Running it found two large-text overflow bugs at 320 px that are also on `main`, and both are fixed.
+- **Docs.** Current state lists one line per feature. The two superseded mobile design documents moved to the archive.
 
-## Recommendations
+## Still open
 
-They are ordered by how much daily effort each one removes.
+### Finish the page split
 
-### Reconcile from the statement, on the account
-
-To reconcile a month today, you open Activity, choose Reconcile, pick a month in the period bar, open **Record reconciliation evidence**, choose an account, pick an opening-balance record from a menu, pick a closing-balance record from a second menu, type a reference, and stage. A dated balance comes from one of three places: **Add or correct a dated balance** on the account page, **Seed a balance and backfill month ends** inside the Reconcile form, or a statement-component list.
-
-Banking apps and Quicken use one flow. You open the account, choose **Reconcile**, and type the statement end date and ending balance. The app takes the opening balance from the last reconciled month, shows the difference, and finishes when the difference is zero.
-
-Build that flow in account detail. It writes the same `balance` and reconciliation records as today, so no financial rule changes. The backfill estimate becomes a suggestion inside the same form. Activity keeps three views: Transactions, Categories, and Rules.
-
-### Use one word for a change that is not saved yet
-
-At `842c2af`, the word "stage" and its forms appear 254 times in `index.html` and `js/*.mjs`, outside element IDs and function calls. Most are user-facing text. Count them with:
-
-	grep -oiP "(?<![-\w.])stag(e|ed|es|ing)(?![-\w(])" index.html js/*.mjs | wc -l
-
-Most people know the document model: you edit, the title shows unsaved changes, you save. Name each button for its action, such as **Add balance**, **Apply decision**, or **Add account**. Make the save bar say "3 unsaved changes". Keep the explicit, verified Save. None of these strings sit in a guarded file.
-
-### Stop asking the same import questions
-
-Every import asks for an account and two coverage dates. A Wells Fargo export has no date metadata. The first file for an account starts with both fields empty, and later files suggest only the start, as the day after the last confirmed end. The [coverage contract](IMPORT_COVERAGE_SELECTOR.md#semantics) forbids deriving coverage from the first and last transaction dates.
-
-That rule protects against over-claiming coverage. A suggestion of the first and last transaction dates cannot over-claim: the export covered at least those days. It can under-claim, which leaves a few edge days uncovered. The existing start suggestion then proposes one of those uncovered days for the next file, which over-claims if that file starts later, so the owner still has to check the start date. This changes what a declaration means, so it is an owner decision. My recommendation is to prefill the observed dates as an editable suggestion and still require the explicit confirmation.
-
-Two smaller changes need no decision:
-
-- Preselect the account when the institution has exactly one account in the ledger. The owner still sees it and can change it.
-- Merge **Confirm coverage** and **Stage import for review** into one button.
-
-### Keep one period for the whole app
-
-Home, Activity, and Reconcile share the period bar. Planning has its own month stepper. In the preview, Home showed January 2025 while Planning showed November 2026. Make Planning follow the shared period, and show it in the same place.
-
-### Make More a settings page, not an operator console
-
-More shows Save preview, Undo last staged change, Revert all staged changes, Reopen saved, Release session, connection controls, backup with three download buttons, restore, four recovery buttons, sample data, and storage notes. Undo also sits in the save bar.
-
-- Remove **Undo last staged change** from More. The save bar has Undo.
-- Name **Release session** for what it does: "Close on this device".
-- The no-directory start screen already in [Next steps](NEXT_STEPS.md#1-close-the-scope-gaps-build) removes the data-class menu, the preview, and Sample data. Build it before v1.0.0.
-
-### Split `js/canonical-workspace.mjs` by page
-
-This is the real Jenga risk. One 2,357-line module drives Activity, inline review, transaction detail, Rules, Categories, Reconcile, account editors, More, backup, and recovery. It declares 46 mutable module-level variables on 19 `let` lines and attaches 55 top-level listeners. Every new feature adds state that every other page can read and reset.
-
-`js/planning-page.mjs` and `js/history-migration-page.mjs` already show the better pattern: a mount function per page that owns its state and receives the session. Move Rules, Categories, Reconcile, the account editors, and transaction detail into page modules, one PR each, with no behavior change. The existing UI tests are the guard. Do this before the reconcile and wording changes, so those land in small files.
-
-Measure progress with:
+The Activity list, transaction detail and the account editors are still in `js/canonical-workspace.mjs`, with 44 mutable module-level variables on 17 `let` lines. That module is the remaining Jenga risk: every feature added there can read and reset another page's state. Move each into a page module with no behavior change, as Rules and Categories now are. Measure with:
 
 	grep -c "^let " js/canonical-workspace.mjs
 	wc -l js/canonical-workspace.mjs
 
+Each new module must be listed in `js/diagnostic-files.mjs`, a guarded file, so every split is a guarded PR. Consider whether that manifest needs the guard, or whether a test that compares it with the files on disk is enough.
+
 ### Remove the first-generation app
 
-`js/app.js` is the first version of the app, with its own CSV parser. It loads only from `prototype/local-preview.html`, together with `js/workspace-navigation.js` and `styles.css`. GitHub Pages serves all of them. Delete them and the prototype hub entry.
+`js/app.js` is the first version of the app, with its own CSV parser. It loads only from `prototype/local-preview.html`, together with `js/workspace-navigation.js` and `styles.css`. GitHub Pages serves all of them. The deletion is guarded, because `tests/dashboard-clear-race.test.mjs` is in the guarded session-privacy test list and tests only `js/app.js`. It is a separate PR.
 
-The deletion is guarded. `tests/dashboard-clear-race.test.mjs` is in the session-privacy test list in `.github/guarded-code.json`, and it tests only `js/app.js`. `js/diagnostic-files.mjs` also lists the files. Do it in its own guarded PR so the owner review stays short.
+### Write less documentation
 
-### Write less documentation, and keep it true
-
-The current docs total 625 KB in 54 files, plus 100 KB of archive. The JavaScript is 1.04 MB. Today's checks found three stale statements on `main`, and [Next steps](NEXT_STEPS.md) itself notes that the roadmap, project history, and product definition are out of date.
-
-- Keep one line per merged feature in [Current state](CURRENT_STATE.md) with a PR link. Put the evidence table rows in PR descriptions.
-- Archive or delete docs that a newer doc supersedes: `PRODUCT.md`, `MOBILE_UI_DESIGN.md`, `ROADMAP.md`, and `PROJECT_STATUS.md` are the first candidates.
-- Trim `PRODUCT_DEFINITION.md` (57 KB) and `PRODUCT_OPEN_DECISIONS.md` (47 KB) so each decision appears once.
+The current docs total about 625 KB in 54 files at `842c2af`. `PRODUCT_DEFINITION.md` (57 KB) and `PRODUCT_OPEN_DECISIONS.md` (47 KB) repeat decisions; keep each once. `ROADMAP.md` was last reconciled 2026-11-14. `PRODUCT.md` stays: design tooling loads it, and it only points to the authorities.
 
 ### Smaller fixes
 
 - Activity prints "7 matching activities of 7 in this account and period." above the list and "Showing 7 of 7" below it. Keep one.
 - The inline decision always shows a three-line note box, prefilled from the change. Fold it behind **Add a note**.
 - For an unlinked transfer, preselect the other account when `transferCandidates` finds exactly one match. The queued **Match transfers** view uses the same rule.
-- Reconcile rows print internal states such as "reconciled complete · Declared: yes · Observed: yes" and "Opening balance: selected". Replace them with one sentence per account, such as "Reconciled. Statement balance matches."
-- The "Synthetic local preview" pill takes header space on every page. Show the data class once, in More, and keep a colored dot in the header.
-- When the Google configuration fails to load, the start screen shows a raw JSON diagnostic above the Open button. Collapse it behind **Technical details**.
+- The "Synthetic local preview" pill takes header space on every page.
+- When the Google configuration fails to load, the start screen shows a raw JSON diagnostic above the Open button.
 
 ## What should stay
 
-- **Explicit, verified Save.** A Drive save took 8 seconds in the owner's last live check and can fail partway. Autosave would hide that. Keep the model and change the words.
-- **Append-only events with provenance.** They make corrections auditable and imports repeatable.
+- **Explicit, verified Save.** A Drive save took 8 seconds in the owner's last live check and can fail partway. Autosave would hide that. The words changed; the model did not.
+- **Append-only events with provenance.** Quiet periods and their withdrawals follow the same rule.
 - **The static, no-build stack.** It fits an app of this size once the main module is split by page.
-
-## Suggested order
-
-| Order | Change | Guarded | Owner decision |
-| --- | --- | --- | --- |
-| 1 | Split `js/canonical-workspace.mjs` by page | No | No |
-| 2 | Reconcile from the statement, on the account | No | No |
-| 3 | Plain words for unsaved changes | No | No |
-| 4 | Import: preselect the only account, one confirm button | No | No |
-| 5 | Import: suggest observed dates as coverage | No | Yes |
-| 6 | Planning follows the shared period | No | No |
-| 7 | Remove the first-generation app | Yes | No |
-| 8 | Documentation trim | No | No |

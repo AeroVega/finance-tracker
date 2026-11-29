@@ -62,21 +62,21 @@ Each item below has Node or simulator evidence only. Record each on a named comm
 
 - Empty, partial and failed states on every tab, with the first-run path from an empty private database to a first import.
 - Account for the 8 MiB snapshot limit against five years of history. Run the dense-ledger benchmark at three years of imports and compare with the capacity triggers in [Current state](CURRENT_STATE.md#acceptance-and-verification).
-- Fix `scripts/check-apple-ui.cjs`. On `main` and on PR 77 (`21b82d3`), it fails in a headless Chromium run at "Add or correct a dated balance" on the Accounts page: the `<summary>` is not visible when clicked. The script then never reaches the More drawer checks. Find out whether the page or the script is stale, fix the cause, and run it at every width it covers. Run it with `CHROMIUM_PATH` set to the pre-installed Chromium and a local server at `FINANCE_UI_URL`.
+- `scripts/check-apple-ui.cjs` passes again at all nine viewports in Chromium on the onboarding-review branch ([PR 90](https://github.com/AeroVega/finance-tracker/pull/90)). Run it before each release candidate with `CHROMIUM_PATH` set to a local Chromium and a local server at `FINANCE_UI_URL`. It is not a Safari or device check.
 - Stamp the build as 1.0.0, add a short user guide for the weekly check-in and import, and write release notes with the known limitations.
-- Documentation pass. [ROADMAP.md](ROADMAP.md) was last reconciled 2026-11-14. [PROJECT_STATUS.md](PROJECT_STATUS.md) predates the Home, Accounts and Planning merges. [PRODUCT_DEFINITION.md](PRODUCT_DEFINITION.md) is 56 KB and repeats decisions that also sit in the open-decisions file. Keep one statement of each.
+- Documentation pass, still open. [ROADMAP.md](ROADMAP.md) was last reconciled 2026-11-14. [PROJECT_STATUS.md](PROJECT_STATUS.md) predates the Home, Accounts and Planning merges. [PRODUCT_DEFINITION.md](PRODUCT_DEFINITION.md) is 56 KB and repeats decisions that also sit in the open-decisions file. Keep one statement of each. PR 90 archived the two superseded mobile design documents and shortened the Current state feature list.
 
 ### 6. Simplify the daily workflow (agents, before the feature freeze)
 
-The [onboarding review](ONBOARDING_REVIEW_2026-11-29.md) explains each item. None changes a financial rule, and only the deletion in item 7 is guarded.
+The [onboarding review](ONBOARDING_REVIEW_2026-11-29.md) explains each item. The owner approved all of them on 2026-11-29 and settled three decisions: balance checks between any two bank balances, quiet periods without a file, and the name "Balance check". [PR 90](https://github.com/AeroVega/finance-tracker/pull/90) carries items 1 to 6 and is guarded, because new modules are listed in `js/diagnostic-files.mjs`.
 
-1. Split `js/canonical-workspace.mjs` into page modules, one PR each, with no behavior change. Start with Rules and Categories.
-2. Reconcile from the statement in account detail: the statement end date and ending balance, with the opening balance taken from the last reconciled month. Replace the three balance forms with one.
-3. Replace "stage" in user-facing text with action names, and show the number of unsaved changes in the save bar.
-4. Import: preselect the account when the institution has exactly one, and merge **Confirm coverage** into the import button.
-5. Import coverage suggestion from the first and last transaction dates. This needs an owner decision first, because it changes what a coverage declaration means.
-6. Planning follows the shared period bar.
-7. Delete the first-generation app: `js/app.js`, `js/workspace-navigation.js`, `styles.css`, `prototype/local-preview.html`, and the tests and guard entries that cover only them. This is guarded code.
+1. **Split `js/canonical-workspace.mjs` by page.** Done on PR 90 for Rules, Categories and the Balance check. Still open: the Activity list, transaction detail and the account editors.
+2. **Balance check.** Done on PR 90. Any two bank balances check the months between them; quiet periods state days without transactions; Reconcile left Activity, and investment and loan statements use the Statement check page.
+3. **Plain words.** Done on PR 90. The interface says "unsaved changes" and names each button for its action.
+4. **Import.** Done on PR 90. The only account is preselected and **Import transactions** replaces Confirm coverage.
+5. **Import coverage suggestion.** Done on PR 90. The fields start with the file's first and last transaction dates, with a one-tap start on the day after the last import.
+6. **Planning follows the shared period.** Done on PR 90.
+7. **Delete the first-generation app**: `js/app.js`, `js/workspace-navigation.js`, `styles.css`, `prototype/local-preview.html`, and the tests and guard entries that cover only them. A separate guarded PR.
 
 ### 7. Release gate
 

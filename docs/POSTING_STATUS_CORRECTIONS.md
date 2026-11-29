@@ -13,7 +13,7 @@ production restrictions or deployment.
    correction editor. Other activities expose it under **What needs changing?**
 2. Choose **Posted**, **Pending** or **Unknown**. Posted requires an explicit
    calendar posting date. The app does not guess one from the transaction date.
-3. Explain the evidence in the rationale field, then **Stage correction**.
+3. Explain the evidence in the rationale field, then **Apply correction**.
    Inspect the prior and new status/date in Correction history.
 4. Resolve any remaining classification or other review reasons. Posting alone
    does not classify an investment activity, reconcile coverage or prove a
