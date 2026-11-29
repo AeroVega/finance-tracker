@@ -73,10 +73,13 @@ export function validatePositionEvents(ledger, existingIds=new Set(), existingCo
       if(LIABILITY_TYPES.includes(account.accountType)&&negativeExact(e.amountText))fail('liability-balance-must-be-positive');
       if(e.basis==='derived') {
         const d=e.derivation, anchor=seen.find(x=>x.eventId===d?.anchorEventId&&x.eventType==='balance-snapshot'&&x.accountId===e.accountId);
-        const start=new Date(e.effectiveDate+'T00:00:00.000Z');start.setUTCDate(start.getUTCDate()+1);
-        if(!['checking','savings','credit-card'].includes(account.accountType)||!keys(d,['anchorEventId','movementStart','movementEnd','movementAmountText','activityIds'])||!anchor||anchor.effectiveDate!==d.movementEnd||d.movementEnd<=e.effectiveDate||d.movementStart!==start.toISOString().slice(0,10)||!isCalendarDate(d.movementEnd)||!Array.isArray(d.activityIds)||new Set(d.activityIds).size!==d.activityIds.length)fail('invalid-derived-balance');
+        const beforeAnchor=anchor&&e.effectiveDate<anchor.effectiveDate;
+        const rangeStart=beforeAnchor?e.effectiveDate:(anchor?.effectiveDate??e.effectiveDate);
+        const rangeEnd=beforeAnchor?(anchor?.effectiveDate??e.effectiveDate):e.effectiveDate;
+        const start=new Date(rangeStart+'T00:00:00.000Z');start.setUTCDate(start.getUTCDate()+1);
+        if(!['checking','savings','credit-card'].includes(account.accountType)||!keys(d,['anchorEventId','movementStart','movementEnd','movementAmountText','activityIds'])||!anchor||anchor.effectiveDate===e.effectiveDate||d.movementEnd!==rangeEnd||d.movementStart!==start.toISOString().slice(0,10)||!isCalendarDate(d.movementEnd)||d.movementStart>d.movementEnd||!Array.isArray(d.activityIds)||new Set(d.activityIds).size!==d.activityIds.length)fail('invalid-derived-balance');
         money(d.movementAmountText,account.currency);
-        if(!equalExact(e.amountText,addExact(anchor.amountText,negateExact(d.movementAmountText))))fail('invalid-derived-balance');
+        if(!equalExact(e.amountText,addExact(anchor.amountText,beforeAnchor?negateExact(d.movementAmountText):d.movementAmountText)))fail('invalid-derived-balance');
         const activityById=new Map(ledger.activities.map(activity=>[activity.activityId,activity]));
         for(const id of d.activityIds) {
           const activity=activityById.get(id);
