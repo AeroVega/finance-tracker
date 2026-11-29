@@ -696,6 +696,9 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 
 /* Rules: a toolbar, the editor or the preview, then the ordered list. */
 .rules-toolbar { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
+.rule-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--s2); margin-bottom: var(--s3); }
+.rule-filters label { display: grid; gap: 6px; min-width: 0; color: var(--text-2); font-size: var(--fs-sm); font-weight: 550; }
+.rule-filters input, .rule-filters select { min-width: 0; width: 100%; }
 .rule-editor, .rule-preview { display: grid; gap: var(--s3); max-width: 48rem; margin-bottom: var(--s5); padding: var(--s4); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
 .rule-editor[hidden], .rule-preview[hidden], .legacy-rules[hidden] { display: none; }
 .rule-editor h3, .rule-preview h3 { margin: 0; }

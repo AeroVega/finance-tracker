@@ -552,7 +552,7 @@ function clearLoadedWorkspace() {
     'account-filter','month-filter','transfer-counterparty','balance-account','reconcile-account','reconcile-opening','reconcile-closing','backfill-anchor','closure-anchor','holdings-account']) $(id).replaceChildren();
   balanceBackfillPreview = null;
   for (const id of ['summary-scope','qualification','attention-count','transaction-count','filter-count','page-status','overview-review-title','review-summary','scope-period-title','scope-position-title','position-scope','position-warning','position-coverage-help','detail-title','detail-description','detail-amount','transfer-link-status', ...Object.values(formStatuses)]) $(id).textContent = '';
-  for (const id of [...detailEditorFields, ...positionInputs, 'transaction-search','account-filter','month-filter','backup-password','backup-password-confirm','restore-password','backup-file','position-date']) $(id).value = '';
+  for (const id of [...detailEditorFields, ...positionInputs, 'transaction-search','account-filter','month-filter','rules-search','rules-category-filter','rules-type-filter','rules-account-filter','rules-status-filter','backup-password','backup-password-confirm','restore-password','backup-file','position-date']) $(id).value = '';
   resetActivityFilters(); closeFacetPanels(); closeFilterSheet();
   for (const id of ['type-options', 'category-options', 'active-filter-chips', 'category-list-spending', 'category-list-income', 'category-add-parent']) $(id).replaceChildren();
   // An open inline decision belongs to the released ledger; its refresh must not outlive it.
@@ -1362,8 +1362,9 @@ function currentRuleTargets() {
 const accountNames = ids => ids.length ? ids.map(id => session.ledger.accounts.find(account => account.accountId === id)?.displayName ?? 'Unknown account').join(', ') : 'All accounts';
 const ruleAction = rule => TYPE_LABELS[rule.activityKind] + (rule.counterpartyAccountId ? ` with ${accountName(rule.counterpartyAccountId)}` : '') + (rule.categoryId ? ` › ${categoryLabel(rule.categoryId)}` : '');
 function ruleStatus(rule) {
-  if (!rule.enabled) return 'Off';
-  if (rule.categoryId && catalog().retired(rule.categoryId)) return 'Off: its category was deleted';
+  const status = ruleFilterStatus(rule);
+  if (status === 'off') return 'Off';
+  if (status === 'category-deleted') return 'Off: its category was deleted';
   const count = currentRuleTargets().get(rule.ruleId)?.length ?? 0;
   return count ? `Matches ${plural(count, 'transaction')} that need review` : 'No transaction that needs review matches';
 }
@@ -1376,14 +1377,49 @@ function stageRules(commands, message, {undoHint = false} = {}) {
 function renderRules() {
   ruleControls.length = 0;
   const {rules, legacy} = ruleCatalog(session.ledger);
-  $('rule-list').replaceChildren(...rules.map(rule => ruleItem(rule, rules)));
+  renderRuleFilters(rules);
+  const visibleRules = rules.filter(rule => ruleMatchesFilters(rule));
+  $('rule-list').replaceChildren(...visibleRules.map(rule => ruleItem(rule, rules)));
   $('rule-empty').hidden = rules.length > 0;
+  $('rule-filter-empty').hidden = rules.length === 0 || visibleRules.length > 0;
   $('legacy-rules').hidden = !legacy.length;
   $('legacy-rule-list').replaceChildren(...legacy.map(legacyRuleItem));
   const total = [...currentRuleTargets().values()].reduce((sum, items) => sum + items.length, 0);
   $('rules-apply-all').textContent = total ? `Apply all rules (${total})` : 'Apply all rules';
   ruleControls.push(editable => { $('rules-apply-all').disabled = !editable || !total; });
   renderRuleEditor(); renderRulePreview();
+}
+const RULE_STATUS_FILTERS = [['off', 'Off'], ['category-deleted', 'Category deleted'], ['no-matches', 'No current matches']];
+function renderRuleFilters(rules) {
+  const category = $('rules-category-filter').value, type = $('rules-type-filter').value;
+  const account = $('rules-account-filter').value, status = $('rules-status-filter').value;
+  const categories = [...new Set(rules.map(rule => rule.categoryId).filter(Boolean))]
+    .sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b), 'en'))
+    .map(id => [id, `${categoryLabel(id)}${catalog().retired(id) ? ' (deleted)' : ''}`]);
+  if (rules.some(rule => !rule.categoryId)) categories.unshift(['__no-category', 'No category']);
+  addOptions($('rules-category-filter'), categories, category, 'All categories');
+  addOptions($('rules-type-filter'), ['spending', 'income', 'transfer', 'refund'].map(id => [id, TYPE_LABELS[id]]), type, 'All types');
+  addOptions($('rules-account-filter'), session.ledger.accounts.map(item => [item.accountId, item.displayName]), account, 'All accounts');
+  addOptions($('rules-status-filter'), RULE_STATUS_FILTERS, status, 'All statuses');
+}
+function ruleFilterStatus(rule) {
+  if (!rule.enabled) return 'off';
+  if (rule.categoryId && catalog().retired(rule.categoryId)) return 'category-deleted';
+  return currentRuleTargets().get(rule.ruleId)?.length ? 'matching' : 'no-matches';
+}
+function ruleMatchesFilters(rule) {
+  const search = $('rules-search').value.trim().toLocaleLowerCase('en');
+  const categoryFilter = $('rules-category-filter').value, typeFilter = $('rules-type-filter').value;
+  const accountFilter = $('rules-account-filter').value, statusFilter = $('rules-status-filter').value;
+  const names = [...rule.accountIds, ...(rule.counterpartyAccountId ? [rule.counterpartyAccountId] : [])].map(id =>
+    session.ledger.accounts.find(item => item.accountId === id)?.displayName ?? 'Unknown account');
+  const searchable = [rule.descriptionContains, rule.categoryId ? categoryLabel(rule.categoryId) : 'No category', ...names].join(' ').toLocaleLowerCase('en');
+  const status = ruleFilterStatus(rule);
+  return (!search || searchable.includes(search))
+    && (!categoryFilter || (categoryFilter === '__no-category' ? !rule.categoryId : rule.categoryId === categoryFilter))
+    && (!typeFilter || rule.activityKind === typeFilter)
+    && (!accountFilter || !rule.accountIds.length || rule.accountIds.includes(accountFilter) || rule.counterpartyAccountId === accountFilter)
+    && (!statusFilter || status === statusFilter);
 }
 function ruleItem(rule, rules) {
   const li = node('li', undefined, 'rule-item'), index = rules.indexOf(rule), name = `rule ${rule.position}`;
@@ -2130,6 +2166,8 @@ $('rule-contains').addEventListener('input', () => { if (ruleDraft) updateRuleMa
 $('rule-kind').addEventListener('change', () => { if (ruleDraft) renderRuleEditor(); });
 $('rule-category').addEventListener('change', () => { if (ruleDraft) { ruleDraft.categoryId = $('rule-category').value; updateRuleMatches(); } });
 $('rule-transfer-account').addEventListener('change', () => { if (ruleDraft) { ruleDraft.counterpartyAccountId = $('rule-transfer-account').value; updateRuleMatches(); } });
+$('rules-search').addEventListener('input', () => renderRules());
+for (const id of ['rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).addEventListener('change', () => renderRules());
 $('rules-apply-all').addEventListener('click', () => { if (!$('rules-apply-all').disabled) openRulePreview(null); });
 $('rule-preview-cancel').addEventListener('click', () => { rulePreview = null; render(); });
 action('rule-save', 'Staging the rule locally.', async () => {

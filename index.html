@@ -264,6 +264,13 @@
         <h2 id="rules-page-heading" class="visually-hidden">Rules</h2>
         <p class="lede">A rule files transactions that need review. The first rule that matches wins. Saving a rule changes nothing until you apply it, and a transaction you already filed is never changed.</p>
         <div class="rules-toolbar"><button id="rule-new" class="secondary-button" type="button" disabled>New rule</button><button id="rules-apply-all" class="primary-button" type="button" disabled>Apply all rules</button></div>
+        <div class="rule-filters" aria-label="Find rules">
+          <label for="rules-search">Search<input id="rules-search" type="search" autocomplete="off" placeholder="Description, category, or account"></label>
+          <label for="rules-category-filter">Category<select id="rules-category-filter"><option value="">All categories</option></select></label>
+          <label for="rules-type-filter">Type<select id="rules-type-filter"><option value="">All types</option></select></label>
+          <label for="rules-account-filter">Account<select id="rules-account-filter"><option value="">All accounts</option></select></label>
+          <label for="rules-status-filter">Status<select id="rules-status-filter"><option value="">All statuses</option></select></label>
+        </div>
         <p id="rule-form-status" class="status-message" tabindex="-1"></p>
         <form id="rule-editor" class="rule-editor" novalidate hidden>
           <h3 id="rule-editor-title" tabindex="-1">New rule</h3>
@@ -282,6 +289,7 @@
         </section>
         <ol id="rule-list" class="rule-list" aria-label="Rules, first to last"></ol>
         <p id="rule-empty" class="quiet-placeholder">No rules yet. Choose New rule, or tick Make a rule from this decision while reviewing.</p>
+        <p id="rule-filter-empty" class="quiet-placeholder" hidden>No rules match these filters.</p>
         <section id="legacy-rules" class="legacy-rules" hidden aria-labelledby="legacy-rules-heading">
           <h3 id="legacy-rules-heading">Rules from earlier corrections</h3>
           <p class="field-help">Each one sets a category for one exact description in one account. Edit turns it into a rule you can widen. Delete stops it for later imports.</p>
