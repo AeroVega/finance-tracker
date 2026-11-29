@@ -366,7 +366,7 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .trend-bar-negative { background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgb(11 17 22 / .55) 3px 5px); }
 .trend-bar-missing { height: 0; }
 .trend-gap { align-self: center; color: var(--warning); font-size: var(--fs-xs); line-height: 1.2; text-align: center; }
-.trend-label { display: grid; gap: 0; margin-top: 6px; text-align: center; }
+.trend-label { display: grid; gap: 0; min-width: 0; margin-top: 6px; text-align: center; overflow-wrap: anywhere; }
 .trend-month-name { color: var(--text); font-size: var(--fs-sm); font-weight: 550; }
 .trend-source { min-height: 1.5em; color: var(--muted); font-size: var(--fs-xs); }
 .trend-column[data-source="no-data"] .trend-source, .trend-column[data-source="not-comparable"] .trend-source { color: var(--warning); }
@@ -1049,8 +1049,10 @@ body[data-drawer="open"] .sidebar { z-index: 42; }
   /* Two rows on a phone: the period length, then the period stepper beside the account chip. */
   .scope-bar { gap: var(--s2); margin-bottom: var(--s4); }
   .period-bar { display: contents; }
-  .period-kinds { flex: 1 1 100%; }
-  .period-step { flex: 1 0 auto; }
+  /* With very large text the period lengths wrap rather than push the page sideways. */
+  .period-kinds { flex: 1 1 100%; flex-wrap: wrap; }
+  /* The stepper starts at its natural width, so the account chip wraps first; alone on a row it can shrink and wrap its title. */
+  .period-step { flex: 1 1 auto; min-width: 0; }
   .scope-bar > .scope-panel { flex: 1 1 6.5rem; min-width: 0; }
   .scope-bar > .scope-panel[open] { flex-basis: 100%; }
   .scope-panel > summary { min-height: 44px; gap: var(--s2); padding: 0 var(--s3); }
@@ -1058,7 +1060,7 @@ body[data-drawer="open"] .sidebar { z-index: 42; }
   .scope-panel > summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .scope-panel:not([open]) .scope-edit { display: none; }
   .period-kinds button { flex: 1 1 0; }
-  .period-title { min-width: 0; flex: 1 1 auto; white-space: nowrap; }
+  .period-title { min-width: 0; flex: 1 1 auto; }
   .breakdown { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   .breakdown > .category-legend { justify-self: stretch; }
   .donut { width: 156px; }

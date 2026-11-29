@@ -4,7 +4,8 @@ const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
 const base = process.env.FINANCE_UI_URL || 'http://127.0.0.1:4173/finance-tracker/';
 // The More tab opens the More drawer; its This workspace row opens the More page.
-const openMore = async page => { await page.click('#nav-storage'); await page.click('#drawer-workspace'); };
+// The drawer locks page scroll until it has closed, so wait for that before scrolling More.
+const openMore = async page => { await page.click('#nav-storage'); await page.click('#drawer-workspace'); await page.waitForFunction(() => !document.getElementById('more-drawer').open && !document.documentElement.classList.contains('drawer-open')); await page.waitForTimeout(300); };
 (async () => {
  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',args:['--no-sandbox']});
  for (const [width,height,large,safe] of [[320,568,false,false],[390,844,false,true],[740,390,false,true],[844,390,false,true],[820,1180,false,false],[1024,768,false,false],[1440,900,false,false],[320,700,true,false],[568,320,true,true]]) {
@@ -46,7 +47,8 @@ const openMore = async page => { await page.click('#nav-storage'); await page.cl
   assert((await page.locator('#scope-period-title').innerText()).includes('Invented checking'));
   await page.locator('#workspace-scope > summary').press('Enter');
   await page.click('#nav-position');
-  await page.getByText('Add or correct a dated balance', {exact:true}).click();
+  await page.locator('#position-accounts button', {hasText:'Invented checking'}).click();
+  if (!await page.evaluate(() => document.getElementById('balance-editor').open)) await page.getByText('Add a balance from your bank', {exact:true}).click();
   await page.fill('#balance-source', 'Invented unfinished balance evidence');
   await page.click('#nav-overview'); await page.click('#nav-position');
   assert.equal(await page.inputValue('#balance-source'), 'Invented unfinished balance evidence');
@@ -55,7 +57,8 @@ const openMore = async page => { await page.click('#nav-storage'); await page.cl
    await page.waitForFunction(n=>!document.getElementById(n).hidden,name);
    await page.waitForTimeout(80);
    assert.equal(await page.locator('.workspace-page:visible').count(),1);
-   const dims=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth}));
+   // On overflow, name the widest elements so the failure says what to fix.
+   const dims=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,wide:[...document.querySelectorAll('body *')].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().right>innerWidth+1).slice(0,5).map(e=>e.tagName+'#'+e.id+'.'+e.className)}));
    assert(dims.scroll<=dims.width+1,`overflow ${width}/${large} ${name}: ${JSON.stringify(dims)}`);
    if (width<=760) {
     for (const link of await page.locator('.primary-nav a').all()) {
@@ -68,6 +71,10 @@ const openMore = async page => { await page.click('#nav-storage'); await page.cl
   await page.fill('#correction-rationale','Invented browser check, unfinished draft');
   await page.click('#nav-position'); await page.click('#nav-transactions'); await page.click('#resume-detail');
   assert.equal(await page.inputValue('#correction-rationale'),'Invented browser check, unfinished draft');
+  // Apply needs a real change: classify the row as spending or income, whichever its sign allows.
+  const out = (await page.locator('#detail-amount').innerText()).trim().startsWith('-');
+  await page.selectOption('#classification', out ? 'spending' : 'income');
+  await page.fill('#correction-rationale','Invented browser check, unfinished draft');
   await page.click('#stage-correction');
   await page.waitForSelector('#draft-bar:not([hidden])');
   await page.fill('#correction-rationale', 'Invented second unfinished correction');
@@ -90,7 +97,7 @@ const openMore = async page => { await page.click('#nav-storage'); await page.cl
   await page.waitForTimeout(100);
   const last=await page.locator('.more-footer p').last().boundingBox();
   const draft=await page.locator('#draft-bar').boundingBox();
-  assert(last.y+last.height<draft.y,`footer hidden ${width}/${large}`);
+  assert(last.y+last.height<draft.y,`footer hidden ${width}/${large}: ${JSON.stringify({last,draft})}`);
   if (process.env.FINANCE_UI_SCREENSHOTS) await page.screenshot({path:`${process.env.FINANCE_UI_SCREENSHOTS}/finance-${width}${large?'-large':''}.png`});
   if (width === 820) {
    await page.setViewportSize({width:390,height:844});
@@ -113,7 +120,8 @@ const openMore = async page => { await page.click('#nav-storage'); await page.cl
  await p.waitForFunction(()=>document.querySelector('#data-mode').dataset.mode==='preview');
  await p.locator('#workspace-scope > summary').click();
  await p.selectOption('#account-filter', {label:'Invented investment'});
- await p.selectOption('#month-filter', '2025-01');
+ // The period bar drives the hidden #month-filter; set it the way the period bar does.
+ await p.evaluate(() => { const select = document.getElementById('month-filter'); if (![...select.options].some(option => option.value === '2025-01')) select.add(new Option('January 2025', '2025-01')); select.value = '2025-01'; select.dispatchEvent(new Event('change')); });
  assert((await p.locator('#recent-activities').innerText()).includes('Unknown status · excluded'));
  await p.getByRole('button',{name:/Inspect INVENTED BROKERAGE FEE/}).click();
  await p.selectOption('#posting-status','pending');
@@ -122,7 +130,8 @@ const openMore = async page => { await page.click('#nav-storage'); await page.cl
  await p.fill('#correction-rationale','INVENTED fee classification'); await p.click('#stage-correction');
  await p.click('#nav-overview');
  assert((await p.locator('#recent-activities').innerText()).includes('Pending · excluded'));
- assert((await p.locator('#summary-cards').innerText()).includes('Unavailable'));
+ // Home says an empty month is missing data, never $0.
+ assert((await p.locator('#summary-empty').innerText()).includes('missing data, not $0'));
  await p.click('#nav-transactions');
  assert((await p.locator('#transaction-rows').innerText()).includes('Pending · excluded'));
  console.log('PASS pending/unknown labels and excluded-value qualifications through the synthetic editor');
