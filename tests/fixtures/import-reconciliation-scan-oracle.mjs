@@ -148,6 +148,28 @@ export function reconcileImport({
     return active && active.institutionId === evidence.institutionId &&
       active.accountId === evidence.accountId && active.currency === evidence.currency;
   })];
+  const compositeGroupFields = activity => [
+    activity.institutionId, activity.accountId, activity.currency, activity.effectiveDate,
+    activity.normalizedDescription ?? activity.sourceDescription ?? "", activity.sourceAction ?? "",
+  ];
+  const samePostingEvidence = (left, right) => left.lifecycleStatus === right.lifecycleStatus &&
+    (left.postedDate ?? null) === (right.postedDate ?? null) &&
+    (left.settlementDate ?? null) === (right.settlementDate ?? null);
+  const compositeCandidatesByRow = new Map(), candidateUseCounts = new Map(), ambiguousCompositeGroups = [];
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex];
+    if (!row || row.valid === false || row.sourceRecordId || row.reversalOfActivityId ||
+        !isCalendarDate(row.effectiveDate) || typeof row.sourceDescription !== "string") continue;
+    const incoming = { ...row, accountId, institutionId };
+    const candidates = new Set(compositeEvidence.filter(evidence => sameComposite(evidence, incoming)).map(evidence => evidence.activityId));
+    compositeCandidatesByRow.set(rowIndex, candidates);
+    for (const candidateId of candidates) candidateUseCounts.set(candidateId, (candidateUseCounts.get(candidateId) ?? 0) + 1);
+    if (candidates.size > 1) ambiguousCompositeGroups.push(compositeGroupFields(incoming));
+  }
+  const hasAmbiguousCompositeGroup = incoming => {
+    const fields = compositeGroupFields(incoming);
+    return ambiguousCompositeGroups.some(group => group.every((field, index) => field === fields[index]));
+  };
   // Repeated provider IDs with contradictory monetary identity in one input file
   // are not resolved by row order. Keep every conflicting occurrence for review.
   const sourceIdRows = new Map();
@@ -268,9 +290,19 @@ export function reconcileImport({
         }
       }
     } else {
-      const candidates = new Set(compositeEvidence.filter((a) => sameComposite(a, incoming)).map(a => a.activityId));
+      const candidates = compositeCandidatesByRow.get(rowIndex) ?? new Set();
       if (candidates.size === 1) {
-        disposition = "review"; reasonCode = "insufficient-composite-evidence";
+        const [candidateId] = candidates;
+        const active = activeById.get(candidateId);
+        if (candidateUseCounts.get(candidateId) === 1 && !hasAmbiguousCompositeGroup(incoming) &&
+            exactSignedDecimal(incoming) !== null && active && samePostingEvidence(active, incoming)) {
+          match = active;
+          disposition = "matched";
+        } else {
+          disposition = "review";
+          reasonCode = candidateUseCounts.get(candidateId) > 1 || hasAmbiguousCompositeGroup(incoming)
+            ? "ambiguous-composite-match" : "insufficient-composite-evidence";
+        }
       } else if (candidates.size > 1) {
         disposition = "review"; reasonCode = "ambiguous-composite-match";
       }

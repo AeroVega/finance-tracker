@@ -76,7 +76,7 @@ test('description fallback and exact normalized text preserve existing matching 
 });
 
 test('inactive retained peers stay excluded from prospective recategorization',()=>{
-  const {opt,ledger:initial}=setup([row(0)]);let ledger=prepareCanonicalImport(initial,input(initial.accounts[0],[row(0)],'invented-overlap'),opt).ledger;
+  const {opt,ledger:initial}=setup([row(0)]);let ledger=prepareCanonicalImport(initial,input(initial.accounts[0],[row(0,{lifecycleStatus:'pending'})],'invented-overlap'),opt).ledger;
   ledger=applyReviewDecision(ledger,{observationId:ledger.observations.at(-1).observationId,action:'keep-separate'},opt);
   const inactiveId=ledger.activities.at(-1).activityId;
   ledger=reverseReviewDecision(ledger,{reviewDecisionId:ledger.reviewDecisions.at(-1).reviewDecisionId},opt);

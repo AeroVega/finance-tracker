@@ -28,11 +28,14 @@ test('declared coverage is mandatory, inclusive and does not infer completeness'
  assert.equal(next.imports[0].status,'processed');assert.equal(next.imports[0].observedStart,null);
  assert.equal(report(next).complete,false);assert.ok(report(next).reasons.includes('coverage-not-reconciled'));
 });
-test('initial repeated rows remain separate; overlapping unique or multiple candidates require review',()=>{
+test('initial repeated rows remain separate; only a unique one-to-one overlap auto-matches',()=>{
  const {ledger,opt,accountId}=setup();let next=prepareCanonicalImport(ledger,input(accountId,[row(),row({rowOrdinal:2,physicalLine:3})]),opt).ledger;
  assert.equal(next.activities.length,2);assert.notEqual(next.activities[0].activityId,next.activities[1].activityId);
  next=prepareCanonicalImport(next,input(accountId,[row()],'overlap'),opt).ledger;assert.equal(next.observations.at(-1).disposition,'review');
  const one=prepareCanonicalImport(ledger,input(accountId),opt).ledger;
+ const exactOverlap=prepareCanonicalImport(one,input(accountId,[row()],'exact-overlap'),opt).ledger;
+ assert.equal(exactOverlap.activities.length,1);assert.equal(exactOverlap.imports.at(-1).counts.matched,1);
+ assert.equal(exactOverlap.observations.at(-1).activityId,one.activities[0].activityId);
  const two=prepareCanonicalImport(one,input(accountId,[row(),row({rowOrdinal:2})],'other'),opt).ledger;
  assert.equal(two.activities.length,1);assert.equal(two.observations.filter(o=>o.disposition==='review').length,2);
 });
@@ -68,7 +71,7 @@ test('bank and category corrections preserve originals and adjust original-perio
  next=applyFinancialEvent(next,{type:'category-correction',activityId,categoryId:'new-category',commandId:'category-1'},opt);assert.equal(next.events.at(-1).priorCategoryId,'example-category');
  assert.throws(()=>applyFinancialEvent(next,{...command,amountText:'-1.00'},opt),/command-conflict/);
 });
-test('bundled market overlap after a bank correction stays in review and cannot duplicate spending',async()=>{
+test('bundled market overlap after a bank correction matches its unique source while preserving other review rows',async()=>{
  const opt=options();let next=registerAccount(createLedger(opt),{institutionId:'wells-fargo',name:'Invented checking',currency:'USD',accountType:'checking'},opt);
  const accountId=next.accounts[0].accountId;
  const fixture=async name=>({...input(accountId),parsed:await parseProviderCsv({bytes:await readFile(new URL('../fixtures/pr28/'+name,import.meta.url)),sourceFormat:'wells-fargo-csv-v1'})});
@@ -76,36 +79,36 @@ test('bundled market overlap after a bank correction stays in review and cannot 
  const marketId=next.activities[0].activityId,originals=structuredClone(next.activities),source=structuredClone(next.observations);
  next=classify(next,opt,marketId,'spending');next=correct(next,opt,marketId,'-90.00','correct-bundled-market');
  const args=await fixture('wells-fargo-review.csv'),result=prepareCanonicalImport(next,args,opt);next=result.ledger;
- assert.equal(result.summary.created,2);assert.equal(result.summary.review,1);assert.equal(result.summary.rejected,1);
- assert.equal(next.activities.length,6);assert.equal(next.observations[4].reasonCode,'insufficient-composite-evidence');
- assert.equal(next.observations[4].activityId,null);assert.equal(report(next).spending,'90.00');
+ assert.equal(result.summary.created,2);assert.equal(result.summary.matched,1);assert.equal(result.summary.review,0);assert.equal(result.summary.rejected,1);
+ assert.equal(next.activities.length,6);assert.equal(next.observations[4].disposition,'matched');
+ assert.equal(next.observations[4].activityId,marketId);assert.equal(report(next).spending,'90.00');
  assert.deepEqual(next.activities.slice(0,4),originals);assert.deepEqual(next.observations.slice(0,4),source);
  const retry=prepareCanonicalImport(next,args,opt).ledger;
  assert.deepEqual(retry.activities,next.activities);assert.deepEqual(retry.observations,next.observations);assert.deepEqual(retry.events,next.events);
  assert.equal(retry.imports.at(-1).retryAttempts.length,1);assert.equal(report(retry).spending,'90.00');
  assert.equal(validateLedger(retry),true);
 });
-test('original, intermediate and current corrected amounts each identify one review candidate on imports and retries',()=>{
+test('multiple historical amount states remain review when one import row could represent the same activity',()=>{
  const {ledger,opt,accountId}=setup();let next=prepareCanonicalImport(ledger,input(accountId),opt).ledger;
  const activityId=next.activities[0].activityId;next=classify(next,opt,activityId,'spending');
  next=correct(next,opt,activityId,'-10.00','first-correction');next=correct(next,opt,activityId,'-8.00','second-correction');
  const args=input(accountId,['-12.34','-10.00','-8.00'].map((amountText,i)=>row({rowOrdinal:i+1,amountText})),'all-corrected-amounts');
  next=prepareCanonicalImport(next,args,opt).ledger;
  assert.equal(next.activities.length,1);assert.equal(next.imports.at(-1).counts.review,3);
- assert.ok(next.observations.slice(1).every(o=>o.reasonCode==='insufficient-composite-evidence'&&o.activityId===null));
+ assert.ok(next.observations.slice(1).every(o=>o.reasonCode==='ambiguous-composite-match'&&o.activityId===null));
  next=correct(next,opt,activityId,'-6.00','third-correction');const evidence=structuredClone(next.observations),events=structuredClone(next.events);
  const retry=prepareCanonicalImport(next,args,opt).ledger;
  assert.equal(retry.activities.length,1);assert.deepEqual(retry.observations,evidence);assert.deepEqual(retry.events,events);
  assert.equal(retry.imports.at(-1).counts.review,3);assert.equal(report(retry).spending,'6.00');
 });
-test('accepted source observations retain composite evidence after correction without becoming automatic identity',()=>{
+test('accepted source observations corroborate a unique composite match after correction',()=>{
  const {ledger,opt,accountId}=setup();let next=prepareCanonicalImport(ledger,input(accountId,[row({sourceRecordId:'invented-source'})]),opt).ledger;
  const alternate=row({sourceRecordId:'invented-source',sourceDescription:'ALTERNATE INVENTED SHOP',normalizedDescription:'alternate invented shop'});
  next=prepareCanonicalImport(next,input(accountId,[alternate],'accepted-description'),opt).ledger;
  assert.equal(next.observations.at(-1).disposition,'matched');
  next=correct(next,opt,next.activities[0].activityId,'-10.00','correct-accepted-source');
  next=prepareCanonicalImport(next,input(accountId,[{...alternate,sourceRecordId:null}],'idless-description'),opt).ledger;
- assert.equal(next.activities.length,1);assert.equal(next.observations.at(-1).reasonCode,'insufficient-composite-evidence');assert.equal(next.observations.at(-1).activityId,null);
+ assert.equal(next.activities.length,1);assert.equal(next.observations.at(-1).disposition,'matched');assert.equal(next.observations.at(-1).activityId,next.activities[0].activityId);
 });
 test('historical composites preserve actual lifecycle states without inventing amount and date combinations',()=>{
  const {ledger,opt,accountId}=setup();let next=prepareCanonicalImport(ledger,input(accountId,[row({sourceRecordId:'invented-pending',lifecycleStatus:'pending'})]),opt).ledger;
@@ -131,7 +134,7 @@ test('reversing a matched observation removes its unique evidence while keeping 
  const observationId=next.observations.at(-1).observationId,activityId=next.activities[0].activityId;
  next=applyReviewDecision(next,{observationId,action:'match',activityId},opt);
  const probe=input(accountId,[{...alternate,sourceRecordId:null}],'probe-alias');
- assert.equal(prepareCanonicalImport(next,probe,opt).ledger.observations.at(-1).disposition,'review');
+ assert.equal(prepareCanonicalImport(next,probe,opt).ledger.observations.at(-1).disposition,'matched');
  next=reverseReviewDecision(next,{reviewDecisionId:next.reviewDecisions.at(-1).reviewDecisionId},opt);
  const after=prepareCanonicalImport(next,probe,opt).ledger;
  assert.equal(after.observations.at(-1).disposition,'created');assert.equal(after.activities.length,2);
@@ -334,19 +337,19 @@ test('prospective category rule cannot cross account boundaries',()=>{
  const invalid=structuredClone(next);invalid.events[0].prospectiveRule.key.currency='EUR';assert.throws(()=>validateLedger(invalid),/prospective-category-rule/);
 });
 test('identity decisions reverse append-only, retaining inactive activity history and reopening review',()=>{
- const {ledger,opt,accountId}=setup();let next=prepareCanonicalImport(ledger,input(accountId),opt).ledger;
+ const {ledger,opt,accountId}=setup();let next=prepareCanonicalImport(ledger,input(accountId,[row(),row({rowOrdinal:2})]),opt).ledger;
  next=prepareCanonicalImport(next,input(accountId,[row()],'overlap-reverse'),opt).ledger;
  const observationId=next.observations.at(-1).observationId;
  next=applyReviewDecision(next,{observationId,action:'keep-separate'},opt);
  const originalDecision=structuredClone(next.reviewDecisions[0]), retainedActivity=structuredClone(next.activities.at(-1));
  next=reverseReviewDecision(next,{reviewDecisionId:originalDecision.reviewDecisionId,rationale:'Invented mistaken split'},opt);
  assert.deepEqual(next.reviewDecisions[0],originalDecision);assert.deepEqual(next.activities.at(-1),retainedActivity);assert.equal(next.reviewDecisions.at(-1).supersedesDecisionId,originalDecision.reviewDecisionId);assert.equal(next.observations.at(-1).activityId,null);assert.equal(next.observations.at(-1).disposition,'review');assert.equal(next.imports.at(-1).status,'needs-review');
- assert.equal(report(next).excluded.length,1);assert.ok(report(next).reasons.includes('unresolved-observations'));
+ assert.equal(report(next).excluded.length,2);assert.ok(report(next).reasons.includes('unresolved-observations'));
  next=applyReviewDecision(next,{observationId,action:'match',activityId:next.activities[0].activityId},opt);assert.equal(next.imports.at(-1).status,'processed');assert.equal(next.reviewDecisions.length,3);
 });
 test('identity reversal refuses later dependent financial events',()=>{
  const {ledger,opt,accountId}=setup();let next=prepareCanonicalImport(ledger,input(accountId),opt).ledger;
- next=prepareCanonicalImport(next,input(accountId,[row()],'dependent'),opt).ledger;
+ next=prepareCanonicalImport(next,input(accountId,[row(),row({rowOrdinal:2})],'dependent'),opt).ledger;
  next=applyReviewDecision(next,{observationId:next.observations.at(-1).observationId,action:'keep-separate'},opt);
  const decisionId=next.reviewDecisions[0].reviewDecisionId;next=classify(next,opt,next.activities.at(-1).activityId,'spending');
  assert.throws(()=>reverseReviewDecision(next,{reviewDecisionId:decisionId},opt),/reversal-dependency/);

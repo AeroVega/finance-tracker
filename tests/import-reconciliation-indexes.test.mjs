@@ -155,6 +155,6 @@ test("import setup touches only evidence needed by the selected match paths", ()
   observationReads = 0;
   const composite = reconcileImport({ ...base, existingActivities, existingCompositeEvidence, existingObservations,
     rows: [row()] });
-  assert.equal(composite.counts.review, 1);
+  assert.equal(composite.counts.matched, 1);
   assert.equal(observationReads, 0);
 });

@@ -215,17 +215,14 @@ test('unresolved source observations have a separate account/month queue without
   assert.equal(january.totalCount, 1);
   assert.equal(january.filteredCount, 0);
   assert.equal(january.review.activityCount, 0);
-  assert.equal(january.review.sourceCount, 2);
-  assert.equal(january.sourceReviews.length, 2);
-  assert.equal(january.sourceReviews[0].sourceDescription, 'INVENTED SHOP 0');
-  assert.equal(january.sourceReviews[0].reasonCode, 'insufficient-composite-evidence');
-  assert.equal(january.sourceReviews[1].effectiveDate, null);
-  assert.equal(january.coverage.needsReviewImportCount, 2);
+  assert.equal(january.review.sourceCount, 1);
+  assert.equal(january.sourceReviews.length, 1);
+  assert.equal(january.sourceReviews[0].effectiveDate, null);
+  assert.equal(january.coverage.needsReviewImportCount, 1);
   assert.ok(january.summary[0].reasons.includes('unresolved-observations'));
   assert.equal(createWorkspaceView(ledger, {month:'2026-02'}).review.sourceCount, 1);
-  ledger = applyReviewDecision(ledger, {observationId:january.sourceReviews[1].observationId,action:'reject',rationale:'Invented invalid date'}, options);
-  assert.equal(createWorkspaceView(ledger).review.sourceCount, 1);
-  ledger = applyReviewDecision(ledger, {observationId:january.sourceReviews[0].observationId,action:'match',activityId:ledger.activities[0].activityId}, options);
+  ledger = applyReviewDecision(ledger, {observationId:january.sourceReviews[0].observationId,action:'reject',rationale:'Invented invalid date'}, options);
+  assert.equal(createWorkspaceView(ledger).review.sourceCount, 0);
   const resolved = createWorkspaceView(ledger);
   assert.equal(resolved.review.sourceCount, 0);
   assert.equal(resolved.totalCount, 1);
@@ -235,7 +232,9 @@ test('unresolved source observations have a separate account/month queue without
 
 test('inactive activity stays out of current rows but historical detail retains its reversed decision', () => {
   let {ledger, options} = replayFixture();
-  ledger = prepareCanonicalImport(ledger, replayInput(ledger.accounts[0], [replayRow(0)], 'invented-reversal-overlap'), options).ledger;
+  ledger = prepareCanonicalImport(ledger, replayInput(ledger.accounts[0], [
+    replayRow(0), replayRow(0, {rowOrdinal:2,physicalLine:3}),
+  ], 'invented-reversal-overlap'), options).ledger;
   const observationId = ledger.observations.at(-1).observationId;
   ledger = applyReviewDecision(ledger, {observationId, action:'keep-separate'}, options);
   const inactiveId = ledger.activities.at(-1).activityId;
@@ -243,7 +242,7 @@ test('inactive activity stays out of current rows but historical detail retains 
   ledger = reverseReviewDecision(ledger, {reviewDecisionId:ledger.reviewDecisions.at(-1).reviewDecisionId,rationale:'Invented correction'}, options);
   const view = createWorkspaceView(ledger);
   assert.equal(view.totalCount, 1);
-  assert.equal(view.review.sourceCount, 1);
+  assert.equal(view.review.sourceCount, 2);
   assert.equal(view.rows.some(row => row.activityId === inactiveId), false);
   const detail = getWorkspaceActivity(ledger, inactiveId);
   assert.equal(detail.activity.active, false);

@@ -36,7 +36,7 @@ test('undated refunds, pending rows, unknown money, multi-currency and reversed 
     replayRow(4,{amountText:null}),replayRow(5,{valid:false,errorCode:'bad-date',effectiveDate:null})]);
   ledger = applyFinancialEvents(ledger,[{type:'classification',activityId:ledger.activities[0].activityId,activityKind:'spending',commandId:'spending'},
     {type:'classification',activityId:ledger.activities[1].activityId,activityKind:'refund',categoryId:'invented',commandId:'refund'}],options);
-  ledger = prepareCanonicalImport(ledger,replayInput(ledger.accounts[0],[replayRow(0)],'invented-index-overlap'),options).ledger;
+  ledger = prepareCanonicalImport(ledger,replayInput(ledger.accounts[0],[replayRow(0,{lifecycleStatus:'pending'})],'invented-index-overlap'),options).ledger;
   ledger = applyReviewDecision(ledger,{observationId:ledger.observations.at(-1).observationId,action:'keep-separate'},options);
   ledger = reverseReviewDecision(ledger,{reviewDecisionId:ledger.reviewDecisions.at(-1).reviewDecisionId,rationale:'Invented duplicate decision reversed'},options);
   const index = compare(ledger,[{start:'2026-01-01',end:'2026-01-31',currency:'USD'},

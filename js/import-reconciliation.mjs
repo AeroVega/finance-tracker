@@ -175,6 +175,7 @@ export function reconcileImport({
     }
   }
   const createdActivityById = new Map();
+  let activeActivityById = null;
   const sourceActivities = new Map();
   const indexObservation = (observation) => {
     if (observation.accountId !== accountId || !observation.activityId || !requestedSourceIds.has(observation.sourceRecordId)) return;
@@ -187,14 +188,30 @@ export function reconcileImport({
   const workingActivity = (activity) => transitions.has(activity.activityId)
     ? { ...activity, ...transitions.get(activity.activityId) } : activity;
 
-  // Native Map keys preserve strict field identity, including object references,
-  // without serializing user-supplied descriptions or actions. NaN never equals
-  // itself under sameComposite's strict comparisons, so it gets no bucket.
+  // Native Map keys preserve strict field identity in the lookup. The separate
+  // occurrence key stays local and only counts exact incoming composites.
   const compositeFields = activity => [
     activity.institutionId, activity.accountId, activity.currency,
     activity.effectiveDate, activity.normalizedDescription ?? activity.sourceDescription ?? "",
     activity.sourceAction ?? "",
   ];
+  const ambiguousGroupMarker = Symbol("ambiguous-composite-group");
+  const ambiguousCompositeGroups = new Map();
+  const compositeGroupNode = (activity, create) => {
+    let node = ambiguousCompositeGroups;
+    for (const field of compositeFields(activity)) {
+      if (typeof field === "number" && Number.isNaN(field)) return null;
+      if (!node.has(field)) {
+        if (!create) return null;
+        node.set(field, new Map());
+      }
+      node = node.get(field);
+    }
+    return node;
+  };
+  const samePostingEvidence = (left, right) => left.lifecycleStatus === right.lifecycleStatus &&
+    (left.postedDate ?? null) === (right.postedDate ?? null) &&
+    (left.settlementDate ?? null) === (right.settlementDate ?? null);
   const decimalKey = activity => {
     // Incoming monetary rows require string currencies. Do not coerce an
     // unrelated retained object's currency while building this lookup.
@@ -248,9 +265,9 @@ export function reconcileImport({
     compositeIndex = new Map();
     // Historical accepted evidence remains review-only. Last-wins active IDs
     // preserve the original evidence validity rule, distinct from Array.find.
-    const activeById = new Map(existingActivities.map(activity => [activity.activityId, activity]));
+    activeActivityById = new Map(existingActivities.map(activity => [activity.activityId, activity]));
     const compositeEvidence = [...existingActivities, ...existingCompositeEvidence.filter(evidence => {
-      const active = activeById.get(evidence.activityId);
+      const active = activeActivityById.get(evidence.activityId);
       return active && active.institutionId === evidence.institutionId &&
         active.accountId === evidence.accountId && active.currency === evidence.currency;
     })];
@@ -263,6 +280,28 @@ export function reconcileImport({
       if (decimal !== null) amountBucket(bucket, decimalMoney, decimal, true).set(evidence.activityId, evidence);
     }
   };
+  const compositeCandidatesByRow = new Map(), candidateUseCounts = new Map();
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex];
+    if (!row || row.valid === false || row.sourceRecordId || row.reversalOfActivityId ||
+        !isCalendarDate(row.effectiveDate) || typeof row.sourceDescription !== "string") continue;
+    const incoming = { ...row, institutionId, accountId }, candidates = new Set();
+    const decimal = decimalKey(incoming);
+    getCompositeIndex();
+    const bucket = compositeBucket(incoming, false);
+    if (bucket) {
+      const matches = [rawBucket(bucket, incoming, false), decimal === null ? null : amountBucket(bucket, decimalMoney, decimal, false)];
+      candidateAmounts: for (const amounts of matches) for (const evidence of amounts?.values() ?? []) {
+        if (sameComposite(evidence, incoming)) {
+          candidates.add(evidence.activityId);
+          if (candidates.size === 2) break candidateAmounts;
+        }
+      }
+    }
+    compositeCandidatesByRow.set(rowIndex, candidates);
+    for (const candidateId of candidates) candidateUseCounts.set(candidateId, (candidateUseCounts.get(candidateId) ?? 0) + 1);
+    if (candidates.size > 1) compositeGroupNode(incoming, true).set(ambiguousGroupMarker, true);
+  }
 
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex];
@@ -359,24 +398,20 @@ export function reconcileImport({
         }
       }
     } else {
-      const candidates = new Set();
-      getCompositeIndex();
-      const bucket = compositeBucket(incoming, false);
-      if (bucket) {
-        const decimal = decimalKey(incoming);
-        const matches = [
-          rawBucket(bucket, incoming, false),
-          decimal === null ? null : amountBucket(bucket, decimalMoney, decimal, false),
-        ];
-        candidateAmounts: for (const amounts of matches) {
-          for (const evidence of amounts?.values() ?? []) {
-            if (sameComposite(evidence, incoming)) candidates.add(evidence.activityId);
-            if (candidates.size === 2) break candidateAmounts;
-          }
-        }
-      }
+      const candidates = compositeCandidatesByRow.get(rowIndex) ?? new Set();
       if (candidates.size === 1) {
-        disposition = "review"; reasonCode = "insufficient-composite-evidence";
+        const [candidateId] = candidates;
+        const active = activeActivityById.get(candidateId);
+        if (candidateUseCounts.get(candidateId) === 1 && !compositeGroupNode(incoming, false)?.has(ambiguousGroupMarker) &&
+            exactSignedDecimal(incoming) !== null &&
+            active && samePostingEvidence(active, incoming)) {
+          match = active;
+          disposition = "matched";
+        } else {
+          disposition = "review";
+          reasonCode = candidateUseCounts.get(candidateId) > 1 || compositeGroupNode(incoming, false)?.has(ambiguousGroupMarker)
+            ? "ambiguous-composite-match" : "insufficient-composite-evidence";
+        }
       } else if (candidates.size > 1) {
         disposition = "review"; reasonCode = "ambiguous-composite-match";
       }

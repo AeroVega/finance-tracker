@@ -67,14 +67,30 @@ test("needs-review prior run does not suppress retry of the identical file", () 
   assert.equal(result.activities.length, 1);
 });
 
-test("overlapping import with one unique composite candidate requires corroboration", () => {
+test("overlapping import matches one exact composite candidate but preserves repeated-row ambiguity", () => {
   const result = reconcileImport({ ...base, rows: [row()], existingActivities: [activity()] });
-  assert.equal(result.counts.review, 1);
+  assert.equal(result.counts.matched, 1);
   assert.equal(result.activities.length, 0);
-  assert.equal(result.observations[0].activityId, null);
+  assert.equal(result.observations[0].activityId, "activity-1");
+  const repeated = reconcileImport({ ...base,
+    rows: [row(), row({ rowOrdinal: 2 })], existingActivities: [activity()] });
+  assert.equal(repeated.counts.review, 2);
+  assert.ok(repeated.observations.every(observation => observation.reasonCode === "ambiguous-composite-match"));
 });
 
-test("historical composite evidence deduplicates canonical IDs without matching automatically", () => {
+test("composite match requires the same lifecycle and posting dates", () => {
+  for (const existing of [
+    activity({ lifecycleStatus: "pending" }),
+    activity({ postedDate: "2026-02-02" }),
+    activity({ settlementDate: "2026-02-03" }),
+  ]) {
+    const result = reconcileImport({ ...base, rows: [row()], existingActivities: [existing] });
+    assert.equal(result.counts.review, 1);
+    assert.equal(result.observations[0].reasonCode, "insufficient-composite-evidence");
+  }
+});
+
+test("historical composite evidence deduplicates canonical IDs and retains repeated incoming occurrences", () => {
   const current = activity({ amountMinor: -2000 });
   const evidence = [activity(), activity(), current];
   const one = reconcileImport({ ...base, rows: [row(), row({ rowOrdinal: 2 })],
@@ -82,7 +98,7 @@ test("historical composite evidence deduplicates canonical IDs without matching 
   assert.equal(one.counts.review, 2);
   assert.equal(one.counts.created, 0);
   assert.equal(one.counts.matched, 0);
-  assert.ok(one.observations.every(o => o.reasonCode === "insufficient-composite-evidence" && o.activityId === null));
+  assert.ok(one.observations.every(o => o.reasonCode === "ambiguous-composite-match" && o.activityId === null));
   const two = reconcileImport({ ...base, rows: [row()],
     existingActivities: [current, activity({ activityId: "activity-2", amountMinor: -1900 })],
     existingCompositeEvidence: [...evidence, activity({ activityId: "activity-2" })] });
@@ -127,8 +143,8 @@ test("composites compare exact signed decimal values across source and correctio
     const existing = activity({ currency, amountMinor: null, amountDecimal });
     const candidate = row({ currency, amountMinor: null, amountDecimal: incoming });
     const result = reconcileImport({ ...base, rows: [candidate], existingActivities: [existing] });
-    assert.equal(result.counts.review, 1);
-    assert.equal(result.observations[0].reasonCode, "insufficient-composite-evidence");
+    assert.equal(result.counts.matched, 1);
+    assert.equal(result.observations[0].activityId, existing.activityId);
     assert.equal(existing.amountDecimal, amountDecimal);
     const opposite = reconcileImport({ ...base, rows: [{ ...candidate, amountDecimal: incoming.slice(1) }], existingActivities: [existing] });
     assert.equal(opposite.counts.created, 1);

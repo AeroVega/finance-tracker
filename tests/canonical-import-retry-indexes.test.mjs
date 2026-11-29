@@ -23,7 +23,7 @@ for(const size of [1000,10000]) test(`retry ${size} overlap rows uses bounded fi
   assert.equal(result.ledger.imports.at(-1).latestActivityDate,'2026-01-15');
 });
 test('retry keeps first duplicate ordinal and rejects normalization changes or missing rows',()=>{
-  const {ledger,input}=fixture(3);
+  const {ledger,input}=fixture(4);
   const same=structuredClone(input);
   same.parsed.records.push({...same.parsed.records[0],sourceDescription:'CHANGED LATER DUPLICATE'});
   assert.deepEqual(current.prepareCanonicalImport(ledger,same,options(1000000)),current.prepareCanonicalImport(ledger,input,options(1000000)));

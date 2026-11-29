@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createLedger,registerAccount,prepareCanonicalImport,applyFinancialEvent,validateLedger} from '../js/canonical-import.mjs';
 import {applyPositionEvent,buildFinancialPosition,buildAccountMonthCoverage,planCashBalanceBackfill} from '../js/financial-position.mjs';
+import {exactAmount} from '../js/financial-position-contract.mjs';
 
 function setup(types=['checking'],currencies=[]) {
   let n=0;const options={now:()=> '2026-02-01T00:00:00.000Z',idFactory:()=>`00000000-0000-4000-8000-${String(++n).padStart(12,'0')}`};
@@ -14,6 +15,14 @@ function event(ledger,options,type,fields={},index=0) {return applyPositionEvent
 function balance(ledger,options,date,amount,index=0) {return event(ledger,options,'balance-snapshot',{effectiveDate:date,amountText:amount,basis:'statement',source},index);}
 const position=(ledger,date='2026-01-31')=>buildFinancialPosition(ledger,{asOf:date});
 const coverage=ledger=>buildAccountMonthCoverage(ledger,{month:'2026-01'});
+
+test('balance amounts preserve the entered decimal and report balance-specific validation errors',()=>{
+  assert.equal(exactAmount('9999.99','USD'),'9999.99');
+  let {ledger,options}=setup();
+  ledger=balance(ledger,options,'2026-01-31','9999.99');
+  assert.equal(ledger.positionEvents.at(-1).amountText,'9999.99');
+  assert.throws(()=>exactAmount('$9,999.99','USD'),/invalid-position-money/);
+});
 function addImport(ledger,options,amounts=[],index=0,extra={},range={start:'2026-01-01',end:'2026-01-31'}) {
   const accountId=ledger.accounts[index].accountId;
   return prepareCanonicalImport(ledger,{syntheticOnly:true,parsed:{sourceFormat:'sofi-csv-v1',institutionId:'sofi',fileFingerprint:'invented-'+ledger.imports.length,rowsSeen:amounts.length,ignoredCount:0,sourceAccountKeys:['default'],records:amounts.map((amountText,i)=>({sourceAccountKey:'default',sourceFields:{Amount:amountText},rowOrdinal:i+1,physicalLine:i+2,sourceDescription:'INVENTED ACTIVITY '+i,normalizedDescription:'invented activity '+i,sourceAction:'Payment',sourceRecordId:null,amountText,currency:'USD',effectiveDate:'2026-01-15',postedDate:null,settlementDate:null,lifecycleStatus:'posted',valid:true,errorCode:null,...extra}))},accountMappings:{default:accountId},coverageByAccount:{[accountId]:{...range,provenance:'user-confirmed'}}},options).ledger;
