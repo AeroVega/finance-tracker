@@ -7,7 +7,8 @@ const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const primary = ['overview', 'transactions', 'position', 'planning', 'storage'];
 const routes = [...primary, 'import', 'reconciliation', 'activity-detail'];
 const sectionOf = page => page === 'account' ? 'position' : page;
-const activityViews = ['transactions', 'reconciliation'];
+// The statement check for investments and loans belongs to Accounts, not to the Activity views.
+const activityViews = ['transactions'];
 
 // A deliberately small DOM/history substitute: real HTML IDs and initial hidden
 // states, native hash navigation events, and pushState's lack of events. This
@@ -88,7 +89,7 @@ test('ordinary route links preserve scroll, active-tab clicks return to the head
   }
 });
 
-const groups = {reconciliation:'transactions', account:'position', import:'overview', 'activity-detail':'transactions'};
+const groups = {reconciliation:'position', account:'position', import:'overview', 'activity-detail':'transactions'};
 function assertPage(f, page, group = groups[page] ?? page) {
   assert.equal(f.router.current, page);
   assert.equal(f.window.location.hash, '#' + page);
@@ -102,7 +103,7 @@ function assertPage(f, page, group = groups[page] ?? page) {
 for (const [page, group, title, mode] of [
   ['overview','overview','Home','period'], ['transactions','transactions','Activity','period'],
   ['position','position','Accounts','date'],
-  ['reconciliation','transactions','Reconcile','period'],
+  ['reconciliation','position','Statement check','period'],
   ['import','overview','Import',null], ['storage','storage','More',null]
 ]) {
   test(`deep link and navigation: ${page}`, () => {
@@ -147,7 +148,7 @@ test('native hash links and pushState routes both survive Back and Forward witho
   for (const [page, group] of [['storage','storage'], ['position','position'], ['overview','overview']]) {
     f.window.history.back(); assertPage(f, page, group);
   }
-  for (const [page, group] of [['position','position'], ['storage','storage'], ['reconciliation','transactions']]) {
+  for (const [page, group] of [['position','position'], ['storage','storage'], ['reconciliation','position']]) {
     f.window.history.forward(); assertPage(f, page, group);
   }
   assert.equal(f.window.history.length, 4);
@@ -260,7 +261,7 @@ test('loaded state updates scope and empty notice without changing route or stea
   assert.equal(f.get('workspace-scope').hidden, false);
   const focusCount = f.get('page-title').focusCalls.length;
   f.router.setLoaded(false);
-  assertPage(f, 'reconciliation', 'transactions');
+  assertPage(f, 'reconciliation', 'position');
   assert.equal(f.get('workspace-scope').hidden, true);
   assert.equal(f.get('no-ledger-notice').hidden, false);
   assert.equal(f.get('page-title').focusCalls.length, focusCount);

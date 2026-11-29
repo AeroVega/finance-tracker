@@ -12,8 +12,8 @@ import {
 } from './history-migration.mjs';
 
 const STATE_TEXT = {
-  saved:'Saved', staged:'Staged, not saved yet', draft:'Typed, not staged', empty:'Not entered',
-  other:'From another source', 'saved-edited':'Saved, with unstaged edits', 'staged-edited':'Staged, with unstaged edits',
+  saved:'Saved', staged:'Added, not saved yet', draft:'Typed, not added', empty:'Not entered',
+  other:'From another source', 'saved-edited':'Saved, with unstaged edits', 'staged-edited':'Added, with newer edits',
   'other-edited':'From another source, with unstaged edits'
 };
 const ignoredFindings = new Set(['historical-record-already-accepted','historical-record-conflicts-with-saved-month']);
@@ -57,7 +57,7 @@ export function mountHistoryMigration({
   const progressSummary = el('p', '', {id:'migration-progress-summary', class:'migration-progress-summary', role:'status'});
   const map = el('div', '', {id:'migration-map', class:'migration-map'});
   const legend = el('ul', '', {class:'migration-legend', 'aria-label':'Map key'});
-  for (const [state, text] of [['saved','Saved to your database'],['staged','Staged, not saved yet'],['draft','Typed, not staged'],['empty','Not entered']]) {
+  for (const [state, text] of [['saved','Saved to your database'],['staged','Added, not saved yet'],['draft','Typed, not added'],['empty','Not entered']]) {
     const item = el('li'); item.append(el('span', '', {class:'migration-swatch', 'data-state':state, 'aria-hidden':'true'}), el('span', text)); legend.append(item);
   }
   const checkLegend = el('li'); checkLegend.append(el('span', '', {class:'migration-tick', 'data-check':'match', 'aria-hidden':'true'}), el('span', 'Net worth matches the workbook'));
@@ -106,7 +106,7 @@ export function mountHistoryMigration({
   const confirmText = el('span', '');
   confirmLabel.append(confirm, confirmText);
   const [reasonWrap, reason] = field('migration-reason', 'Note for the history record', null, {maxlength:'300'});
-  const stage = button('migration-stage', 'Stage year', 'primary-button');
+  const stage = button('migration-stage', 'Add year', 'primary-button');
   const stageHelp = el('p', '', {id:'migration-stage-help', class:'field-help'});
   stage.setAttribute('aria-describedby', 'migration-stage-help');
   const stageStatus = el('p', '', {id:'migration-stage-status', class:'status-message', role:'status', tabindex:'-1'});
@@ -373,7 +373,7 @@ export function mountHistoryMigration({
     const stagedCount = all.filter(item => item.state.startsWith('staged')).length;
     const matched = [...checked.values()].filter(state => state === 'match').length;
     const mismatched = [...checked.values()].filter(state => state === 'mismatch').length;
-    const extra = [stagedCount ? `${stagedCount} staged, not saved yet` : '',
+    const extra = [stagedCount ? `${stagedCount} added, not saved yet` : '',
       matched || mismatched ? `${matched} net-worth ${matched === 1 ? 'check matches' : 'checks match'}${mismatched ? `, ${mismatched} off` : ''}` : ''].filter(Boolean);
     progressSummary.textContent = '';
     progressSummary.replaceChildren(el('strong', `${savedCount} of ${all.length} months saved`), ...extra.map(text => el('span', ' · ' + text)));
@@ -426,7 +426,7 @@ export function mountHistoryMigration({
     const savedMonths = months.filter(month => all.get(month) === 'saved').length;
     yearHeading.textContent = String(year);
     yearState.textContent = savedMonths === months.length && !months.some(month => edited.has(month)) ? `All ${months.length} months saved` :
-      `${savedMonths} of ${months.length} months saved` + (months.some(month => all.get(month)?.startsWith('staged')) ? ' · staged changes wait for Save' : '');
+      `${savedMonths} of ${months.length} months saved` + (months.some(month => all.get(month)?.startsWith('staged')) ? ' · unsaved changes wait for Save' : '');
     confirmText.textContent = `I compared every month above with the ${sheets[year] ?? year} sheet.`;
     if (!confirmations.get(year)?.reasonEdited) reason.value = `Typed by hand from the ${sheets[year] ?? year} sheet of ${setup.workbook.trim() || 'the old workbook'}.`;
     const income = months.reduce((total, month) => total + sum(month, 'income').total, 0n);
@@ -467,13 +467,13 @@ export function mountHistoryMigration({
     yearProblems.replaceChildren(...shown.map(text => el('li', text)));
     const unchanged = built?.ready && months.every(month => all.get(month) === 'saved' && !edited.has(month));
     const unavailable = getUnavailableReason();
-    const blocked = staging ? 'Wait for staging to finish.' : unavailable ? unavailable : problems.length ? 'Finish “About the old workbook” first.'
+    const blocked = staging ? 'Wait for the current change to finish.' : unavailable ? unavailable : problems.length ? 'Finish “About the old workbook” first.'
       : !built?.ready ? `Fill every cell for ${year}. Enter 0 where the workbook shows nothing.` : previewIssues.length ? 'Resolve the problems listed above.'
       : unchanged ? `${year} is already saved. Edit a cell to change it.`
       : !confirm.checked ? 'Confirm that you compared this year with the workbook.' : !reason.value.trim() ? 'Add a short note.' : '';
-    stage.textContent = `Stage ${year}`;
+    stage.textContent = `Add ${year}`;
     stage.disabled = Boolean(blocked) || !isActive();
-    stageHelp.textContent = blocked || (mismatches.length ? 'Some net-worth checks are off. You can still stage, but check those months first.' : `Adds ${year} to this tab’s changes. Save changes then stores it in your database.`);
+    stageHelp.textContent = blocked || (mismatches.length ? 'Some net-worth checks are off. You can still add it, but check those months first.' : `Adds ${year} to this tab’s changes. Save changes then stores it in your database.`);
     for (const inputs of gridInputs) for (const input of inputs) input.disabled = staging;
   }
 
@@ -486,8 +486,8 @@ export function mountHistoryMigration({
       const result = await stageSummaries({input:built.input, expectedLedger, decisions});
       for (const month of months) edited.delete(month);
       confirmations.delete(stagedYear);
-      const message = result === expectedLedger ? `${stagedYear} matches what is already saved. Nothing new was staged.`
-        : `${stagedYear} is staged. Choose Save changes to store it in your database.`;
+      const message = result === expectedLedger ? `${stagedYear} matches what is already saved. Nothing new was added.`
+        : `${stagedYear} is added. Choose Save changes to store it in your database.`;
       staging = false;
       refresh(true);
       stageStatus.textContent = message; stageStatus.dataset.kind = 'success';
@@ -497,9 +497,9 @@ export function mountHistoryMigration({
       staging = false;
       stageStatus.dataset.kind = 'error';
       stageStatus.textContent = error?.code === 'operation-in-progress' ? 'Wait for the current storage action to finish.'
-        : error?.code === 'reopen-before-editing' ? 'Reopen your saved data before staging.'
-        : error?.code === 'stale-historical-summary-review' ? 'The workspace changed while staging. Review the year and stage it again.'
-        : 'This year could not be staged. Nothing changed.';
+        : error?.code === 'reopen-before-editing' ? 'Reopen your saved data before adding a year.'
+        : error?.code === 'stale-historical-summary-review' ? 'The workspace changed meanwhile. Review the year and add it again.'
+        : 'This year could not be added. Nothing changed.';
       update();
     }
   }

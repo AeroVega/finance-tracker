@@ -115,7 +115,7 @@ function estimateHistory({ledger, basis, reader, month, today, daily}) {
   const months = [1, 2, 3].map(back => shiftMonth(month, -back));
   const ok = months.every(past => {
     const row = resolveMonth({basis, reader}, past);
-    if (![SOURCES.partial, SOURCES.reconciled].includes(row.source)) return false;
+    if (![SOURCES.partial, SOURCES.reconciled, SOURCES.checked].includes(row.source)) return false;
     return monthCoverage(ledger, past, {today, coverageReport:reader.coverage({month:past})}).complete;
   });
   return {ok, months:ok ? months.map(past => ({month:past, days:daily.get(past) ?? new Map()})) : []};

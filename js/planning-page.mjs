@@ -8,17 +8,17 @@ import {categoryCatalog} from './category-catalog.mjs';
 import {buildBudgetReport, categoryKey} from './budget-report.mjs';
 import {buildCashProjection} from './cash-projection.mjs';
 import {budgetAmount} from './planning-contract.mjs';
-import {currentMonth, shiftMonth, signOf, negateExact, subtractExact, shareOf} from './home-period-report.mjs';
+import {currentMonth, isMonthPeriod, shiftMonth, signOf, negateExact, subtractExact, shareOf} from './home-period-report.mjs';
 
 const pad = value => String(value).padStart(2, '0');
 export const localToday = (now = new Date()) => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-const STATE_TEXT = {reconciled:'Reconciled', imported:'Imported, not reconciled', declared:'Declared, no activity', 'needs-fix':'Needs a fix', none:'No data'};
+const STATE_TEXT = {reconciled:'Checked', imported:'Imported, not checked', declared:'Covered, no transactions', 'needs-fix':'Needs a fix', none:'No data'};
 const EXCLUDE_REASON = 'One-off, not expected to repeat.';
 const INCLUDE_REASON = 'Expected to repeat after all.';
 const MONTHS_BACK = 24;
 
 export function mountPlanning({document, root, homeRoot = null, money, monthLabel, today = () => localToday(),
-  isActive = () => true, getUnavailableReason = () => null, stage, onOpenAccount = () => {}}) {
+  isActive = () => true, getUnavailableReason = () => null, stage, onOpenAccount = () => {}, onChooseMonth = () => {}}) {
   if (!root || typeof stage !== 'function' || typeof money !== 'function') fail('invalid-options');
   const el = (tag, text, className, attrs = {}) => {
     const node = document.createElement(tag);
@@ -57,8 +57,10 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
   const status = el('p', '', 'planning-status', {role:'status', id:'planning-status'});
   root.replaceChildren(step, status, budgets, projection);
   root.hidden = true;
-  prev.addEventListener('click', () => { month = shiftMonth(month, -1); editing = false; draw(); });
-  next.addEventListener('click', () => { month = shiftMonth(month, 1); editing = false; draw(); });
+  // The month arrows move the whole app's period, so Home and Activity show the same month.
+  const stepMonth = by => { month = shiftMonth(month, by); editing = false; onChooseMonth(month); draw(); };
+  prev.addEventListener('click', () => stepMonth(-1));
+  next.addEventListener('click', () => stepMonth(1));
 
   // ---------- Budgets ----------
   const signed = (value, currency) => value === null ? 'Unavailable' : money(value, currency);
@@ -173,7 +175,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     const form = el('form', undefined, 'budget-editor', {novalidate:''});
     const used = report.suggestions?.months ?? [];
     form.append(el('p', used.length
-      ? `Each field starts from the category's current target or its average monthly spending over ${used.length === 1 ? 'the latest month' : `the latest ${used.length} months`} with data. Edit or clear any field. Nothing is stored until you stage and save.`
+      ? `Each field starts from the category's current target or its average monthly spending over ${used.length === 1 ? 'the latest month' : `the latest ${used.length} months`} with data. Edit or clear any field. Nothing is stored until you save.`
       : 'No recent months have spending data, so there are no suggestions. Type a target for each category you want to budget.', 'field-help'));
     const rows = editorRows(report);
     const list = el('ul', undefined, 'budget-edit-list');
@@ -209,7 +211,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     }
     const error = el('p', '', 'field-error', {role:'alert'});
     const actions = el('div', undefined, 'planning-actions');
-    const submit = button(`Stage budgets from ${monthLabel(report.month)}`, 'primary-button');
+    const submit = button(`Set budgets from ${monthLabel(report.month)}`, 'primary-button');
     submit.type = 'submit';
     const cancel = button('Cancel', 'text-button');
     cancel.addEventListener('click', () => { editing = false; drafts = new Map(); added = []; draw(); focusLater(document.getElementById('budget-edit')); });
@@ -235,9 +237,9 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
       // Close the editor first: staging re-renders the page.
       editing = false;
       try {
-        stage(commands, `${commands.length} budget ${commands.length === 1 ? 'change' : 'changes'} staged from ${monthLabel(report.month)}. Save to keep ${commands.length === 1 ? 'it' : 'them'}.`);
+        stage(commands, `${commands.length} budget ${commands.length === 1 ? 'change' : 'changes'} set from ${monthLabel(report.month)}. Save to keep ${commands.length === 1 ? 'it' : 'them'}.`);
         drafts = new Map(); added = [];
-      } catch (problem) { editing = true; error.textContent = problem?.code === 'budget-target-before-current-month' ? 'Budget changes apply from the current month on.' : 'The budget could not be staged. Check the amounts and try again.'; }
+      } catch (problem) { editing = true; error.textContent = problem?.code === 'budget-target-before-current-month' ? 'Budget changes apply from the current month on.' : 'The budget could not be set. Check the amounts and try again.'; }
     });
     return form;
   }
@@ -250,7 +252,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     if (result.status === 'blocked') {
       if (result.blocker === 'no-cash-accounts') { projectionBody.append(el('p', 'Add a checking or savings account to project a cash balance.', 'quiet-placeholder')); return; }
       if (result.blocker === 'mixed-currency') { projectionBody.append(el('p', 'Checking and savings accounts use different currencies, which are never combined. No projection is shown.', 'quiet-placeholder')); return; }
-      projectionBody.append(el('p', `A baseline needs every checking and savings account reconciled for ${range}. These months are missing, so nothing is projected:`, 'projection-intro'));
+      projectionBody.append(el('p', `A baseline needs every checking and savings account checked against bank balances for ${range}. These months are not checked, so nothing is projected:`, 'projection-intro'));
       const list = el('ul', undefined, 'gap-list', {'aria-label':'Months that need reconciling'});
       for (const item of result.missing) {
         const row = el('li');
@@ -259,18 +261,18 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
         open.addEventListener('click', () => onOpenAccount(item.accountId, item.month));
         row.append(open); list.append(row);
       }
-      projectionBody.append(list, el('p', 'Select a month to open it in Accounts. Reconcile it in Activity, on the Reconcile view, with its opening and closing balances.', 'field-help'));
+      projectionBody.append(list, el('p', 'Select a month to open its account. Add bank balances before and after it in the balance check.', 'field-help'));
       return;
     }
     const {currency} = result;
-    projectionBody.append(el('p', `Baseline estimate, not a forecast of certain outcomes. It starts from the reconciled balances on ${dateLabel(result.startDate)} and applies the flat three-month average from ${range}. It does not account for annual or seasonal bills. This month's activity so far is not used.`, 'projection-intro'));
+    projectionBody.append(el('p', `Baseline estimate, not a forecast of certain outcomes. It starts from the checked balances on ${dateLabel(result.startDate)} and applies the flat three-month average from ${range}. It does not account for annual or seasonal bills. This month's activity so far is not used.`, 'projection-intro'));
     const table = el('table', undefined, 'projection-table');
     const head = el('thead'), headRow = el('tr');
     for (const text of ['Month-end', 'Balance', 'Change']) headRow.append(el('th', text, undefined, {scope:'col'}));
     head.append(headRow);
     const body = el('tbody');
     const startRow = el('tr', undefined, 'projection-start');
-    startRow.append(el('th', `${dateLabel(result.startDate)} · reconciled`, undefined, {scope:'row'}), el('td', money(result.startBalance, currency), 'amount'), el('td', '', 'amount'));
+    startRow.append(el('th', `${dateLabel(result.startDate)} · checked`, undefined, {scope:'row'}), el('td', money(result.startBalance, currency), 'amount'), el('td', '', 'amount'));
     body.append(startRow);
     let previous = result.startBalance;
     for (const point of result.projection) {
@@ -314,7 +316,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
       input.value = exclusionText;
       input.addEventListener('input', () => { exclusionText = input.value; });
       const error = el('p', '', 'field-error', {role:'alert'});
-      const submit = button(suggested ? 'Stage exclusion' : 'Stage including it again', 'primary-button'); submit.type = 'submit';
+      const submit = button(suggested ? 'Exclude from projection' : 'Include it again', 'primary-button'); submit.type = 'submit';
       const cancel = button('Cancel', 'text-button');
       cancel.addEventListener('click', () => { openExclusion = null; draw(); });
       const actions = el('div', undefined, 'planning-actions'); actions.append(submit, cancel);
@@ -327,8 +329,8 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
         openExclusion = null;
         try {
           stage([{type:'projection-exclusion', activityId:row.activityId, excluded:suggested, reason:input.value.trim()}],
-            suggested ? 'Exclusion staged. The projection now leaves this row out of the average. Save to keep it.' : 'Row included again in the average. Save to keep the change.');
-        } catch { openExclusion = row.activityId; error.textContent = 'The change could not be staged. Reload the page data and try again.'; }
+            suggested ? 'Row excluded. The projection now leaves this row out of the average. Save to keep it.' : 'Row included again in the average. Save to keep the change.');
+        } catch { openExclusion = row.activityId; error.textContent = 'The change could not be made. Reload the page data and try again.'; }
       });
       item.append(form);
       focusLater(input);
@@ -385,6 +387,12 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
   return {
     refresh(nextLedger, nextReader, nextView) {
       if (!nextLedger) return;
+      // Follow the shared period when it names a month Planning can show. A year or
+      // lifetime period keeps Planning's month, because budgets are monthly.
+      const shared = nextView?.scope?.month, current = today().slice(0, 7);
+      if (isMonthPeriod(shared) && shared !== month && shared >= shiftMonth(current, -MONTHS_BACK) && shared <= shiftMonth(current, 1)) {
+        month = shared; editing = false; drawnFor = null;
+      }
       const changed = nextLedger !== ledger;
       reader = nextReader; view = nextView;
       if (!changed) { if (isActive() && drawnFor === null) draw(); else if (!isActive()) drawnFor = null; drawHome(); return; }

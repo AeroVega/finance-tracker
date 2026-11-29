@@ -7,8 +7,9 @@ import { planCashBalanceBackfill } from './financial-position.mjs';
 import { createWorkspacePersistenceController } from './workspace-persistence-controller.mjs';
 import { createWorkspaceViewReader, getWorkspaceActivity, transferCandidates } from './canonical-workspace-model.mjs';
 import { categoryCatalog } from './category-catalog.mjs';
-import { ruleCatalog } from './rule-catalog.mjs';
-import { ruleTargets } from './rule-records.mjs';
+import { mountRulesPage } from './rules-page.mjs';
+import { mountCategoriesPage } from './categories-page.mjs';
+import { mountBalanceCheckPage } from './balance-check-page.mjs';
 import { getEffectiveActivities, createLedger } from './canonical-import.mjs';
 import { RELEASE_PROFILE } from './release-profile.mjs';
 import { exactSignedDecimal, isCalendarDate } from './import-reconciliation.mjs';
@@ -37,6 +38,8 @@ let pendingAccountIntent = null;
 const accountRows = new Map();
 const narrowAccounts = () => window.matchMedia?.('(max-width: 999px)')?.matches === true;
 const INVESTMENT = ['brokerage', 'retirement'];
+const STATEMENT_TYPES = [...INVESTMENT, 'mortgage', 'auto-loan'];
+const CASH_TYPES = ['checking', 'savings', 'credit-card'];
 const firstInvestment = report => report?.accounts.find(account => INVESTMENT.includes(account.accountType)) ?? null;
 const pages = createWorkspacePages({document, window, onAlias: name => {
   // #holdings opens the first investment account in scope, where holdings now live.
@@ -59,6 +62,7 @@ const node = (tag, text, className) => {
   return result;
 };
 const label = text => String(text || 'Unknown').replaceAll('-', ' ');
+const plural = (count, one, many = one + 's') => `${count} ${count === 1 ? one : many}`;
 const reviewReason = reason => ({ 'classification-amount-conflict': 'Amount and classification disagree', 'unknown-amount': 'Amount unavailable', 'unmatched-refund': 'Refund needs a category or original purchase', 'unknown-lifecycle': 'Posting status unknown', 'unclassified-activity': 'Not classified', 'missing-refund-posted-date': 'Refund posting date unknown', 'deleted-category': 'Category was deleted', 'transfer-account-missing': 'Transfer needs its other account', 'transfer-unmatched': 'Transfer, other side not found' }[reason] || label(reason));
 // Never round ledger values through binary floating point for display.
 function money(value, currency) {
@@ -139,13 +143,8 @@ const PAGE_ROWS = 50;
 const activityFilters = {types:new Set(), categories:new Set()};
 let listLimit = PAGE_ROWS, quickOpen = null, quickFocus = null, facetsInSheet = false, openFacet = null;
 const quickDrafts = new Map(), decideButtons = new Map();
-// Categories page state: the open inline editor and the controls refresh() enables.
-let categoryEditing = null;
-const categoryControls = [];
-let categoryCounts = {ledger:null, counts:new Map()};
-// Rules page state: the open editor's draft, the preview that comes before Apply, and its controls.
-let ruleDraft = null, rulePreview = null, ruleTargetCache = {ledger:null, targets:new Map()};
-const ruleControls = [];
+// The Categories and Rules pages own their state; they mount once the actions below exist.
+let categoriesPage = null, rulesPage = null, balanceCheckPage = null;
 const INLINE_REASONS = new Set(['unclassified-activity', 'classification-amount-conflict', 'unmatched-refund', 'deleted-category', 'transfer-account-missing', 'transfer-unmatched']);
 // A transfer names the account on its other side: money out goes to it, money in comes from it.
 const accountName = id => session.ledger.accounts.find(account => account.accountId === id)?.displayName ?? 'Unknown account';
@@ -228,11 +227,11 @@ function suggestDetailNote() {
 const detailEditorValues = () => detailEditorFields.map(id => $(id).value);
 const hasUnfinishedDetail = () => selectedActivity !== null && detailEditorBaseline !== null &&
   detailEditorValues().some((value, index) => value !== detailEditorBaseline[index]);
-const confirmDiscardDetail = () => !hasUnfinishedDetail() || window.confirm('Discard the unfinished transaction edit? Staged changes and original source records will stay unchanged.');
+const confirmDiscardDetail = () => !hasUnfinishedDetail() || window.confirm('Discard the unfinished transaction edit? Unsaved changes and the original bank rows will stay unchanged.');
 const postingLabel = row => row.lifecycleStatus === 'posted' ? '' : row.lifecycleStatus === 'pending' ? 'Pending · excluded' : 'Unknown status · excluded';
 const positionButtons = [];
 let renderedPositionDate = null, positionRender = null, activeFormStatus = null;
-const positionInputs = ['balance-account', 'balance-date', 'balance-amount', 'balance-basis', 'balance-source', 'reconcile-account', 'reconcile-opening', 'reconcile-closing', 'reconcile-source', 'backfill-anchor', 'backfill-seed-date', 'backfill-seed-amount', 'backfill-seed-basis', 'backfill-seed-source', 'closure-anchor', 'closure-source', 'holdings-account', 'holdings-date', 'holdings-scope', 'holdings-source', 'statement-full-month', 'new-account-name', 'new-account-institution', 'new-account-type', 'new-account-currency'];
+const positionInputs = ['balance-account', 'balance-date', 'balance-amount', 'balance-basis', 'balance-source', 'reconcile-account', 'reconcile-opening', 'reconcile-closing', 'reconcile-source', 'backfill-anchor', 'closure-anchor', 'closure-source', 'holdings-account', 'holdings-date', 'holdings-scope', 'holdings-source', 'statement-full-month', 'new-account-name', 'new-account-institution', 'new-account-type', 'new-account-currency'];
 const holdingRows = [], componentRows = [];
 const editorAccounts = new Map();
 let editorSequence = 0;
@@ -355,24 +354,19 @@ function refresh() {
   $('stage-account').disabled = !editable || !$('new-account-name').value.trim() || !/^[A-Z]{3}$/.test($('new-account-currency').value.trim());
   $('stage-holdings').disabled = !editable || !$('holdings-account').value || !$('holdings-date').value || !$('holdings-source').value.trim();
   $('stage-closure').disabled = !editable || !$('closure-anchor').value || !$('closure-source').value.trim();
-  $('stage-balance').disabled = !editable || !$('balance-account').value || !$('balance-date').value || !$('balance-amount').value.trim() || !$('balance-source').value.trim();
-  $('stage-backfill-seed').disabled = !editable || !$('reconcile-account').value || !$('backfill-seed-date').value || !$('backfill-seed-amount').value.trim() || !$('backfill-seed-source').value.trim();
+  $('stage-balance').disabled = !editable || !$('balance-account').value || !$('balance-date').value || !$('balance-amount').value.trim();
   $('stage-reconciliation').disabled = !editable || !isMonthPeriod($('month-filter').value) || !$('reconcile-opening').value || !$('reconcile-closing').value || !$('reconcile-source').value.trim();
-  $('preview-balance-backfill').disabled = !editable || !$('reconcile-account').value || !$('backfill-anchor').value;
-  $('stage-balance-backfill').disabled = !editable || !balanceBackfillPreview?.commands.length || balanceBackfillPreview.ledger!==session.ledger || balanceBackfillPreview.accountId!==$('reconcile-account').value || balanceBackfillPreview.anchorEventId!==$('backfill-anchor').value;
+  $('preview-balance-backfill').disabled = !editable || !selectedAccountId || !$('backfill-anchor').value;
+  $('stage-balance-backfill').disabled = !editable || !balanceBackfillPreview?.commands.length || balanceBackfillPreview.ledger!==session.ledger || balanceBackfillPreview.accountId!==selectedAccountId || balanceBackfillPreview.anchorEventId!==$('backfill-anchor').value;
+  balanceCheckPage?.refresh(editable);
   $('preview-year').disabled = busy || Boolean(lifecycle) || privateClass;
   $('save-preview').disabled = busy || !configured || navigator.onLine === false || session.mode !== 'preview' || !session.ledger || Boolean(lifecycle) || session.backupPreview || session.unverified;
   $('save-preview').textContent = session.mode === 'preview' ? 'Save this preview to a new folder' : 'Save this preview to a new folder';
   $('save-ledger').disabled = busy || !session.canSave();
   $('undo-last-change').disabled = $('draft-undo').disabled = busy || !session.canUndo();
   $('revert-all-changes').disabled = busy || !session.canRevertAll();
-  for (const id of ['category-add-name', 'category-add-direction', 'category-add-parent']) $(id).disabled = !editable;
-  $('category-add').disabled = !editable || !$('category-add-name').value.trim();
-  for (const update of categoryControls) update(editable);
-  for (const id of ['rule-new', 'rule-contains', 'rule-kind', 'rule-transfer-account', 'rule-category', 'rule-cancel', 'rule-preview-cancel']) $(id).disabled = !editable;
-  $('rule-save').disabled = !editable || !ruleDraft || !$('rule-contains').value.trim();
-  $('rule-apply').disabled = !editable || !rulePreview?.count;
-  for (const update of ruleControls) update(editable);
+  categoriesPage?.refresh(editable);
+  rulesPage?.refresh(editable);
   $('link-transfer').disabled = busy || !editable || !selectedActivity || !$('transfer-counterparty').value || !$('transfer-link-rationale').value.trim();
   $('reopen-ledger').disabled = busy || !ready;
   $('release-ledger').disabled = busy || navigator.onLine === false || Boolean(releaseUnavailableReason());
@@ -417,9 +411,9 @@ function refresh() {
   let text;
   if (busy) text = 'Working and verifying. Keep this tab open.';
   else if (session.unverified || ['not-saved','different','unverifiable','checking'].includes(session.recoveryOutcome)) text = recoveryMessage();
-  else if (session.backupPreview) text = session.dirty ? 'Validated backup preview has staged edits. Undo or revert them before restoring the exact backup.' : 'Validated backup preview only. Choose Restore backup to new empty folder; existing folders will not change.';
-  else if (session.mode === 'preview') text = session.dirty ? 'Staged local preview changes. Save this preview to a new empty synthetic folder when ready.' : 'Local preview only. Save this preview to a new empty synthetic folder when ready.';
-  else if (session.dirty) text = `${session.stagedHistory.length} staged change(s). ${session.canSave() ? 'Save when you are ready.' : 'Saving is blocked. Reconnect and reopen before continuing.'}`;
+  else if (session.backupPreview) text = session.dirty ? 'The backup preview has unsaved edits. Undo or discard them before restoring the exact backup.' : 'Validated backup preview only. Choose Restore backup to new empty folder; existing folders will not change.';
+  else if (session.mode === 'preview') text = session.dirty ? 'Unsaved preview changes. Save this preview to a new empty synthetic folder when ready.' : 'Local preview only. Save this preview to a new empty synthetic folder when ready.';
+  else if (session.dirty) text = `${session.stagedHistory.length} unsaved change${session.stagedHistory.length === 1 ? '' : 's'}. ${session.canSave() ? 'Save when you are ready.' : 'Saving is blocked. Reconnect and reopen before continuing.'}`;
   else if (session.needsReopen) text = 'Read-only last loaded records. Reconnect or reopen before editing.';
   else text = session.ledger ? 'All changes saved and verified.' : 'No ledger loaded. Open your saved year or try a local preview.';
   if ($('save-state').textContent !== text) $('save-state').textContent = text;
@@ -428,7 +422,7 @@ function refresh() {
   const recovering = session.unverified || ['not-saved','different','unverifiable','checking'].includes(session.recoveryOutcome);
   $('draft-bar').hidden = !(busy || recovering || needsRecovery || session.dirty || (session.ledger && session.needsReopen));
   $('draft-bar').dataset.state = busy ? 'busy' : session.unverified ? 'unverified' : recovering || needsRecovery ? 'recovery' : session.dirty ? 'dirty' : 'readonly';
-  $('draft-summary').textContent = busy ? 'Working. Keep this tab open.' : session.unverified ? 'Save unverified. Check Recovery in More.' : needsRecovery || recovering ? 'Recovery needed. Open More.' : session.dirty ? `${session.stagedHistory.length} staged change${session.stagedHistory.length === 1 ? '' : 's'} · not saved` : session.ledger && session.needsReopen ? 'Read-only. Reconnect in More to edit.' : session.ledger ? 'No staged changes' : 'No ledger loaded';
+  $('draft-summary').textContent = busy ? 'Working. Keep this tab open.' : session.unverified ? 'Save unverified. Check Recovery in More.' : needsRecovery || recovering ? 'Recovery needed. Open More.' : session.dirty ? `${session.stagedHistory.length} unsaved change${session.stagedHistory.length === 1 ? '' : 's'}` : session.ledger && session.needsReopen ? 'Read-only. Reconnect in More to edit.' : session.ledger ? 'No unsaved changes' : 'No ledger loaded';
   // While an operation runs the bar reports progress only; there is nothing to press.
   $('save-ledger-option').hidden = busy || recovering || needsRecovery || session.mode === 'preview' || !session.dirty;
   // Undo sits beside Save so a staged change, including a delete, is one tap from reversal.
@@ -466,16 +460,16 @@ function releaseUnavailableReason() {
 function explainActionAvailability() {
   const offline = navigator.onLine === false;
   const reasons = {
-    'save-ledger': session.mode === 'preview' ? 'Save a local preview to a new folder instead.' : 'Open a verified saved copy and stage a change before saving.',
+    'save-ledger': session.mode === 'preview' ? 'Save a local preview to a new folder instead.' : 'Open a verified saved copy and make a change before saving.',
     'draft-storage-link': 'Load a local preview without an active storage session to choose its destination.',
     'save-preview': session.backupPreview ? 'Use Restore backup below for a validated backup preview.' : 'Load a local preview, connect Google services, and release any active session first.',
-    'undo-last-change': 'Stage an editable change before undoing it.',
-    'revert-all-changes': 'Stage editable changes before reverting them.',
+    'undo-last-change': 'Available after you make a change.',
+    'revert-all-changes': 'Available after you make a change.',
     'reopen-ledger': 'Connect to a ready saved copy before reopening it.',
     'release-ledger': releaseUnavailableReason(),
     'export-backup': session.dirty ? 'Choose Save changes, then download, or Back up saved copy only for this draft.' : 'Open and verify a saved copy before downloading its backup.',
-    'backup-save-first': 'Stage a change in an editable saved copy to save it before downloading.',
-    'backup-saved-only': 'Available when a verified saved copy has staged changes to exclude.',
+    'backup-save-first': 'Available when an editable saved copy has unsaved changes.',
+    'backup-saved-only': 'Available when a verified saved copy has unsaved changes to leave out.',
     'stage-backup': 'Release the active session and choose a local backup file first.',
     'restore-backup': session.dirty ? 'Undo changes to the validated backup preview before restoring it.' : 'Validate a backup preview and release any active session before restoring to a new empty folder.',
     'verify-save-outcome': 'Available when a selected session has an unresolved save outcome to check.',
@@ -515,7 +509,7 @@ async function run(message, operation, formStatus = null, actionId = 'workspace-
     leaveBreadcrumb({e:'action.fail', actionId});
     const message = showDiagnostic(error, {surface: 'workspace', target: $('action-status'), actionId, page: pages.current});
     const recoveryAction = ['save-ledger','retry-save','verify-save-outcome'].includes(actionId) || (actionId === 'backup-save-first' && session.recoveryOutcome !== 'saved');
-    announce(recoveryAction && session.recoveryOutcome ? recoveryMessage() : message + (session.dirty ? ' Your staged changes remain in this tab.' : ''), recoveryAction && session.recoveryOutcome === 'saved' ? 'success' : 'error');
+    announce(recoveryAction && session.recoveryOutcome ? recoveryMessage() : message + (session.dirty ? ' Your unsaved changes remain in this tab.' : ''), recoveryAction && session.recoveryOutcome === 'saved' ? 'success' : 'error');
   } finally {
     try { actionRequestWindow?.close(); } catch { /* observational only */ }
     actionRequestWindow = null;
@@ -525,9 +519,15 @@ const formStatuses = { 'rule-save':'rule-form-status', 'rule-apply':'rule-form-s
 const action = (id, message, callback) => $(id).addEventListener('click', () => {
   if (!$(id).disabled) return run(message, callback, formStatuses[id], id);
 });
+const pageContext = {$, node, document, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName, plural, money,
+  typeLabels:TYPE_LABELS, directionFor, fillParentSelect, undoOrSave:UNDO_OR_SAVE, currentMonth, getEffectiveActivities, exactSignedDecimal};
+categoriesPage = mountCategoriesPage(pageContext);
+rulesPage = mountRulesPage({...pageContext, showRulesPage:() => pages.go('rules')});
+balanceCheckPage = mountBalanceCheckPage({...pageContext, dateLabel, openBalanceEditor:date => openBalanceEditor(date),
+  openReview:(accountId, month) => openMonthInActivity(accountId, month, 'transactions'), openImport:() => pages.go('import')});
 function hasUnfinishedEvidence() {
   return historicalSummaryWorkflow?.hasUnfinishedReview() || planningPage?.hasUnfinishedWork() || holdingRows.length > 0 || componentRows.length > 0 || $('statement-full-month').checked ||
-    ['balance-date','balance-amount','balance-source','backfill-seed-date','backfill-seed-amount','backfill-seed-source','holdings-date','holdings-source','reconcile-source','closure-source','new-account-name'].some(id => $(id).value.trim());
+    ['balance-date','balance-amount','balance-source','holdings-date','holdings-source','reconcile-source','closure-source','new-account-name'].some(id => $(id).value.trim());
 }
 function confirmReplace(message = 'Replace your local draft with verified saved records? Unsaved corrections will be discarded only after the saved records open successfully. An unverified save may already be on Drive.') {
   if ((!session.dirty && !hasUnfinishedDetail() && !hasUnfinishedEvidence()) || window.confirm(message)) return true;
@@ -552,20 +552,16 @@ function clearLoadedWorkspace() {
   reviewButtons.clear(); homeButtons.clear(); editorAccounts.clear();
   sourceReviewUpdates.length = 0; sourceReviewPage = 0; sourceReviewScope = null;
   positionButtons.length = 0; holdingRows.length = 0; componentRows.length = 0;
-  for (const id of ['summary-cards','recent-activities','transaction-rows','review-queue','position-totals','position-accounts','holdings-accounts','position-coverage','detail-source','detail-history','component-rows','holdings-rows','balance-backfill-preview',
+  for (const id of ['summary-cards','recent-activities','transaction-rows','review-queue','position-totals','position-accounts','holdings-accounts','detail-source','detail-history','component-rows','holdings-rows','balance-backfill-preview',
     'account-filter','month-filter','transfer-counterparty','balance-account','reconcile-account','reconcile-opening','reconcile-closing','backfill-anchor','closure-anchor','holdings-account']) $(id).replaceChildren();
   balanceBackfillPreview = null;
-  for (const id of ['summary-scope','qualification','attention-count','transaction-count','filter-count','page-status','overview-review-title','review-summary','scope-period-title','scope-position-title','position-scope','position-warning','position-coverage-help','detail-title','detail-description','detail-amount','transfer-link-status','backfill-seed-status', ...Object.values(formStatuses)]) $(id).textContent = '';
-  for (const id of [...detailEditorFields, ...positionInputs, 'transaction-search','account-filter','month-filter','rules-search','rules-category-filter','rules-type-filter','rules-account-filter','rules-status-filter','backup-password','backup-password-confirm','restore-password','backup-file','position-date']) $(id).value = '';
+  for (const id of ['summary-scope','qualification','attention-count','transaction-count','filter-count','page-status','overview-review-title','review-summary','scope-period-title','scope-position-title','position-scope','position-warning','detail-title','detail-description','detail-amount','transfer-link-status', ...Object.values(formStatuses)]) $(id).textContent = '';
+  for (const id of [...detailEditorFields, ...positionInputs, 'transaction-search','account-filter','month-filter','backup-password','backup-password-confirm','restore-password','backup-file','position-date']) $(id).value = '';
   resetActivityFilters(); closeFacetPanels(); closeFilterSheet();
-  for (const id of ['type-options', 'category-options', 'active-filter-chips', 'category-list-spending', 'category-list-income', 'category-add-parent']) $(id).replaceChildren();
+  for (const id of ['type-options', 'category-options', 'active-filter-chips']) $(id).replaceChildren();
   // An open inline decision belongs to the released ledger; its refresh must not outlive it.
   quickControls.length = 0;
-  categoryEditing = null; categoryControls.length = 0; $('category-add-name').value = ''; $('category-form-status').textContent = '';
-  ruleDraft = null; rulePreview = null; ruleControls.length = 0; ruleTargetCache = {ledger:null, targets:new Map()};
-  for (const id of ['rule-list', 'legacy-rule-list', 'rule-preview-list', 'rule-accounts', 'rule-category', 'rule-transfer-account']) $(id).replaceChildren();
-  for (const id of ['rule-editor-matches', 'rule-preview-title']) $(id).textContent = '';
-  $('rule-contains').value = ''; $('rule-editor').hidden = true; $('rule-preview').hidden = true; $('legacy-rules').hidden = true;
+  categoriesPage.clear(); rulesPage.clear(); balanceCheckPage.clear();
   // Facet labels can name a category or count records; they go with the ledger.
   for (const id of ['type-facet-summary', 'category-facet-summary', 'review-facet-count', 'pending-facet-count', 'filter-badge']) $(id).textContent = '';
   $('apply-filter-sheet').textContent = 'Show results';
@@ -589,8 +585,7 @@ function render({ reset = false } = {}) {
     for (const id of Object.values(formStatuses)) $(id).textContent = '';
     $('statement-full-month').checked = false; componentRows.length = 0; holdingRows.length = 0;
     $('component-rows').replaceChildren(); $('holdings-rows').replaceChildren();
-    for (const id of ['holdings-source','holdings-date','reconcile-source','balance-source','balance-date','balance-amount','backfill-seed-date','backfill-seed-amount','backfill-seed-source','closure-source','new-account-name']) $(id).value = '';
-    $('backfill-seed-status').textContent='';
+    for (const id of ['holdings-source','holdings-date','reconcile-source','balance-source','balance-date','balance-amount','closure-source','new-account-name']) $(id).value = '';
     page = 0; selectedActivity = null; detailEditorBaseline = null; detailActivity = null; $('transaction-search').value = ''; resetActivityFilters(); $('account-filter').value = '';
     // Home opens on the current calendar month, even before it has data.
     lastMonth = currentMonth(); ensurePeriodOption(lastMonth); $('month-filter').value = lastMonth;
@@ -618,8 +613,8 @@ function render({ reset = false } = {}) {
   }
   homeDashboard.refresh(session.ledger, viewReader, view);
   planningPage?.refresh(session.ledger, viewReader, view);
-  renderCategories();
-  renderRules();
+  categoriesPage.render();
+  rulesPage.render();
   const recent = homeView;
   homeButtons.clear(); $('recent-activities').replaceChildren();
   for (const row of recent.rows) {
@@ -646,8 +641,8 @@ function render({ reset = false } = {}) {
   $('review-section').hidden = !$('review-only').checked || (view.review.sourceCount === 0 && reviewCount > 0);
   if (!reviewCount) {
     const empty = node('article', undefined, 'review-empty');
-    const link = node('a', 'Check account-month coverage →', 'inline-action'); link.href = '#reconciliation';
-    empty.append(node('h3', 'No decisions waiting'), node('p', 'Nothing is unresolved in this account and period. Reconciliation shows whether history is missing.'), link);
+    const link = node('a', 'Check balances against your bank →', 'inline-action'); link.href = '#position';
+    empty.append(node('h3', 'No decisions waiting'), node('p', 'Nothing is unresolved in this account and period. A balance check shows whether any transaction is missing.'), link);
     $('review-queue').append(empty);
   }
   renderPosition();
@@ -705,7 +700,7 @@ function resolveHoldings(card, account) {
       if (!reason.value.trim()) { announce('Explain why this holdings statement is supported.', 'error'); reason.focus(); return; }
       return run('Recording holdings evidence selection locally.', async () => {
         session.recordPosition({type:'holdings-resolution', accountId:account.accountId, effectiveDate:event.effectiveDate, selectedEventId:event.eventId, candidateEventIds:events.map(item => item.eventId), reason:reason.value.trim()});
-        render(); announce('Holdings selection staged. All candidate statements remain in the audit history.', 'success');
+        render(); announce('Holdings statement chosen. All candidate statements remain in the audit history.', 'success');
       }, null, 'select-holdings-evidence');
     });
   }
@@ -726,7 +721,6 @@ function populateAnchors() {
   const openings = options(opening), closings = options(closing);
   addOptions($('reconcile-opening'), openings, $('reconcile-opening').value, 'Choose opening anchor');
   addOptions($('reconcile-closing'), closings, $('reconcile-closing').value, 'Choose closing anchor');
-  addOptions($('backfill-anchor'), events.filter(event=>event.basis!=='derived').map(event=>[event.eventId,`${event.effectiveDate} · ${event.currency} ${event.amountText} · ${event.source?.reference||'No reference'}`]),$('backfill-anchor').value,'Choose dated balance');
   $('reconcile-anchor-help').textContent = !month ? 'Select an activity month above to choose balance evidence.'
     : !$('reconcile-account').value ? 'Choose an account to see its month-end balance evidence.'
     : `Required balance dates: opening ${opening}; closing ${closing}. ${!openings.length || !closings.length ? `Add dated balance evidence for the missing ${!openings.length ? 'opening' : ''}${!openings.length && !closings.length ? ' and ' : ''}${!closings.length ? 'closing' : ''} anchor before reconciling.` : 'Inspect source references before choosing. Conflicting evidence still requires a separate resolution.'}`;
@@ -797,7 +791,7 @@ function renderPosition() {
       copy.append(node('strong', account.displayName), qualifier);
       const balance = node('span', money(account.balance, account.currency) + (account.role === 'liability' && account.balance !== null ? ' owed' : ''), 'account-row-balance');
       if (account.balance === null) balance.dataset.state = 'unavailable';
-      row.append(copy, miniStrip(cells, node), balance, node('span', `Coverage: ${counts.reconciled} of ${counts.total} months reconciled${counts.fix ? `, ${counts.fix} need a fix` : ''}.`, 'visually-hidden'));
+      row.append(copy, miniStrip(cells, node), balance, node('span', `Coverage: ${counts.reconciled} of ${counts.total} months checked${counts.fix ? `, ${counts.fix} need a fix` : ''}.`, 'visually-hidden'));
       row.addEventListener('click', () => selectAccount(account.accountId, {navigate:true}));
       accountRows.set(account.accountId, row); item.append(row); list.append(item);
     }
@@ -816,20 +810,10 @@ function renderPosition() {
   pages.setAccountAvailable(selectedAccountId !== null);
   const options = session.ledger.accounts.map(account => [account.accountId, account.displayName]);
   addOptions($('balance-account'), options, $('balance-account').value || selectedAccountId || '', 'Choose account');
-  addOptions($('reconcile-account'), options, $('reconcile-account').value, 'Choose account');
+  addOptions($('reconcile-account'), session.ledger.accounts.filter(account => STATEMENT_TYPES.includes(account.accountType)).map(account => [account.accountId, account.displayName]), $('reconcile-account').value, 'Choose account');
   addOptions($('holdings-account'), session.ledger.accounts.filter(account => INVESTMENT.includes(account.accountType)).map(account => [account.accountId, account.displayName]), $('holdings-account').value, 'Choose investment account');
   for (const id of ['balance-account', 'holdings-account', 'reconcile-account']) editorAccounts.set(id, $(id).value);
   populateAnchors(); updateStatementEditor();
-  $('position-coverage').replaceChildren();
-  if (isMonthPeriod(view.scope.month)) {
-    const coverage = viewReader.coverage({month:view.scope.month, accountId:view.scope.accountId});
-    $('position-coverage-help').textContent = `${view.scope.month}: ${coverage.complete ? 'Reconciled complete for selected scope.' : 'Not reconciled complete for selected scope.'} Declared imports alone are insufficient.`;
-    for (const item of coverage.accounts) {
-      const card = node('article', undefined, 'review-item');
-      card.append(node('h4', session.ledger.accounts.find(account => account.accountId === item.accountId)?.displayName || item.accountId), node('p', `${label(item.state)} · Declared: ${item.declared ? 'yes' : 'no'} · Observed: ${item.observed ? 'yes' : 'no'}`), node('p', `Opening balance: ${item.openingBalanceEventId ? 'selected' : 'missing'} · Closing balance: ${item.closingBalanceEventId ? 'selected' : 'missing'} · Difference: ${item.discrepancy ?? 'unavailable'}`), node('p', item.reasons.map(label).join('; ')), evidenceDetails('Inspect reconciliation evidence', () => item));
-      $('position-coverage').append(card);
-    }
-  } else $('position-coverage-help').textContent = 'Choose a single month in the period bar to inspect account-month coverage. Declared imports alone do not prove completeness.';
   renderAccountPane();
 }
 // Unfinished evidence belongs to the account it was typed for.
@@ -848,7 +832,7 @@ function selectStagedAccount(accountId) {
 }
 function selectAccount(accountId, {navigate = false} = {}) {
   if (accountId !== selectedAccountId) {
-    if (unfinishedAccountEvidence() && !window.confirm('Switch account and clear the unfinished evidence form? Staged changes stay unchanged.')) return;
+    if (unfinishedAccountEvidence() && !window.confirm('Switch account and clear the unfinished evidence form? Unsaved changes stay unchanged.')) return;
     clearAccountEvidence();
     selectedAccountId = accountId; selectedCoverageMonth = null;
     renderAccountPane();
@@ -885,9 +869,15 @@ function renderAccountPane() {
   stripLabels($('observation-months'), history.months, node);
   coverageStrip($('account-coverage'), cells, {node, selected:selectedCoverageMonth, onSelect:month => selectCoverageMonth(month)});
   stripLabels($('coverage-months'), history.months, node);
-  $('coverage-summary-line').textContent = `${counts.reconciled} of ${counts.total} reconciled${counts.fix ? ` · ${counts.fix} need${counts.fix === 1 ? 's' : ''} a fix` : ''}`;
+  $('coverage-summary-line').textContent = `${counts.reconciled} of ${counts.total} checked${counts.fix ? ` · ${counts.fix} need${counts.fix === 1 ? 's' : ''} a fix` : ''}`;
   renderCoverageGap(account, cells, observations);
   if (account.status === 'conflict') renderBalanceConflict(account);
+  balanceCheckPage.render(ledgerAccount);
+  const cashAccount = CASH_TYPES.includes(account.accountType);
+  $('balance-backfill').hidden = !cashAccount;
+  if (balanceBackfillPreview?.accountId !== account.accountId) { balanceBackfillPreview = null; $('balance-backfill-preview').replaceChildren(); }
+  addOptions($('backfill-anchor'), cashAccount ? balanceEvents(account.accountId).filter(event => event.basis !== 'derived')
+    .map(event => [event.eventId, `${dateLabel(event.effectiveDate)} · ${money(event.amountText, event.currency)}`]) : [], $('backfill-anchor').value, 'Choose a bank balance');
   const investment = INVESTMENT.includes(account.accountType);
   $('account-holdings').hidden = !investment; $('holdings-editor').hidden = !investment;
   if (investment) renderAccountHoldings(account);
@@ -917,7 +907,7 @@ function renderCoverageGap(account, cells, observations) {
   const end = monthEnd(cell.month), before = new Date(cell.month + '-01T00:00:00Z'); before.setUTCDate(0);
   const opening = before.toISOString().slice(0, 10);
   box.append(node('h4', `${monthLong(cell.month)} · ${COVERAGE_STATES[cell.state]}${cell.partial ? ' so far' : ''}`));
-  const notes = cell.state === 'reconciled' ? ['Activity reconciles to the opening and closing balances.']
+  const notes = cell.state === 'reconciled' ? [CASH_TYPES.includes(account.accountType) ? 'Your imports add up exactly to the change in the bank’s balances around this month.' : 'The statement reconciles this month.']
     : cell.state === 'none' ? [observations.some(item => item.date.startsWith(cell.month))
       ? 'No import covers this month’s activity. The dated balance below is its only evidence; missing activity stays unknown, not zero.'
       : 'No import or balance covers this month. Missing months stay unknown, not zero.']
@@ -927,24 +917,31 @@ function renderCoverageGap(account, cells, observations) {
   for (const note of [...new Set(notes)]) list.append(node('li', note));
   box.append(list);
   const inMonth = observations.filter(item => item.date.startsWith(cell.month));
-  for (const item of inMonth) box.append(node('p', `Balance on ${dayLabel(item.date)}: ${item.conflict ? 'conflicting evidence, no value' : `${money(item.amountText, account.currency)} · ${item.basis === 'statement' ? 'statement' : item.basis === 'derived' ? 'backfilled estimate' : 'manual entry'}`}`, 'gap-observation'));
+  for (const item of inMonth) box.append(node('p', `Balance on ${dayLabel(item.date)}: ${item.conflict ? 'conflicting evidence, no value' : `${money(item.amountText, account.currency)} · ${item.basis === 'statement' ? 'statement' : item.basis === 'derived' ? 'estimate' : 'bank app or manual'}`}`, 'gap-observation'));
   if (cell.state === 'reconciled') return;
   // Next steps, most fundamental first: settle conflicting evidence, bring in the
-  // month's activity (cash accounts import it), add the balance anchors, then
-  // review or reconcile in Activity. Investments and loans reconcile from statements.
+  // month's activity (cash accounts import it), add bank balances on both sides
+  // of the month, then review in Activity. Investments and loans use statements.
   const steps = [], dated = balanceEvents(account.accountId);
   const has = date => dated.some(event => event.effectiveDate === date);
-  const cash = ['checking', 'savings', 'credit-card'].includes(account.accountType);
+  const cash = CASH_TYPES.includes(account.accountType);
+  const independent = dated.filter(event => event.basis !== 'derived').map(event => event.effectiveDate);
   const needsImport = cash && cell.reasons.includes('missing-declared-coverage') && !cell.observed;
   if (account.status === 'conflict' && observations.some(item => item.conflict && item.date.startsWith(cell.month)))
     steps.push(['Choose the supported balance', () => $('account-conflict').querySelector?.('input')?.focus()]);
   if (needsImport) steps.push(['Import a CSV', () => pages.go('import')]);
-  if (!cell.partial && !has(end)) steps.push([`Add ${dayLabel(end)} closing balance`, () => openBalanceEditor(end)]);
-  if (!has(opening)) steps.push([`Add ${dayLabel(opening)} opening balance`, () => openBalanceEditor(opening)]);
+  if (cash) {
+    if (!independent.some(date => date <= opening)) steps.push([`Add the ${dayLabel(opening)} balance`, () => openBalanceEditor(opening)]);
+    if (!cell.partial && !independent.some(date => date >= end)) steps.push([`Add the ${dayLabel(end)} balance`, () => openBalanceEditor(end)]);
+    else if (!cell.partial && independent.some(date => date <= opening)) steps.push(['See the balance check', () => $('balance-check-heading').scrollIntoView?.({block:'start'})]);
+  } else {
+    if (!cell.partial && !has(end)) steps.push([`Add ${dayLabel(end)} closing balance`, () => openBalanceEditor(end)]);
+    if (!has(opening)) steps.push([`Add ${dayLabel(opening)} opening balance`, () => openBalanceEditor(opening)]);
+  }
   if (cell.reasons.some(reason => ['unresolved-source-observation','pending-activity','unresolved-activity-lifecycle','unknown-activity-amount','missing-refund-posted-date','unknown-source-date'].includes(reason)))
     steps.push([`Review ${monthShortName(cell.month)} in Activity`, () => openMonthInActivity(account.accountId, cell.month, 'transactions')]);
-  if (!cell.partial && !needsImport && has(end) && has(opening) && (cell.reasons.includes('reconciliation-required') || cell.reasons.some(reason => ['balance-discrepancy','superseded-balance-anchors','conflicting-balance-anchors'].includes(reason))))
-    steps.push([`Reconcile ${monthShortName(cell.month)}`, () => openMonthInActivity(account.accountId, cell.month, 'reconciliation')]);
+  if (!cash && !cell.partial && has(end) && has(opening) && (cell.reasons.includes('reconciliation-required') || cell.reasons.some(reason => ['balance-discrepancy','superseded-balance-anchors','conflicting-balance-anchors'].includes(reason))))
+    steps.push([`Check the ${monthShortName(cell.month)} statement`, () => openMonthInActivity(account.accountId, cell.month, 'reconciliation')]);
   steps.splice(3);
   if (!steps.length) return;
   const actions = node('div', undefined, 'gap-actions');
@@ -988,7 +985,7 @@ function renderBalanceConflict(account) {
   for (const event of balanceEvents(account.accountId).filter(event => account.candidateEventIds.includes(event.eventId))) {
     const reference = event.source?.reference || 'No reference', amount = money(event.amountText, account.currency);
     const row = node('li', undefined, 'conflict-candidate'), copy = node('span', undefined, 'conflict-candidate-copy');
-    copy.append(node('strong', amount), node('small', `${event.basis === 'statement' ? 'Statement' : event.basis === 'derived' ? 'Backfilled estimate' : 'Manual entry'} · ${reference}`));
+    copy.append(node('strong', amount), node('small', `${event.basis === 'statement' ? 'Statement' : event.basis === 'derived' ? 'Estimate' : 'Bank app or manual'} · ${reference}`));
     const button = node('button', 'Use this balance', 'secondary-button'); button.type = 'button'; positionButtons.push(button);
     button.setAttribute('aria-label', `Use ${amount} from ${reference}`);
     row.append(copy, button, evidenceDetails('Inspect source', () => event));
@@ -998,7 +995,7 @@ function renderBalanceConflict(account) {
       if (!rationale.value.trim()) { announce('Explain why this balance evidence is supported.', 'error'); rationale.focus(); return; }
       return run('Recording an auditable balance selection.', async () => {
         session.recordPosition({type:'balance-resolution', accountId:account.accountId, effectiveDate:event.effectiveDate, selectedEventId:event.eventId, candidateEventIds:account.candidateEventIds, reason:rationale.value.trim()});
-        render(); announce('Balance selection staged with its reason. Prior evidence is preserved. Save changes to persist it.', 'success');
+        render(); announce('Balance chosen. The other balance stays in the history. Save changes to keep it.', 'success');
       }, null, 'select-balance-evidence');
     });
   }
@@ -1028,7 +1025,6 @@ function renderAccountHoldings(account) {
 }
 // Source review is part of the same in-memory draft and explicit-save path.
 // Pagination bounds DOM work without hiding the remaining source evidence.
-const plural = (count, one, many = one + 's') => `${count} ${count === 1 ? one : many}`;
 function renderActivityList() {
   quickControls.length = 0;
   renderFacets();
@@ -1205,7 +1201,7 @@ function quickReviewRow(row) {
   fields.append(typeLabel, accountField, linkField, categoryField, newField, parentField, noteField, ruleField);
   const help = node('p', '', 'field-help quick-help'); help.id = 'quick-help';
   const actions = node('div', undefined, 'quick-actions');
-  const stage = node('button', 'Stage decision', 'primary-button'); stage.type = 'button'; stage.setAttribute('aria-describedby', 'quick-help');
+  const stage = node('button', 'Apply decision', 'primary-button'); stage.type = 'button'; stage.setAttribute('aria-describedby', 'quick-help');
   const cancel = node('button', 'Cancel', 'text-button'); cancel.type = 'button';
   const full = node('button', 'Open full view', 'link-button'); full.type = 'button';
   actions.append(stage, cancel, full);
@@ -1235,15 +1231,15 @@ function quickReviewRow(row) {
     Object.assign(draft, {type:type.value, category:category.value, newCategory:newCategory.value, newParent:parent.value, transferAccount:account.value, link:link.checked, note:note.value, rule:rule.checked});
     newField.hidden = parentField.hidden = categoryField.hidden || category.value !== NEW_CATEGORY;
     const needsCategory = type.value === 'refund' && !row.originalActivityId && !next.categoryId && !next.newCategory && !row.categoryId;
-    const blocked = busy ? 'Wait for the current action to finish.' : !session.canEdit() ? 'Reopen an editable session before staging a decision.'
+    const blocked = busy ? 'Wait for the current action to finish.' : !session.canEdit() ? 'Reopen an editable session before making a decision.'
       : needsCategory ? 'A refund without a linked purchase needs a category.' : category.value === NEW_CATEGORY && !next.newCategory ? 'Enter a category name.'
       : type.value === 'transfer' && !account.value ? 'Choose the account on the other side of this transfer.'
-      : !suggested() ? 'Choose a different type or category to stage a decision.'
+      : !suggested() ? 'Choose a different type or category.'
       : !note.value.trim() ? 'Add a short note for the history.' : '';
     stage.disabled = Boolean(blocked);
     for (const control of [type, account, link, category, newCategory, parent, note, rule, cancel, full]) control.disabled = busy;
     const after = elsewhere.length ? ` Still needs the full view: ${elsewhere.map(reviewReason).join(', ').toLowerCase()}.` : '';
-    help.textContent = blocked || ('Staging does not save. The note is filled in from your change; edit it to add your own reason.' + after);
+    help.textContent = blocked || ('Nothing is saved until you choose Save. The note is filled in from your change; edit it to add your own reason.' + after);
   };
   quickControls.push(update);
   note.addEventListener('input', () => { draft.noteEdited = true; });
@@ -1255,15 +1251,15 @@ function quickReviewRow(row) {
     const next = choice();
     const ids = view.rows.filter(item => item.reviewReasons.some(reason => INLINE_REASONS.has(reason))).map(item => item.activityId);
     const following = ids[ids.indexOf(row.activityId) + 1] ?? null;
-    return run('Staging the decision locally.', () => {
+    return run('Applying the decision.', () => {
       session.quickClassify({activityId:row.activityId, activityKind:type.value, categoryId:next.categoryId === (row.categoryId ?? null) ? null : next.categoryId,
         newCategory:next.newCategory, transferAccountId:type.value === 'transfer' ? account.value || null : null,
         linkActivityId:linking() ? candidate.activityId : null, rationale:note.value});
       quickDrafts.delete(row.activityId); quickOpen = null;
       quickFocus = following ?? 'filter-count';
-      if (rule.checked) { startRuleFrom(row.activityId); return; }
+      if (rule.checked) { rulesPage.startFrom(row.activityId); return; }
       render();
-      announce('Decision staged locally. Use Save changes to keep it.', 'success');
+      announce('Decision applied. Save changes to keep it.', 'success');
     }, null, 'stage-correction');
   });
   body.append(fields, help, actions);
@@ -1273,286 +1269,6 @@ function quickReviewRow(row) {
 }
 function refreshQuickReview() { for (const update of quickControls) update(); }
 
-// Categories page: one list each for spending and income, parents first with
-// their subcategories under them. Every change is staged; nothing saves here.
-function categoryUseCounts() {
-  if (categoryCounts.ledger !== session.ledger) {
-    const counts = new Map();
-    for (const activity of getEffectiveActivities(session.ledger)) {
-      if (activity.active && activity.categoryId) counts.set(activity.categoryId, (counts.get(activity.categoryId) ?? 0) + 1);
-    }
-    categoryCounts = {ledger:session.ledger, counts};
-  }
-  return categoryCounts.counts;
-}
-function renderCategories() {
-  categoryControls.length = 0;
-  fillParentSelect($('category-add-parent'), $('category-add-direction').value, $('category-add-parent').value);
-  for (const direction of ['spending', 'income']) {
-    const list = $(`category-list-${direction}`); list.replaceChildren();
-    for (const item of catalog().choices(direction)) list.append(categoryItem(item));
-  }
-}
-function categoryButton(text, accessibleName, className = 'text-button') {
-  const button = node('button', text, className); button.type = 'button'; button.setAttribute('aria-label', accessibleName);
-  return button;
-}
-function categoryItem(item) {
-  const li = node('li', undefined, item.parentId ? 'category-item subcategory' : 'category-item');
-  if (categoryEditing === item.id) return categoryEditor(li, item);
-  const used = categoryUseCounts().get(item.id) ?? 0, children = catalog().childrenOf(item.id).length;
-  const text = node('div', undefined, 'category-text');
-  text.append(node('span', item.label, 'category-name'),
-    node('small', [plural(used, 'transaction'), children ? plural(children, 'subcategory', 'subcategories') : ''].filter(Boolean).join(' · ')));
-  if (children) text.append(node('small', 'Delete its subcategories first.', 'field-help'));
-  const edit = categoryButton('Edit', `Edit ${item.path}`), remove = categoryButton('Delete', `Delete ${item.path}`, 'text-button danger-text');
-  edit.addEventListener('click', () => { if (edit.disabled) return; categoryEditing = item.id; render(); document.getElementById('category-edit-name')?.focus(); });
-  // Deleting is staged and undoable, so it asks nothing; Undo in the save bar reverses it.
-  remove.addEventListener('click', () => {
-    if (remove.disabled) return;
-    return run('Staging the deletion locally.', () => {
-      const budgets = session.ledger.planningEvents?.length ?? 0;
-      session.manageCategories({type:'delete', categoryId:item.id}, currentMonth());
-      const budgetEnded = (session.ledger.planningEvents?.length ?? 0) > budgets;
-      render();
-      announce(`${item.path} deleted.` + (used ? ` ${plural(used, 'transaction')} moved to Needs review.` : '') +
-        (budgetEnded ? ' Its budget ends from this month. Earlier months keep theirs.' : '') + UNDO_OR_SAVE, 'success');
-    }, 'category-form-status', 'category-delete');
-  });
-  categoryControls.push(editable => { edit.disabled = !editable; remove.disabled = !editable || children > 0; });
-  const actions = node('div', undefined, 'category-actions'); actions.append(edit, remove);
-  li.append(text, actions);
-  return li;
-}
-function categoryEditor(li, item) {
-  li.className += ' editing';
-  const hasChildren = catalog().childrenOf(item.id).length > 0;
-  const field = (text, control) => { const wrap = node('label', text); wrap.append(control); return wrap; };
-  const name = node('input'); name.id = 'category-edit-name'; name.type = 'text'; name.maxLength = 60; name.value = item.label; name.setAttribute('autocomplete', 'off');
-  const direction = node('select');
-  for (const [value, text] of [['spending', 'Spending'], ['income', 'Income']]) { const option = node('option', text); option.value = value; direction.append(option); }
-  direction.value = item.direction;
-  const parent = node('select');
-  // A category with subcategories stays a top-level category in its list.
-  const fillParents = () => addOptions(parent, hasChildren ? [] : catalog().choices(direction.value).filter(other => !other.parentId && other.id !== item.id).map(other => [other.id, other.label]),
-    direction.value === item.direction ? item.parentId ?? '' : '', 'Top level');
-  fillParents();
-  direction.disabled = hasChildren;
-  const save = categoryButton('Save', `Save ${item.label}`, 'primary-button'), cancel = categoryButton('Cancel', 'Cancel editing');
-  const changed = () => name.value.trim() && (name.value.trim() !== item.label || direction.value !== item.direction || (parent.value || null) !== item.parentId);
-  const update = editable => { save.disabled = !editable || !changed(); for (const control of [name, direction, parent, cancel]) control.disabled = !editable; };
-  categoryControls.push(update);
-  name.addEventListener('input', refresh); parent.addEventListener('change', refresh);
-  direction.addEventListener('change', () => { fillParents(); refresh(); });
-  cancel.addEventListener('click', () => { categoryEditing = null; render(); });
-  save.addEventListener('click', () => {
-    if (save.disabled) return;
-    return run('Staging the category change locally.', () => {
-      session.manageCategories({type:'define', categoryId:item.id, label:name.value, direction:direction.value, parentId:parent.value || null}, currentMonth());
-      categoryEditing = null; render();
-      announce(`${catalog().path(item.id)} updated. Save changes to keep it.`, 'success');
-    }, 'category-form-status', 'category-edit');
-  });
-  const actions = node('div', undefined, 'category-actions'); actions.append(save, cancel);
-  const fields = node('div', undefined, 'category-editor');
-  fields.append(field('Name', name), field('List', direction), field('Inside', parent), actions);
-  li.append(fields);
-  return li;
-}
-// Rules page: the ordered rules, an editor with a live match count, and a
-// preview that must come before Apply. A rule never changes what you filed.
-function currentRuleTargets() {
-  if (ruleTargetCache.ledger !== session.ledger) ruleTargetCache = {ledger:session.ledger, targets:ruleTargets(session.ledger)};
-  return ruleTargetCache.targets;
-}
-const accountNames = ids => ids.length ? ids.map(id => session.ledger.accounts.find(account => account.accountId === id)?.displayName ?? 'Unknown account').join(', ') : 'All accounts';
-const ruleAction = rule => TYPE_LABELS[rule.activityKind] + (rule.counterpartyAccountId ? ` with ${accountName(rule.counterpartyAccountId)}` : '') + (rule.categoryId ? ` › ${categoryLabel(rule.categoryId)}` : '');
-function ruleStatus(rule) {
-  const status = ruleFilterStatus(rule);
-  if (status === 'off') return 'Off';
-  if (status === 'category-deleted') return 'Off: its category was deleted';
-  const count = currentRuleTargets().get(rule.ruleId)?.length ?? 0;
-  return count ? `Matches ${plural(count, 'transaction')} that need review` : 'No transaction that needs review matches';
-}
-function stageRules(commands, message, {undoHint = false} = {}) {
-  return run('Staging the rule change locally.', () => {
-    session.manageRules(commands); render();
-    announce(message + (undoHint ? UNDO_OR_SAVE : ' Save changes to keep it.'), 'success');
-  }, 'rule-form-status', 'rule-change');
-}
-function renderRules() {
-  ruleControls.length = 0;
-  const {rules, legacy} = ruleCatalog(session.ledger);
-  renderRuleFilters(rules);
-  const visibleRules = rules.filter(rule => ruleMatchesFilters(rule));
-  $('rule-list').replaceChildren(...visibleRules.map(rule => ruleItem(rule, rules)));
-  $('rule-empty').hidden = rules.length > 0;
-  $('rule-filter-empty').hidden = rules.length === 0 || visibleRules.length > 0;
-  $('legacy-rules').hidden = !legacy.length;
-  $('legacy-rule-list').replaceChildren(...legacy.map(legacyRuleItem));
-  const total = [...currentRuleTargets().values()].reduce((sum, items) => sum + items.length, 0);
-  $('rules-apply-all').textContent = total ? `Apply all rules (${total})` : 'Apply all rules';
-  ruleControls.push(editable => { $('rules-apply-all').disabled = !editable || !total; });
-  renderRuleEditor(); renderRulePreview();
-}
-const RULE_STATUS_FILTERS = [['off', 'Off'], ['category-deleted', 'Category deleted'], ['no-matches', 'No current matches']];
-function renderRuleFilters(rules) {
-  const category = $('rules-category-filter').value, type = $('rules-type-filter').value;
-  const account = $('rules-account-filter').value, status = $('rules-status-filter').value;
-  const categories = [...new Set(rules.map(rule => rule.categoryId).filter(Boolean))]
-    .sort((a, b) => categoryLabel(a).localeCompare(categoryLabel(b), 'en'))
-    .map(id => [id, `${categoryLabel(id)}${catalog().retired(id) ? ' (deleted)' : ''}`]);
-  if (rules.some(rule => !rule.categoryId)) categories.unshift(['__no-category', 'No category']);
-  addOptions($('rules-category-filter'), categories, category, 'All categories');
-  addOptions($('rules-type-filter'), ['spending', 'income', 'transfer', 'refund'].map(id => [id, TYPE_LABELS[id]]), type, 'All types');
-  addOptions($('rules-account-filter'), session.ledger.accounts.map(item => [item.accountId, item.displayName]), account, 'All accounts');
-  addOptions($('rules-status-filter'), RULE_STATUS_FILTERS, status, 'All statuses');
-}
-function ruleFilterStatus(rule) {
-  if (!rule.enabled) return 'off';
-  if (rule.categoryId && catalog().retired(rule.categoryId)) return 'category-deleted';
-  return currentRuleTargets().get(rule.ruleId)?.length ? 'matching' : 'no-matches';
-}
-function ruleMatchesFilters(rule) {
-  const search = $('rules-search').value.trim().toLocaleLowerCase('en');
-  const categoryFilter = $('rules-category-filter').value, typeFilter = $('rules-type-filter').value;
-  const accountFilter = $('rules-account-filter').value, statusFilter = $('rules-status-filter').value;
-  const names = [...rule.accountIds, ...(rule.counterpartyAccountId ? [rule.counterpartyAccountId] : [])].map(id =>
-    session.ledger.accounts.find(item => item.accountId === id)?.displayName ?? 'Unknown account');
-  const searchable = [rule.descriptionContains, rule.categoryId ? categoryLabel(rule.categoryId) : 'No category', ...names].join(' ').toLocaleLowerCase('en');
-  const status = ruleFilterStatus(rule);
-  return (!search || searchable.includes(search))
-    && (!categoryFilter || (categoryFilter === '__no-category' ? !rule.categoryId : rule.categoryId === categoryFilter))
-    && (!typeFilter || rule.activityKind === typeFilter)
-    && (!accountFilter || !rule.accountIds.length || rule.accountIds.includes(accountFilter) || rule.counterpartyAccountId === accountFilter)
-    && (!statusFilter || status === statusFilter);
-}
-function ruleItem(rule, rules) {
-  const li = node('li', undefined, 'rule-item'), index = rules.indexOf(rule), name = `rule ${rule.position}`;
-  const text = node('div', undefined, 'category-text');
-  text.append(node('span', `${rule.position}. Description contains "${rule.descriptionContains}"`, 'category-name'),
-    node('small', `${accountNames(rule.accountIds)} · files as ${ruleAction(rule)}`), node('small', ruleStatus(rule), 'rule-status'));
-  const count = currentRuleTargets().get(rule.ruleId)?.length ?? 0;
-  const up = categoryButton('Move up', `Move ${name} up`), down = categoryButton('Move down', `Move ${name} down`);
-  const toggle = categoryButton(rule.enabled ? 'Turn off' : 'Turn on', `${rule.enabled ? 'Turn off' : 'Turn on'} ${name}`);
-  const edit = categoryButton('Edit', `Edit ${name}`), remove = categoryButton('Delete', `Delete ${name}`, 'text-button danger-text');
-  const review = count ? categoryButton(`Review ${count}`, `Review the ${plural(count, 'transaction')} ${name} matches`, 'secondary-button') : null;
-  const move = offset => {
-    const ids = rules.map(item => item.ruleId);
-    [ids[index], ids[index + offset]] = [ids[index + offset], ids[index]];
-    return stageRules({type:'order', ruleIds:ids}, `Rule moved to position ${index + offset + 1}.`);
-  };
-  up.addEventListener('click', () => up.disabled ? null : move(-1));
-  down.addEventListener('click', () => down.disabled ? null : move(1));
-  toggle.addEventListener('click', () => toggle.disabled ? null : stageRules({type:'define', ruleId:rule.ruleId, descriptionContains:rule.descriptionContains,
-    accountIds:rule.accountIds, activityKind:rule.activityKind, categoryId:rule.categoryId, counterpartyAccountId:rule.counterpartyAccountId, enabled:!rule.enabled}, `Rule ${rule.position} turned ${rule.enabled ? 'off' : 'on'}.`));
-  edit.addEventListener('click', () => { if (!edit.disabled) openRuleEditor(rule); });
-  remove.addEventListener('click', () => {
-    if (remove.disabled) return;
-    return stageRules({type:'delete', ruleId:rule.ruleId}, `Rule ${rule.position} deleted. Transactions it already filed keep their category.`, {undoHint:true});
-  });
-  review?.addEventListener('click', () => { if (!review.disabled) openRulePreview([rule.ruleId]); });
-  ruleControls.push(editable => {
-    for (const control of [toggle, edit, remove, review].filter(Boolean)) control.disabled = !editable;
-    up.disabled = !editable || index === 0; down.disabled = !editable || index === rules.length - 1;
-  });
-  const actions = node('div', undefined, 'category-actions'); actions.append(...[review, up, down, toggle, edit, remove].filter(Boolean));
-  li.append(text, actions);
-  return li;
-}
-function legacyRuleItem(rule) {
-  const li = node('li', undefined, 'rule-item'), text = node('div', undefined, 'category-text');
-  text.append(node('span', `Description is exactly "${rule.description}"`, 'category-name'),
-    node('small', `${accountNames([rule.accountId])} · sets ${categoryLabel(rule.categoryId)}`));
-  const edit = categoryButton('Edit', `Edit the rule for "${rule.description}"`), remove = categoryButton('Delete', `Delete the rule for "${rule.description}"`, 'text-button danger-text');
-  edit.addEventListener('click', () => {
-    if (edit.disabled) return;
-    const category = catalog().get(rule.categoryId);
-    openRuleEditor({descriptionContains:rule.description.slice(0, 100), accountIds:[rule.accountId], activityKind:category?.direction === 'income' ? 'income' : 'spending',
-      categoryId:category ? rule.categoryId : null}, rule.ruleEventId);
-  });
-  remove.addEventListener('click', () => {
-    if (remove.disabled) return;
-    return stageRules({type:'retire-legacy', ruleEventId:rule.ruleEventId}, 'Rule stopped for later imports. Transactions it already filed keep their category.', {undoHint:true});
-  });
-  ruleControls.push(editable => { edit.disabled = remove.disabled = !editable; });
-  const actions = node('div', undefined, 'category-actions'); actions.append(edit, remove);
-  li.append(text, actions);
-  return li;
-}
-/** Open the editor on a saved rule, a correction rule to widen (`legacyEventId`), a prefilled draft, or nothing. */
-function openRuleEditor(rule = null, legacyEventId = null) {
-  ruleDraft = {ruleId:rule?.ruleId ?? null, legacyEventId, accountIds:new Set(rule?.accountIds ?? []), categoryId:rule?.categoryId ?? '', counterpartyAccountId:rule?.counterpartyAccountId ?? ''};
-  rulePreview = null;
-  $('rule-contains').value = rule?.descriptionContains ?? '';
-  $('rule-kind').value = rule?.activityKind ?? 'spending';
-  render();
-  $('rule-editor-title').focus();
-}
-function renderRuleEditor() {
-  $('rule-editor').hidden = !ruleDraft;
-  if (!ruleDraft) return;
-  $('rule-editor-title').textContent = ruleDraft.ruleId ? 'Edit rule' : ruleDraft.legacyEventId ? 'Widen a correction rule' : 'New rule';
-  const boxes = $('rule-accounts'); boxes.replaceChildren();
-  for (const account of session.ledger.accounts) {
-    const field = node('label', undefined, 'checkbox-field'), input = node('input'); input.type = 'checkbox';
-    input.checked = ruleDraft.accountIds.has(account.accountId);
-    input.addEventListener('change', () => { if (input.checked) ruleDraft.accountIds.add(account.accountId); else ruleDraft.accountIds.delete(account.accountId); updateRuleMatches(); });
-    field.append(input, node('span', account.displayName)); boxes.append(field);
-    ruleControls.push(editable => { input.disabled = !editable; });
-  }
-  addOptions($('rule-category'), catalog().choices(directionFor($('rule-kind').value)).map(item => [item.id, item.path]), ruleDraft.categoryId, 'No category');
-  $('rule-transfer-account-field').hidden = $('rule-kind').value !== 'transfer';
-  $('rule-category-field').hidden = $('rule-kind').value === 'transfer';
-  addOptions($('rule-transfer-account'), session.ledger.accounts.map(account => [account.accountId, account.displayName]), ruleDraft.counterpartyAccountId, 'Not named');
-  ruleDraft.categoryId = $('rule-category').value;
-  updateRuleMatches();
-}
-const draftRule = () => ({ruleId:ruleDraft.ruleId ?? 'draft', descriptionContains:$('rule-contains').value.trim(), accountIds:[...ruleDraft.accountIds],
-  activityKind:$('rule-kind').value, categoryId:$('rule-kind').value === 'transfer' ? null : $('rule-category').value || null,
-  counterpartyAccountId:$('rule-kind').value === 'transfer' ? $('rule-transfer-account').value || null : null, enabled:true});
-function updateRuleMatches() {
-  const draft = draftRule();
-  const count = draft.descriptionContains ? ruleTargets(session.ledger, {draft}).get(draft.ruleId).length : 0;
-  $('rule-editor-matches').textContent = !draft.descriptionContains ? 'Enter the text to match.'
-    : `Matches ${plural(count, 'transaction')} that need review now.` + (ruleDraft.ruleId ? '' : ' A new rule runs after the others.');
-  refresh();
-}
-function openRulePreview(ruleIds) {
-  ruleDraft = null; rulePreview = {ruleIds, count:0};
-  render();
-  if (rulePreview) $('rule-preview-title').focus();
-}
-function renderRulePreview() {
-  if (rulePreview) {
-    const targets = currentRuleTargets(), {rules} = ruleCatalog(session.ledger);
-    const rows = rules.filter(rule => !rulePreview.ruleIds || rulePreview.ruleIds.includes(rule.ruleId))
-      .flatMap(rule => (targets.get(rule.ruleId) ?? []).map(activity => ({activity, rule})));
-    rulePreview.count = rows.length;
-    if (!rows.length) rulePreview = null;
-    else {
-      const single = rulePreview.ruleIds?.length === 1 ? rules.find(rule => rule.ruleId === rulePreview.ruleIds[0]) : null;
-      $('rule-preview-title').textContent = `${single ? `Rule ${single.position}` : 'Your rules'} would file ${plural(rows.length, 'transaction')} that need review`;
-      const shown = rows.slice(0, 25).map(({activity, rule}) => node('li',
-        `${activity.effectiveDate || 'Unknown date'} · ${activity.sourceDescription} · ${money(activity.amountText, activity.currency)} → ${ruleAction(rule)}`));
-      if (rows.length > 25) shown.push(node('li', `and ${rows.length - 25} more`, 'field-help'));
-      $('rule-preview-list').replaceChildren(...shown);
-      $('rule-apply').textContent = `Apply to ${plural(rows.length, 'transaction')}`;
-    }
-  }
-  $('rule-preview').hidden = !rulePreview;
-}
-/** After a review decision with Make a rule ticked: the editor, filled from that transaction. */
-function startRuleFrom(activityId) {
-  const activity = getEffectiveActivities(session.ledger).find(item => item.activityId === activityId);
-  const kind = ['spending', 'income', 'transfer', 'refund'].includes(activity.activityKind) ? activity.activityKind
-    : String(exactSignedDecimal(activity)).startsWith('-') ? 'spending' : 'income';
-  pages.go('rules');
-  openRuleEditor({descriptionContains:activity.sourceDescription.trim().slice(0, 100), accountIds:[activity.accountId], activityKind:kind,
-    categoryId:kind !== 'transfer' && activity.categoryId && !catalog().retired(activity.categoryId) ? activity.categoryId : null,
-    counterpartyAccountId:kind === 'transfer' ? activity.transferAccountId ?? null : null});
-  announce('Decision staged. Widen the description to the part every matching transaction shares, then save the rule.', 'success');
-}
 function applyQuickFocus() {
   if (!quickFocus) return;
   const target = quickFocus === 'quick-type' ? document.getElementById('quick-type')
@@ -1686,9 +1402,9 @@ function renderSourceReviews() {
       controls.push(update); sourceReviewUpdates.push(update); update();
       button.addEventListener('click', () => {
         if (button.disabled) return;
-        return run('Staging the source review decision locally.', () => {
+        return run('Applying the decision.', () => {
           callback(rationale.value.trim()); render(); refresh();
-          announce('Source decision staged locally. Use Save changes to persist it.', 'success');
+          announce('Decision applied. Save changes to keep it.', 'success');
         });
       });
       actions.append(button);
@@ -1697,7 +1413,7 @@ function renderSourceReviews() {
       const decision = latest.get(observation.observationId);
       item.append(evidenceDetails('Inspect latest review decision', () => decision));
       act('Reverse source decision', reason => session.reverseSourceReview({reviewDecisionId: decision.reviewDecisionId, rationale: reason}));
-      help.textContent = 'Enter a reason to stage a reversal. Later dependent changes may prevent reversal; they are never discarded.';
+      help.textContent = 'Enter a reason to reverse this decision. Later dependent changes may prevent reversal; they are never discarded.';
     } else {
       const valid = candidate.valid !== false && isCalendarDate(candidate.effectiveDate);
       const missingCurrency = candidate.errorCode === 'missing-currency' && ['missing-currency','review-decision-reversed'].includes(observation.reasonCode);
@@ -1720,7 +1436,7 @@ function renderSourceReviews() {
       help.textContent = missingCurrency ? 'Inspect source evidence, enter its explicit currency and a reason before keeping this row. No currency is inferred.' : valid ? 'Enter a reason. Matching also requires a target; incompatible amounts are rejected without changing the draft.' : 'Malformed rows cannot be accepted or matched. Inspect the retained evidence, then explicitly reject the row with a reason or import a corrected export.';
     }
     const decisionHelp = help.textContent;
-    sourceReviewUpdates.push(() => { help.textContent = busy ? 'Wait for the current operation to finish.' : !session.canEdit() ? 'Reopen or recover an editable session before staging a decision. ' + decisionHelp : decisionHelp; });
+    sourceReviewUpdates.push(() => { help.textContent = busy ? 'Wait for the current operation to finish.' : !session.canEdit() ? 'Reopen or recover an editable session before making a decision. ' + decisionHelp : decisionHelp; });
     rationale.addEventListener('input', () => controls.forEach(update => update()));
     sourceReviewUpdates.push(() => {rationale.disabled = busy || !session.canEdit();});
     item.append(actions); $('review-queue').append(item);
@@ -1871,23 +1587,14 @@ async function previewPosition(destination) {
 }
 action('preview-position', 'Preparing invented balances and reconciliation evidence locally.', () => previewPosition('position'));
 action('start-preview', 'Preparing your invented workspace locally.', () => previewPosition('overview'));
-action('stage-backfill-seed','Recording a dated balance as local evidence.',async()=>{
-  const accountId=$('reconcile-account').value;
-  const ledger=session.recordPosition({type:'balance-snapshot',accountId,effectiveDate:$('backfill-seed-date').value,amountText:$('backfill-seed-amount').value.trim(),basis:$('backfill-seed-basis').value,source:{kind:$('backfill-seed-basis').value,reference:$('backfill-seed-source').value.trim()}});
-  const anchor=ledger.positionEvents.at(-1);
-  for(const id of ['backfill-seed-date','backfill-seed-amount','backfill-seed-source'])$(id).value='';
-  $('backfill-seed-status').textContent='Known balance staged. It is selected as the backfill anchor. Preview month end estimates, then save changes to persist.';
-  balanceBackfillPreview=null;$('balance-backfill-preview').replaceChildren();$('backfill-anchor').value=anchor.eventId;
-  render();renderBalanceBackfillPreview(accountId,anchor.eventId);announce('Known balance staged. Review the calculated estimates, then stage them and save.','success');
-});
 action('stage-balance', 'Validating dated balance evidence locally.', async () => {
   const basis = $('balance-basis').value;
   selectStagedAccount($('balance-account').value);
-  session.recordPosition({type:'balance-snapshot', accountId:$('balance-account').value, effectiveDate:$('balance-date').value, amountText:$('balance-amount').value.trim(), basis, source:{kind:basis === 'statement' ? 'statement' : 'manual', reference:$('balance-source').value.trim()}});
+  session.recordPosition({type:'balance-snapshot', accountId:$('balance-account').value, effectiveDate:$('balance-date').value, amountText:$('balance-amount').value.trim(), basis, source:{kind:basis === 'statement' ? 'statement' : 'manual', reference:$('balance-source').value.trim() || (basis === 'statement' ? 'Statement balance' : 'Balance shown by the bank')}});
   // The staged record is now evidence; the form is ready for the next one.
   for (const id of ['balance-date','balance-amount','balance-source']) $(id).value = '';
   $('balance-editor').open = false;
-  render(); announce('Dated balance staged. Source evidence is preserved; resolve any same-date conflict before using it. Save changes to persist.', 'success');
+  render(); announce('Balance added. If another balance shares its date, choose one. Save changes to keep it.', 'success');
 });
 const backfillMessages={
   'unsupported-backfill-account':'Backfill supports checking, savings, and credit card accounts.',
@@ -1913,7 +1620,7 @@ function renderBalanceBackfillPreview(accountId,anchorEventId) {
   const root=$('balance-backfill-preview');root.replaceChildren();
   if(!result.commands.length)root.append(node('p',backfillMessages[result.reason]||'No estimates are available.'));
   else {
-    root.append(node('p',`${result.snapshots.length} provisional month end balances can be staged. They will not mark months reconciled.`));
+    root.append(node('p',`${result.snapshots.length} month-end estimates can be added. Estimates never check a month.`));
     const list=node('ul',undefined,'gap-reasons');
     for(const snapshot of result.snapshots)list.append(node('li',`${snapshot.effectiveDate}: ${money(snapshot.amountText,snapshot.currency)} calculated through ${snapshot.movementEnd} from ${snapshot.activityCount} posted activities${snapshot.refreshed?'; prior estimate retained in history':''}`));
     root.append(list);
@@ -1921,18 +1628,18 @@ function renderBalanceBackfillPreview(accountId,anchorEventId) {
   }
   refresh();
 }
-action('preview-balance-backfill','Calculating provisional month end balances locally.',async()=>renderBalanceBackfillPreview($('reconcile-account').value,$('backfill-anchor').value));
-action('stage-balance-backfill','Staging provisional balance estimates locally.',async()=>{
+action('preview-balance-backfill','Calculating month-end estimates locally.',async()=>renderBalanceBackfillPreview(selectedAccountId,$('backfill-anchor').value));
+action('stage-balance-backfill','Adding month-end estimates.',async()=>{
   const preview=balanceBackfillPreview;
-  if(!preview||preview.ledger!==session.ledger||preview.accountId!==$('reconcile-account').value||preview.anchorEventId!==$('backfill-anchor').value) { balanceBackfillPreview=null;refresh();announce('The draft or selection changed. Preview the backfill again.','error');return; }
+  if(!preview||preview.ledger!==session.ledger||preview.accountId!==selectedAccountId||preview.anchorEventId!==$('backfill-anchor').value) { balanceBackfillPreview=null;refresh();announce('The draft or selection changed. Preview the backfill again.','error');return; }
   const count=preview.snapshots.length;session.recordPositions(preview.commands);balanceBackfillPreview=null;
-  render();announce(`${count} provisional balance estimates staged. Review coverage, then save changes to persist them. These estimates do not count as reconciled months.`,'success');
+  render();announce(`${count} month-end estimates added. Estimates never check a month. Save changes to keep them.`,'success');
 });
 action('stage-closure', 'Checking closure evidence locally.', async () => {
   const anchor = session.ledger.positionEvents.find(event => event.eventId === $('closure-anchor').value);
   session.recordPosition({type:'account-closure', accountId:anchor.accountId, effectiveDate:anchor.effectiveDate, balanceEventId:anchor.eventId, source:{kind:'manual', reference:$('closure-source').value.trim()}});
   $('closure-source').value = '';
-  render(); announce('Account closure staged with its evidence. Account history remains intact. Save changes to persist.', 'success');
+  render(); announce('Account closure recorded. Account history remains intact. Save changes to keep it.', 'success');
 });
 $('closure-form').addEventListener('submit', event => event.preventDefault());
 action('stage-reconciliation', 'Checking reconciliation evidence locally.', async () => {
@@ -1945,12 +1652,12 @@ action('stage-reconciliation', 'Checking reconciliation evidence locally.', asyn
   }
   session.recordPosition(command);
   $('statement-full-month').checked = false;
-  render(); announce('Reconciliation evidence staged. Review the resulting coverage status and any discrepancy below.', 'success');
+  render(); announce('Statement check recorded. Its result shows in the account’s coverage.', 'success');
 });
 action('stage-account', 'Validating a synthetic account locally.', async () => {
   session.addAccount({displayName:$('new-account-name').value.trim(), institutionId:$('new-account-institution').value, accountType:$('new-account-type').value, currency:$('new-account-currency').value.trim()});
   $('new-account-name').value = '';
-  render(); announce('Synthetic account staged. Add dated evidence before using it in financial position.', 'success');
+  render(); announce('Account added. Add dated evidence before using it in financial position.', 'success');
 });
 $('account-form').addEventListener('submit', event => event.preventDefault());
 action('stage-holdings', 'Checking dated holdings locally.', async () => {
@@ -1958,7 +1665,7 @@ action('stage-holdings', 'Checking dated holdings locally.', async () => {
   session.recordPosition({type:'holdings-snapshot', accountId:$('holdings-account').value, effectiveDate:$('holdings-date').value, scope:$('holdings-scope').value, source:{kind:'statement',reference:$('holdings-source').value.trim()}, holdings:holdingRows.map(row => ({symbol:row.fields.symbol.value.trim(), assetType:row.fields.assetType.value, quantity:row.fields.quantity.value.trim(), valueText:row.fields.valueText.value.trim()}))});
   for (const id of ['holdings-date','holdings-source']) $(id).value = '';
   holdingRows.length = 0; $('holdings-rows').replaceChildren(); $('holdings-scope').value = 'partial';
-  render(); announce('Dated holdings staged. Review completeness, balance discrepancy and any conflicts before saving.', 'success');
+  render(); announce('Holdings added. Review completeness, balance discrepancy and any conflicts before saving.', 'success');
 });
 $('holdings-form').addEventListener('submit', event => event.preventDefault());
 $('add-holding').addEventListener('click', () => { if (!busy && session.canEdit()) addEditorRow('holding'); });
@@ -1974,7 +1681,7 @@ for (const [id, fields, rows] of [
 ]) $(id).addEventListener('change', () => {
   const prior = editorAccounts.get(id), next = $(id).value;
   if (prior && prior !== next && (fields.some(field => $(field).value.trim()) || rows?.length)) {
-    if (!window.confirm('Change account and clear this unfinished evidence form? Staged changes will remain unchanged.')) {
+    if (!window.confirm('Change account and clear this unfinished evidence form? Unsaved changes will remain unchanged.')) {
       $(id).value = prior; refresh(); return;
     }
     for (const field of fields) $(field).value = '';
@@ -1985,7 +1692,7 @@ for (const [id, fields, rows] of [
 function changeReconciliationScope(control, prior) {
   if ($(control).value === prior) return true;
   const hasEvidence = componentRows.length || $('statement-full-month').checked || $('reconcile-source').value.trim();
-  if (hasEvidence && !window.confirm('Change reconciliation scope and clear this unfinished statement form? Staged evidence will remain unchanged.')) {
+  if (hasEvidence && !window.confirm('Change the statement check and clear this unfinished form? Unsaved changes will remain unchanged.')) {
     $(control).value = prior; refresh(); return false;
   }
   $('statement-full-month').checked = false; $('reconcile-source').value = '';
@@ -1994,14 +1701,7 @@ function changeReconciliationScope(control, prior) {
   return true;
 }
 $('reconcile-account').addEventListener('change', () => {
-  const priorAccount=editorAccounts.get('reconcile-account');
-  if(priorAccount&&priorAccount!==$('reconcile-account').value&&[$('backfill-seed-date').value,$('backfill-seed-amount').value,$('backfill-seed-source').value].some(value=>value.trim())) {
-    if(!window.confirm('Change account and clear this unfinished known balance? Staged changes will remain unchanged.')) { $('reconcile-account').value=priorAccount;refresh();return; }
-    for(const id of ['backfill-seed-date','backfill-seed-amount','backfill-seed-source'])$(id).value='';
-    $('backfill-seed-status').textContent='';
-  }
   if (!changeReconciliationScope('reconcile-account', editorAccounts.get('reconcile-account'))) return;
-  balanceBackfillPreview = null;
   editorAccounts.set('reconcile-account', $('reconcile-account').value);
   populateAnchors(); updateStatementEditor(); refresh();
 });
@@ -2043,7 +1743,7 @@ action('preview-year', 'Preparing the invented year locally. No Google connectio
   session.preview((await createSyntheticFinancialYear()).ledger); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview'); announce('Local synthetic preview ready. Choose Save preview to a new folder to save this preview and any corrections to Drive.', 'success');
 });
 action('save-preview', 'Saving this exact local preview into a newly selected, empty synthetic Drive folder and independently verifying it. Keep this tab open.', async () => {
-  await persistence.savePreviewToNewCopy(); render({ reset: true }); announce('The exact preview, including all staged corrections, was saved to a new synthetic folder and independently verified.', 'success'); return true;
+  await persistence.savePreviewToNewCopy(); render({ reset: true }); announce('The exact preview, including all unsaved corrections, was saved to a new synthetic folder and independently verified.', 'success'); return true;
 });
 async function saveWorkspaceChanges() {
   const reviewedLedger = session.ledger, lifecycle = persistence.lifecycle, folderId = lifecycle?.folderId;
@@ -2074,7 +1774,7 @@ async function downloadBackup({excludeStaged=false,saveFirst=false}={}) {
     const link=node('a');link.href=url;link.download=isPrivate()?'finance-tracker-private-backup.json':'finance-tracker-synthetic-backup.json';
     document.body.append(link);
     try {link.click();} finally {link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-    announce('Backup download requested. Check your downloads and keep the file safe.'+(excludeStaged?' Staged changes were excluded; your draft is unchanged.':''),'success');return true;
+    announce('Backup download requested. Check your downloads and keep the file safe.'+(excludeStaged?' Unsaved changes were left out; they are still in this tab.':''),'success');return true;
   } finally {$('backup-password').value='';$('backup-password-confirm').value='';}
 }
 $('backup-encrypt').addEventListener('change',()=>{if (!$('backup-encrypt').checked) {$('backup-password').value='';$('backup-password-confirm').value='';}refresh();});
@@ -2088,7 +1788,7 @@ $('data-class').addEventListener('change',()=>{
 });
 if (productionReleased) $('release-classes').textContent = 'This release can open a private database · Only the approved build, account and folder may hold real data';
 action('export-backup','Verifying the saved copy and preparing a local backup.',()=>downloadBackup());
-action('backup-saved-only','Verifying the saved copy. Staged changes will be excluded.',()=>downloadBackup({excludeStaged:true}));
+action('backup-saved-only','Verifying the saved copy. Unsaved changes will be left out.',()=>downloadBackup({excludeStaged:true}));
 action('backup-save-first','Saving changes before preparing a verified backup. Keep this tab open.',()=>downloadBackup({saveFirst:true}));
 action('stage-backup','Checking the local backup. No folder is selected or written.',async()=>{
   try {
@@ -2098,7 +1798,7 @@ action('stage-backup','Checking the local backup. No folder is selected or writt
     const bytes=new Uint8Array(await file.arrayBuffer());
     await persistence.importBackup(bytes,{password:$('restore-password').value || undefined});
     $('backup-file').value='';render({reset:true});
-    announce('Backup validated and staged locally. Review the preview, then choose Restore backup to new empty folder. No Drive write has occurred.','success');return true;
+    announce('Backup checked and opened as a preview. Review the preview, then choose Restore backup to new empty folder. No Drive write has occurred.','success');return true;
   } finally {$('restore-password').value='';}
 });
 action('restore-backup','Restoring the validated preview to a new empty synthetic folder and verifying it. Keep this tab open.',async()=>{
@@ -2148,17 +1848,17 @@ action('link-transfer', 'Recording and validating this transfer relationship loc
 async function undoLastChange() {
   session.undoLastStagedChange(); render();
   if (selectedActivity && getWorkspaceActivity(session.ledger, selectedActivity)) showDetail(selectedActivity, {navigate:false});
-  announce('Most recent staged change reverted. No saved records were changed.', 'success');
+  announce('Last change undone. No saved records were changed.', 'success');
 }
-action('undo-last-change', 'Reverting the most recent staged change locally. No Drive write.', undoLastChange);
-action('draft-undo', 'Reverting the most recent staged change locally. No Drive write.', undoLastChange);
-action('revert-all-changes', 'Reverting all staged changes to the last verified baseline. No Drive write.', async () => {
-  if (!window.confirm('Discard all staged changes and return to the last verified saved year or original preview? Saved records will not change.')) {
-    announce('Revert cancelled. Your staged changes are unchanged.'); return;
+action('undo-last-change', 'Undoing the last change. No Drive write.', undoLastChange);
+action('draft-undo', 'Undoing the last change. No Drive write.', undoLastChange);
+action('revert-all-changes', 'Discarding all unsaved changes. No Drive write.', async () => {
+  if (!window.confirm('Discard all unsaved changes and return to the last verified saved year or original preview? Saved records will not change.')) {
+    announce('Cancelled. Your unsaved changes are unchanged.'); return;
   }
   session.revertAllStagedChanges(); render();
   if (selectedActivity && getWorkspaceActivity(session.ledger, selectedActivity)) showDetail(selectedActivity, {navigate:false});
-  announce('All staged changes reverted to the last verified baseline. No saved records were changed.', 'success');
+  announce('All unsaved changes discarded. No saved records were changed.', 'success');
 });
 action('stage-correction', 'Checking your correction locally.', async () => {
   const category = detailCategory();
@@ -2166,50 +1866,11 @@ action('stage-correction', 'Checking your correction locally.', async () => {
   session.correct({ activityId: selectedActivity, type: $('correction-type').value, activityKind: $('classification').value, transferAccountId: $('classification').value === 'transfer' ? $('transfer-account').value || null : null, categoryId: category.categoryId, newCategory: category.newCategory, amountText: $('amount').value,
     lifecycleStatus: $('posting-status').value, postedDate: $('posting-status').value === 'posted' ? $('posting-date').value : null, rationale: $('correction-rationale').value,
   });
-  if ($('correction-type').value === 'category-correction' && $('category-rule').checked) { startRuleFrom(selectedActivity); return; }
+  if ($('correction-type').value === 'category-correction' && $('category-rule').checked) { rulesPage.startFrom(selectedActivity); return; }
   render(); showDetail(selectedActivity);
-  announce(session.mode === 'preview' ? 'Correction added to this local preview only. Source evidence is unchanged.' : 'Correction staged locally. Source evidence is unchanged. Choose Save changes to persist it.', 'success');
+  announce(session.mode === 'preview' ? 'Correction added to this local preview only. Source evidence is unchanged.' : 'Correction applied. The original bank row is unchanged. Save changes to keep it.', 'success');
 });
 $('correction-form').addEventListener('submit', event => event.preventDefault());
-$('category-add-form').addEventListener('submit', event => event.preventDefault());
-action('category-add', 'Staging the new category locally.', async () => {
-  session.manageCategories({type:'define', label:$('category-add-name').value, direction:$('category-add-direction').value, parentId:$('category-add-parent').value || null}, currentMonth());
-  const created = catalog().get(session.ledger.categoryEvents.at(-1).categoryId);
-  $('category-add-name').value = '';
-  render();
-  announce(`${created.path} added. Save changes to keep it.`, 'success');
-});
-$('category-add-name').addEventListener('input', refresh);
-$('rule-editor').addEventListener('submit', event => event.preventDefault());
-$('rule-new').addEventListener('click', () => { if (!$('rule-new').disabled) openRuleEditor(); });
-$('rule-cancel').addEventListener('click', () => { ruleDraft = null; render(); $('rule-new').focus(); });
-$('rule-contains').addEventListener('input', () => { if (ruleDraft) updateRuleMatches(); });
-$('rule-kind').addEventListener('change', () => { if (ruleDraft) renderRuleEditor(); });
-$('rule-category').addEventListener('change', () => { if (ruleDraft) { ruleDraft.categoryId = $('rule-category').value; updateRuleMatches(); } });
-$('rule-transfer-account').addEventListener('change', () => { if (ruleDraft) { ruleDraft.counterpartyAccountId = $('rule-transfer-account').value; updateRuleMatches(); } });
-$('rules-search').addEventListener('input', () => renderRules());
-for (const id of ['rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).addEventListener('change', () => renderRules());
-$('rules-apply-all').addEventListener('click', () => { if (!$('rules-apply-all').disabled) openRulePreview(null); });
-$('rule-preview-cancel').addEventListener('click', () => { rulePreview = null; render(); });
-action('rule-save', 'Staging the rule locally.', async () => {
-  const draft = draftRule(), saved = ruleDraft.ruleId ? ruleCatalog(session.ledger).get(ruleDraft.ruleId) : null;
-  const command = {type:'define', descriptionContains:draft.descriptionContains, accountIds:draft.accountIds, activityKind:draft.activityKind, categoryId:draft.categoryId,
-    counterpartyAccountId:draft.counterpartyAccountId,
-    ...(saved ? {ruleId:saved.ruleId, enabled:saved.enabled} : {})};
-  session.manageRules([command, ...(ruleDraft.legacyEventId ? [{type:'retire-legacy', ruleEventId:ruleDraft.legacyEventId}] : [])]);
-  const ruleId = saved?.ruleId ?? ruleCatalog(session.ledger).rules.at(-1).ruleId;
-  ruleDraft = null;
-  const count = currentRuleTargets().get(ruleId)?.length ?? 0;
-  rulePreview = count ? {ruleIds:[ruleId], count} : null;
-  render();
-  announce('Rule saved.' + (count ? ` Check the ${plural(count, 'transaction')} it would file, then choose Apply.` : ' No transaction that needs review matches it now.') + ' Save changes to keep it.', 'success');
-});
-action('rule-apply', 'Filing transactions by rule locally.', async () => {
-  const filed = session.applyRules(rulePreview.ruleIds);
-  rulePreview = null; render();
-  announce(`${plural(filed, 'transaction')} filed by rule. Save changes to keep them.`, 'success');
-});
-$('category-add-direction').addEventListener('change', () => { fillParentSelect($('category-add-parent'), $('category-add-direction').value); refresh(); });
 $('close-detail').addEventListener('click', () => {
   if (busy || !confirmDiscardDetail()) return;
   pages.closeDetail();
@@ -2287,11 +1948,11 @@ providerImportWorkflow = mountProviderImportWorkflow({
   canStage: () => !busy && session.canEdit(),
   getUnavailableReason: () => {
     if (busy || session.busy) return 'Wait for the current workspace or storage action to finish.';
-    if (!session.ledger) return 'Open or create a synthetic ledger before staging an import.';
-    if (navigator.onLine === false) return 'Reconnect before staging changes to a saved ledger.';
-    if (session.needsReopen) return 'Reopen the saved ledger before staging another import.';
-    if (session.unverified) return 'Verify or recover the saved ledger before staging an import.';
-    if (!session.canEdit()) return 'The current workspace session is read-only. Reopen or recover it before staging.';
+    if (!session.ledger) return 'Open or create a synthetic ledger before importing.';
+    if (navigator.onLine === false) return 'Reconnect before changing a saved ledger.';
+    if (session.needsReopen) return 'Reopen the saved ledger before importing another file.';
+    if (session.unverified) return 'Verify or recover the saved ledger before importing.';
+    if (!session.canEdit()) return 'The current workspace session is read-only. Reopen or recover it before making changes.';
     return null;
   },
   stageImport: proposal => session.stageCanonicalImport(proposal),
@@ -2299,7 +1960,7 @@ providerImportWorkflow = mountProviderImportWorkflow({
     render();
     refresh();
     const filed = session.lastImportFiledCount ? ` Rules filed ${plural(session.lastImportFiledCount, 'transaction')}.` : '';
-    announce(`Supported CSV import staged locally.${filed} Review unresolved rows, then use the workspace explicit save action when ready.`, 'success');
+    announce(`Transactions imported.${filed} Review flagged rows, then choose Save when ready.`, 'success');
   }
 });
 historicalSummaryWorkflow = mountHistoricalMonthlySummaryWorkflow({
@@ -2308,10 +1969,10 @@ historicalSummaryWorkflow = mountHistoricalMonthlySummaryWorkflow({
   isActive: () => pages.current === 'storage',
   getUnavailableReason: () => {
     if (busy || session.busy) return 'Wait for the current workspace or storage action to finish.';
-    if (!session.ledger) return 'Open your saved data before staging history.';
-    if (session.unverified) return 'Verify the save outcome before staging history.';
-    if (session.needsReopen) return 'Reconnect and reopen the verified ledger before staging history.';
-    if (!session.canEdit()) return 'This ledger is read-only. Reopen it before staging history.';
+    if (!session.ledger) return 'Open your saved data before adding history.';
+    if (session.unverified) return 'Verify the save outcome before adding history.';
+    if (session.needsReopen) return 'Reconnect and reopen the verified ledger before adding history.';
+    if (!session.canEdit()) return 'This ledger is read-only. Reopen it before adding history.';
     return null;
   },
   getFileReviewUnavailableReason: () => isPrivate() ? 'File review is for invented test data only. Use History migration to add history to your private database.' : null,
@@ -2329,13 +1990,14 @@ planningPage = mountPlanning({document, root: $('planning-root'), homeRoot: $('h
   getUnavailableReason: () => {
     if (busy || session.busy) return 'Wait for the current workspace or storage action to finish.';
     if (!session.ledger) return 'Open your saved data before changing budgets.';
-    if (navigator.onLine === false) return 'Reconnect before staging changes to a saved ledger.';
-    if (session.unverified) return 'Verify the save outcome before staging budgets.';
-    if (session.needsReopen) return 'Reconnect and reopen the verified ledger before staging budgets.';
-    if (!session.canEdit()) return 'This ledger is read-only. Reopen it before staging changes.';
+    if (navigator.onLine === false) return 'Reconnect before changing a saved ledger.';
+    if (session.unverified) return 'Verify the save outcome before changing budgets.';
+    if (session.needsReopen) return 'Reconnect and reopen the verified ledger before changing budgets.';
+    if (!session.canEdit()) return 'This ledger is read-only. Reopen it before making changes.';
     return null;
   },
   stage: (commands, message) => { session.recordPlanning(commands); render(); refresh(); announce(message, 'success'); },
+  onChooseMonth: month => choosePeriod(month),
   // A projection gap opens that account's month in Accounts, where its next steps are.
   onOpenAccount: (accountId, month) => {
     pages.go('position');

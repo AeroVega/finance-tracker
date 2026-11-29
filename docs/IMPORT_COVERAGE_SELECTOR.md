@@ -4,13 +4,21 @@
 
 ## Semantics
 
-Observed transaction dates describe rows found, not completeness. Source coverage metadata and the day after a prior confirmed coverage end may suggest editable dates; neither confirms a declaration. The component never derives coverage from observed minimum/maximum dates, expands a range to fit outliers, or removes rows.
+Observed transaction dates describe rows found, not completeness. Suggestions fill the fields and never confirm a declaration:
+
+- Source coverage metadata, when the file has it.
+- Otherwise the first and last usable transaction dates (owner decision, 2026-11-29). An export covers at least those days, so this suggestion never claims more than the file shows. The owner widens it to the export's real range.
+- When the day after a prior confirmed coverage end is earlier than the suggested start, a **Start on …, the day after your last import** button sets it. Choosing it declares that nothing happened on the days in between.
+
+Days inside a confirmed range that have no transactions count as covered. The component never expands a range to fit outliers or removes rows.
 
 The caller supplies usable transaction dates as ISO dates or objects with a date and optional rowReference, rowOrdinal, or row. Invalid observed values remain visible as review findings. Every usable date outside the inclusive range is reported with its row reference where available.
 
 ## API
 
-Import mountImportCoverageSelector from components/import-coverage-selector.mjs. Supply a container element, observedDates, optional sourceCoverage {start,end}, optional priorConfirmedCoverageEnd, optional contextKey, and onConfirm/onCancel/onInvalidate callbacks.
+Import mountImportCoverageSelector from components/import-coverage-selector.mjs. Supply a container element, observedDates, optional sourceCoverage {start,end}, optional priorConfirmedCoverageEnd, optional contextKey, optional confirmButton (default true), and onConfirm/onCancel/onInvalidate callbacks.
+
+With `confirmButton: false`, the component shows no Confirm button. It confirms valid dates as it shows them, and every edit invalidates that confirmation before the new dates are confirmed. The supported CSV workflow uses this mode: pressing **Import transactions** is the explicit act that accepts the dates on screen, and nothing is recorded before it.
 
 
 Example caller setup:

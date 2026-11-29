@@ -55,6 +55,16 @@ test('a month without a history summary uses imported activity, labelled partial
   assert.deepEqual([march.source, march.income, march.spending], ['No eligible transaction data', null, null]);
 });
 
+test('a month that bank balances confirm is labelled Checked instead of Partial', () => {
+  const asked = [];
+  const checkedMonth = (month, accountId) => { asked.push([month, accountId]); return month === '2025-02'; };
+  const basis = evidenceBasis({history:[], view:view(), checkedMonth});
+  const transactions = reader({'2025-02':{income:'10.00', spending:'4.50', cash:'5.50', categories:[]}, '2025-03':{income:'1.00', spending:'1.00', cash:'0.00', categories:[]}});
+  assert.equal(resolveMonth({basis, reader:transactions}, '2025-02').source, 'Checked against bank balances');
+  assert.equal(resolveMonth({basis, reader:transactions}, '2025-03').source, 'Known transactions · possibly incomplete');
+  assert.deepEqual(asked, [['2025-02', ''], ['2025-03', '']]);
+});
+
 test('a year sums one source per month and merges categories by name across workbook and transactions', () => {
   const history = [row('2025-01', {income:'1000.00', expense:'600.00', categories:[['Groceries', '200.00'], ['Daily living', '300.00']]}),
     row('2025-02', {income:'1000.00', expense:'500.00', categories:[['groceries', '150.00'], ['Daily living', '350.00']]})];

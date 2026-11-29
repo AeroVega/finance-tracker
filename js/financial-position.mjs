@@ -2,12 +2,10 @@ import {validateKnownLedger as validateLedger,getEffectiveActivities} from './ca
 import {isCalendarDate,exactSignedDecimal} from './import-reconciliation.mjs';
 import {canonicalizeJcs} from './transaction-protocol.mjs';
 import {LIABILITY_TYPES,INVESTMENT_TYPES,SUPPORTED_HOLDINGS,exactAmount,addExact,negateExact,equalExact,negativeExact,monthBounds,selectBalance,supportsBalanceAnchor} from './financial-position-contract.mjs';
+import {CASH_CHECK_TYPES,movementDate,coverageIntervals,uncoveredRanges,buildBalanceChecks,checkedThrough} from './balance-check.mjs';
 
 const fail=message=>{throw new TypeError(message);};
 const eventsFor=ledger=>ledger.positionEvents??[];
-// Posted evidence owns balance movement; refund activity dates cannot substitute
-// for missing posting evidence. Other source-effective dates remain the fallback.
-const movementDate=activity=>activity.activityKind==='refund'?activity.postedDate:activity.postedDate??activity.effectiveDate;
 function selectedAccounts(ledger,accountIds) {
   if(accountIds===undefined)return ledger.accounts;
   if(!Array.isArray(accountIds)||new Set(accountIds).size!==accountIds.length)fail('invalid-position-account-scope');
@@ -39,14 +37,8 @@ export function applyPositionEvent(ledger,command,options={}) {
 }
 
 const nextDate=date=>{const value=new Date(date+'T00:00:00.000Z');value.setUTCDate(value.getUTCDate()+1);return value.toISOString().slice(0,10);};
-function covers(runs,start,end) {
-  let next=start;
-  for(const run of [...runs].sort((a,b)=>a.declaredCoverage.start.localeCompare(b.declaredCoverage.start))) {
-    const interval=run.declaredCoverage;if(interval.end<next)continue;if(interval.start>next)return false;
-    if(interval.end>=end)return true;next=nextDate(interval.end);
-  }
-  return false;
-}
+// Declared coverage comes from import runs and quiet periods; see balance-check.mjs.
+const covered=(intervals,start,end)=>uncoveredRanges(intervals,start,end).length===0;
 // Backfill derives provisional month ends on both sides of one independent balance.
 // It refuses gaps and unresolved activity, and never creates reconciliation events.
 export function planCashBalanceBackfill(ledger,{accountId,anchorEventId,idFactory=()=>globalThis.crypto.randomUUID()}={}) {
@@ -58,15 +50,8 @@ export function planCashBalanceBackfill(ledger,{accountId,anchorEventId,idFactor
   if(!anchor||anchor.basis==='derived')return {commands:[],snapshots:[],reason:'backfill-anchor-required'};
   const selected=selectBalance(events,accountId,anchor.effectiveDate);
   if(selected.conflict||!supportsBalanceAnchor(selected,anchor.eventId))return {commands:[],snapshots:[],reason:'backfill-anchor-conflict'};
-  const runs=ledger.imports.filter(run=>run.accountId===accountId);
-  if(!covers(runs,anchor.effectiveDate,anchor.effectiveDate))return {commands:[],snapshots:[],reason:'backfill-coverage-does-not-reach-anchor'};
-  const connected=[...runs].map(run=>run.declaredCoverage).sort((a,b)=>a.start.localeCompare(b.start));
-  const merged=[];
-  for(const interval of connected) {
-    const prior=merged.at(-1);
-    if(!prior||interval.start>nextDate(prior.end))merged.push({...interval});
-    else if(interval.end>prior.end)prior.end=interval.end;
-  }
+  const merged=coverageIntervals(ledger,accountId);
+  if(!covered(merged,anchor.effectiveDate,anchor.effectiveDate))return {commands:[],snapshots:[],reason:'backfill-coverage-does-not-reach-anchor'};
   const connectedWindow=merged.find(interval=>interval.start<=anchor.effectiveDate&&interval.end>=anchor.effectiveDate);
   const connectedStart=connectedWindow?.start??null,connectedEnd=connectedWindow?.end??null;
   if(!connectedStart||connectedEnd<anchor.effectiveDate)return {commands:[],snapshots:[],reason:'backfill-coverage-does-not-reach-anchor'};
@@ -88,7 +73,7 @@ export function planCashBalanceBackfill(ledger,{accountId,anchorEventId,idFactor
   for(let count=0;count<2400;count++) {
     const bounds=monthBounds(month);
     if(bounds.start>connectedEnd)break;
-    if(bounds.end>=connectedStart&&bounds.end<=connectedEnd&&bounds.end!==anchor.effectiveDate&&covers(runs,bounds.start,bounds.end))months.push(bounds);
+    if(bounds.end>=connectedStart&&bounds.end<=connectedEnd&&bounds.end!==anchor.effectiveDate&&covered(merged,bounds.start,bounds.end))months.push(bounds);
     const next=new Date(month+'-01T00:00:00.000Z');next.setUTCMonth(next.getUTCMonth()+1);month=next.toISOString().slice(0,7);
   }
   months.sort((a,b)=>a.end.localeCompare(b.end));
@@ -197,15 +182,6 @@ export function buildFinancialPosition(ledger,{asOf,accountIds}={}) {
   const reasons=[...new Set(accounts.flatMap(a=>a.reasons))];if(!accounts.length)reasons.push('empty-account-scope');
   return {asOf,accounts,currencies,complete:reasons.length===0,reasons};
 }
-function declaredMonth(runs,start,end) {
-  let next=start;
-  for(const run of [...runs].sort((a,b)=>a.declaredCoverage.start.localeCompare(b.declaredCoverage.start))) {
-    const interval=run.declaredCoverage;if(interval.end<next)continue;if(interval.start>next)return false;
-    if(interval.end>=end)return true;
-    const date=new Date(interval.end+'T00:00:00.000Z');date.setUTCDate(date.getUTCDate()+1);next=date.toISOString().slice(0,10);
-  }
-  return false;
-}
 function derivedBalanceFresh(ledger,event,activities,seen=new Set()) {
   if(event.basis!=='derived')return true;
   if(seen.has(event.eventId))return false;
@@ -226,9 +202,10 @@ function derivedBalanceFresh(ledger,event,activities,seen=new Set()) {
 export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
   validateLedger(ledger);const {start,end,opening}=monthBounds(month),selected=selectedAccounts(ledger,accountIds),events=eventsFor(ledger),activities=getEffectiveActivities(ledger);
   const accounts=selected.map(account=>{
-    const runs=ledger.imports.filter(r=>r.accountId===account.accountId&&r.declaredCoverage.start<=end&&r.declaredCoverage.end>=start);
     const request=events.filter(e=>e.eventType==='reconciliation'&&e.accountId===account.accountId&&e.month===month).at(-1);
-    const declared=declaredMonth(runs,start,end)||request?.statementCoverage!==undefined;
+    const declared=covered(coverageIntervals(ledger,account.accountId),start,end)||request?.statementCoverage!==undefined;
+    // Matching balance checks that cover the whole month stand in for a month-end reconciliation.
+    const balanceChecked=!request&&CASH_CHECK_TYPES.includes(account.accountType)&&checkedThrough(buildBalanceChecks(ledger,account.accountId).checks,start,end);
     const unknownSourceDate=o=>!isCalendarDate(o.candidate.effectiveDate)||(o.candidate.postedDate!=null&&!isCalendarDate(o.candidate.postedDate));
     const sourceDatesInMonth=o=>[o.candidate.effectiveDate,o.candidate.postedDate].some(date=>isCalendarDate(date)&&date>=start&&date<=end);
     const observations=ledger.observations.filter(o=>o.accountId===account.accountId&&(unknownSourceDate(o)||sourceDatesInMonth(o)));
@@ -244,13 +221,13 @@ export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
     if(inMonth.some(a=>a.lifecycleStatus==='pending'))reasons.push('pending-activity');
     if(inMonth.some(a=>['posted','corrected'].includes(a.lifecycleStatus)&&(exactSignedDecimal(a)===null||a.currency!==account.currency)))reasons.push('unknown-activity-amount');
     let discrepancy=null;
-    if(!request) {
+    if(!request&&!balanceChecked) {
       reasons.push('reconciliation-required');
       const openingSelection=selectBalance(events,account.accountId,opening),closingSelection=selectBalance(events,account.accountId,end);
       const derived=[openingSelection.selected,closingSelection.selected].filter(event=>event?.basis==='derived');
       if(derived.length)reasons.push(derived.some(event=>!derivedBalanceFresh(ledger,event,activities))?'stale-derived-balance':'derived-balance-anchor');
     }
-    else {
+    else if(request) {
       const open=selectBalance(events,account.accountId,opening),close=selectBalance(events,account.accountId,end);
       if(open.conflict||close.conflict)reasons.push('conflicting-balance-anchors');
       if(!supportsBalanceAnchor(open,request.openingBalanceEventId)||!supportsBalanceAnchor(close,request.closingBalanceEventId))reasons.push('superseded-balance-anchors');
@@ -278,8 +255,40 @@ export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
     const unique=[...new Set(reasons)],complete=unique.length===0;
     const provisional=unique.includes('derived-balance-anchor')&&unique.every(r=>['reconciliation-required','missing-declared-coverage','derived-balance-anchor'].includes(r));
     const blocking=unique.some(r=>!['reconciliation-required','missing-declared-coverage'].includes(r));
-    return {accountId:account.accountId,state:complete?'reconciled-complete':provisional?'provisional':blocking||request?'incomplete':observed?'observed':declared?'declared':'incomplete',declared,observed,complete,reasons:unique,openingBalanceEventId:request?.openingBalanceEventId??null,closingBalanceEventId:request?.closingBalanceEventId??null,discrepancy};
+    return {accountId:account.accountId,state:complete?'reconciled-complete':provisional?'provisional':blocking||request?'incomplete':observed?'observed':declared?'declared':'incomplete',declared,observed,complete,reasons:unique,openingBalanceEventId:request?.openingBalanceEventId??null,closingBalanceEventId:request?.closingBalanceEventId??null,discrepancy,checkedBy:complete?(request?'reconciliation':'balance-check'):null};
   });
   const reasons=[...new Set(accounts.flatMap(a=>a.reasons))];if(!accounts.length)reasons.push('empty-account-scope');
   return {month,accounts,complete:reasons.length===0,reasons};
+}
+
+/**
+ * Home's question for one month: is every transaction that feeds money in and
+ * out confirmed complete? It holds when every checking, savings and credit card
+ * account tracked during the month is complete for it, and every other account
+ * with income, spending or refunds in the month is complete too. A month no
+ * tracked account reaches is never checked. Memoized for one ledger.
+ */
+export function monthCheckReader(ledger) {
+  const memo=new Map(),envelopes=new Map();
+  const envelope=accountId=>{
+    if(!envelopes.has(accountId)) {const intervals=coverageIntervals(ledger,accountId);envelopes.set(accountId,intervals.length?{start:intervals[0].start,end:intervals.at(-1).end}:null);}
+    return envelopes.get(accountId);
+  };
+  let flows=null;
+  const flowAccounts=(start,end)=>{
+    flows??=getEffectiveActivities(ledger).filter(a=>a.active&&['income','spending','refund'].includes(a.activityKind));
+    return new Set(flows.filter(a=>{const date=movementDate(a)??a.effectiveDate;return date>=start&&date<=end;}).map(a=>a.accountId));
+  };
+  return (month,accountId='')=>{
+    const key=month+'|'+accountId;
+    if(!memo.has(key)) {
+      const {start,end}=monthBounds(month),withFlows=flowAccounts(start,end);
+      const relevant=(accountId?ledger.accounts.filter(a=>a.accountId===accountId):ledger.accounts).filter(account=>{
+        const range=envelope(account.accountId);
+        return CASH_CHECK_TYPES.includes(account.accountType)?Boolean(range&&range.start<=end&&range.end>=start):withFlows.has(account.accountId);
+      });
+      memo.set(key,relevant.length>0&&buildAccountMonthCoverage(ledger,{month,accountIds:relevant.map(a=>a.accountId)}).accounts.every(item=>item.complete));
+    }
+    return memo.get(key);
+  };
 }

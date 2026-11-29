@@ -51,7 +51,7 @@ test('specialist diagnostics remain reachable without crowding the main checklis
   const workspace=read('index.html');
   // The retired acceptance tooling is neither linked nor shown as a dead placeholder in the app.
   assert.doesNotMatch(workspace, /href="prototype\/acceptance.html"|Legacy acceptance tooling/);
-  // The supported import replaced the first-generation raw CSV preview; the app links no prototype page.
+  // The app links no prototype page. The supported import replaced the raw-file preview.
   assert.doesNotMatch(workspace, /href="prototype\//);
 });
 

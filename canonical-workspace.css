@@ -212,6 +212,13 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .action-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--s4) var(--s5); margin-top: var(--s4); }
 .action-option { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .action-option > button { justify-self: start; }
+/* Recovery actions show only when one can act. Without :has() support every button stays visible. */
+.recovery-idle { display: none; }
+.recovery-actions .action-option:has(> button:disabled) { display: none; }
+.recovery-actions:not(:has(button:enabled)) { display: none; }
+#recovery-tools .disclosure-body:not(:has(.recovery-actions button:enabled)) > .recovery-idle { display: block; }
+#recovery-tools .disclosure-body:not(:has(.recovery-actions button:enabled)) > .recovery-intro { display: none; }
+.technical-details { margin-top: var(--s4); }
 .action-help { color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
 
 /* Disclosure rows: one level, never nested in another disclosure. */
@@ -359,7 +366,7 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .trend-bar-negative { background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgb(11 17 22 / .55) 3px 5px); }
 .trend-bar-missing { height: 0; }
 .trend-gap { align-self: center; color: var(--warning); font-size: var(--fs-xs); line-height: 1.2; text-align: center; }
-.trend-label { display: grid; gap: 0; margin-top: 6px; text-align: center; }
+.trend-label { display: grid; gap: 0; min-width: 0; margin-top: 6px; text-align: center; overflow-wrap: anywhere; }
 .trend-month-name { color: var(--text); font-size: var(--fs-sm); font-weight: 550; }
 .trend-source { min-height: 1.5em; color: var(--muted); font-size: var(--fs-xs); }
 .trend-column[data-source="no-data"] .trend-source, .trend-column[data-source="not-comparable"] .trend-source { color: var(--warning); }
@@ -649,6 +656,25 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .gap-reasons { display: grid; gap: 2px; margin: 0; padding-left: 1.1em; color: var(--text-2); font-size: var(--fs-sm); }
 .gap-observation { color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .gap-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
+/* Balance check: bank balances down a timeline, with the check between each pair on the line between them. */
+.check-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.check-balance { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s3); align-items: baseline; padding: var(--s2) 0; }
+.check-balance .check-date { color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.check-balance strong { grid-row: 1 / 3; grid-column: 2; align-self: center; font-variant-numeric: tabular-nums; }
+.check-balance small { color: var(--muted); font-size: var(--fs-xs); }
+.check-span { display: grid; gap: var(--s1); margin-left: 6px; padding: var(--s2) 0 var(--s2) var(--s4); border-left: 2px dashed var(--line-strong); font-size: var(--fs-sm); }
+.check-span[data-state="matches"] { border-left-style: solid; border-left-color: var(--success); }
+.check-span[data-state="matches"] .check-head strong { color: var(--success); }
+.check-span[data-state="off"] { border-left-style: solid; border-left-color: var(--warning); }
+.check-span[data-state="off"] .check-head strong { color: var(--warning); }
+.check-head { margin: 0; color: var(--text-2); }
+.check-head strong { color: var(--text); }
+.check-reasons { display: grid; gap: var(--s2); margin: 0; padding-left: 1.1em; color: var(--text-2); }
+.check-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s1); }
+.check-quiet:empty { display: none; }
+.check-quiet h4 { margin-top: var(--s3); font-size: var(--fs-sm); }
+.check-quiet-list { display: grid; gap: var(--s1); margin: var(--s1) 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-sm); }
+.check-quiet-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
 .account-conflict:empty { display: none; }
 .account-conflict-card { display: grid; gap: var(--s3); padding-top: var(--s4); border-top: 1px solid var(--warning); }
 .conflict-candidates { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
@@ -1020,7 +1046,19 @@ body[data-drawer="open"] .sidebar { z-index: 42; }
   .metric-value { grid-column: 2; grid-row: 1 / 3; font-size: var(--fs-xl); text-align: right; }
   .metric-note { grid-column: 1; grid-row: 2; }
   .trend-column { grid-template-rows: 104px auto; }
-  .period-bar, .period-kinds, .period-step { flex: 1 1 100%; }
+  /* Two rows on a phone: the period length, then the period stepper beside the account chip. */
+  .scope-bar { gap: var(--s2); margin-bottom: var(--s4); }
+  .period-bar { display: contents; }
+  /* With very large text the period lengths wrap rather than push the page sideways. */
+  .period-kinds { flex: 1 1 100%; flex-wrap: wrap; }
+  /* The stepper starts at its natural width, so the account chip wraps first; alone on a row it can shrink and wrap its title. */
+  .period-step { flex: 1 1 auto; min-width: 0; }
+  .scope-bar > .scope-panel { flex: 1 1 6.5rem; min-width: 0; }
+  .scope-bar > .scope-panel[open] { flex-basis: 100%; }
+  .scope-panel > summary { min-height: 44px; gap: var(--s2); padding: 0 var(--s3); }
+  .scope-panel > summary > .icon { display: none; }
+  .scope-panel > summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scope-panel:not([open]) .scope-edit { display: none; }
   .period-kinds button { flex: 1 1 0; }
   .period-title { min-width: 0; flex: 1 1 auto; }
   .breakdown { grid-template-columns: minmax(0, 1fr); justify-items: center; }

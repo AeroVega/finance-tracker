@@ -6,12 +6,12 @@ import {stripPosition} from './account-history.mjs';
 export const INSTITUTIONS = {'wells-fargo':'Wells Fargo', sofi:'SoFi', fidelity:'Fidelity'};
 export const ACCOUNT_TYPES = {checking:'Checking', savings:'Savings', 'credit-card':'Credit card', brokerage:'Personal investments',
   retirement:'Retirement', mortgage:'Mortgage', 'auto-loan':'Auto loan', other:'Other'};
-export const COVERAGE_STATES = {reconciled:'Reconciled', imported:'Imported, not reconciled', declared:'Declared, no activity',
-  provisional:'Backfilled estimate', none:'No data', 'needs-fix':'Needs a fix'};
+export const COVERAGE_STATES = {reconciled:'Checked', imported:'Imported, not checked', declared:'Covered, no transactions',
+  provisional:'Estimated balance', none:'No data', 'needs-fix':'Needs a fix'};
 // Coverage reasons, phrased as what is true about the month.
 export const COVERAGE_REASONS = {
-  'missing-declared-coverage':'No import declares the whole month.',
-  'reconciliation-required':'Not yet reconciled against opening and closing balances.',
+  'missing-declared-coverage':'No import or quiet period covers the whole month.',
+  'reconciliation-required':'Not checked yet. A bank balance before and after this month checks it.',
   'missing-refund-posted-date':'A refund has no posting date.',
   'unknown-source-date':'An imported row has an unreadable date.',
   'unresolved-source-observation':'Imported rows are waiting for a decision.',
@@ -21,9 +21,9 @@ export const COVERAGE_REASONS = {
   'conflicting-balance-anchors':'The opening or closing balance evidence conflicts.',
   'superseded-balance-anchors':'The balances used to reconcile have changed since.',
   'unsupported-reconciliation-method':'This account type cannot be reconciled with that method.',
-  'balance-discrepancy':'Activity does not add up to the change in balance.',
-  'derived-balance-anchor':'A calculated balance is provisional and does not prove statement reconciliation.',
-  'stale-derived-balance':'Activity changed after this estimate was calculated. Backfill it again.',
+  'balance-discrepancy':'Transactions do not add up to the change in balance.',
+  'derived-balance-anchor':'An estimated balance cannot check a month. A balance from the bank can.',
+  'stale-derived-balance':'Transactions changed after this estimate was calculated. Estimate it again.',
   'conflicting-holdings':'Holdings statements conflict.',
   'unsupported-holding-type':'A holding has an unsupported type.',
   'holdings-balance-discrepancy':'Holdings do not match the balance.'
@@ -47,7 +47,7 @@ export function freshness(account) {
   if (account.status === 'closed') return {text:`Closed ${dateLabel(account.balanceDate)}`, warn:false};
   if (account.status === 'conflict') return {text:`Conflicting balances${account.balanceDate ? ' on ' + dateLabel(account.balanceDate) : ''}`, warn:true};
   if (account.balance === null) return {text:'No balance yet', warn:true};
-  const basis = account.basis === 'statement' ? 'Statement' : account.basis === 'derived' ? 'Backfilled estimate' : 'Manual entry';
+  const basis = account.basis === 'statement' ? 'Statement' : account.basis === 'derived' ? 'Estimate' : 'Bank app or manual';
   if (account.stale) return {text:`${account.ageDays} days old · ${basis}, ${dateLabel(account.balanceDate)}`, short:`${account.ageDays} days old`, warn:true};
   const other = account.reasons.filter(reason => reason !== 'stale-balance');
   const issues = other.map(reason => POSITION_REASONS[reason] || reason).join('; ');

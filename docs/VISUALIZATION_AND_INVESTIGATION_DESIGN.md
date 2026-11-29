@@ -13,7 +13,7 @@ Before implementation, read:
 1. [Contributor and agent instructions](../AGENTS.md) for privacy, authorization, branch, and repository rules.
 2. [Agent quick start](AGENT_QUICK_START.md) and [project status](PROJECT_STATUS.md) for current architecture and verified implementation state.
 3. [Product definition](PRODUCT_DEFINITION.md) for product principles and financial reporting semantics.
-4. [Mobile and tablet workspace design](MOBILE_UI_DESIGN.md) and [mobile workspace pages](MOBILE_WORKSPACE_PAGES.md) for the existing navigation, responsive layout, and mounted-page behavior.
+4. [Design](DESIGN.md), with the archived [mobile and tablet workspace design](archive/MOBILE_UI_DESIGN.md) and [mobile workspace pages](archive/MOBILE_WORKSPACE_PAGES.md), for the existing navigation, responsive layout, and mounted-page behavior.
 5. [Data model and reconciliation principles](DATA_MODEL.md) for financial meaning and reporting constraints.
 
 This document defines the visualization experience layered on those existing foundations. It does not define a new financial data model, storage lifecycle, or independent reporting truth.
@@ -263,7 +263,7 @@ This design does not authorize real financial records, private workbook access, 
 
 ## 8. Responsive presentation
 
-Follow the existing mobile-first design in [Mobile UI Design](MOBILE_UI_DESIGN.md):
+Follow the existing mobile-first design in [Design](DESIGN.md):
 
 - Keep iPhone as the primary experience; use iPad/tablet width for richer chart composition and desktop for full analytical capability.
 - Prefer a small number of readable, well-composed widgets over a dense wall of miniature charts.
