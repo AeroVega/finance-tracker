@@ -4,6 +4,7 @@ import {readFile} from 'node:fs/promises';
 import {webcrypto} from 'node:crypto';
 import {DashboardSyntheticStorage} from '../js/dashboard-synthetic-storage.mjs';
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
+import {createWorkspacePersistenceController} from '../js/workspace-persistence-controller.mjs';
 import {FullSnapshotApplication} from '../js/full-snapshot-application.mjs';
 import {RELEASE_PROFILE,releasedDataClass} from '../js/release-profile.mjs';
 import {createFullSnapshotStorage,FULL_SNAPSHOT_MANIFEST_NAME} from '../js/full-snapshot-storage.mjs';
@@ -62,6 +63,10 @@ async function setup({release=TEST_RELEASE}={}){
  imports.RELEASE_PROFILE=release;
  imports.DashboardSyntheticStorage=class extends DashboardSyntheticStorage{constructor(options){super(options);storage=this;}async prepare(){this.config={clientId:'invented',apiKey:'invented',projectNumber:'1'};return this.config;}};
  imports.CanonicalWorkspaceSession=class extends CanonicalWorkspaceSession{constructor(options){super(options);session=this;}};
+ imports.createWorkspacePersistenceController=options=>createWorkspacePersistenceController({...options,
+  createStorage:storageOptions=>new imports.DashboardSyntheticStorage(storageOptions),
+  createSession:sessionOptions=>new imports.CanonicalWorkspaceSession(sessionOptions)
+ });
  const page=await pageController('canonical-workspace',imports,{htmlPath:'index.html',scriptPath:'js/canonical-workspace.mjs'});
  await page.until(()=>!page.get('open-ledger').disabled);
  return {page,folders,bodies,pins,confirmations,folder,

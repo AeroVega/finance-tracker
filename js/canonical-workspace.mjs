@@ -4,8 +4,7 @@ import {successfulActionSummary} from './success-metrics.mjs';
 import { createWorkspacePages } from './workspace-pages.mjs';
 import { createSyntheticFinancialPosition } from './synthetic-financial-position.mjs';
 import { planCashBalanceBackfill } from './financial-position.mjs';
-import { DashboardSyntheticStorage } from './dashboard-synthetic-storage.mjs';
-import { CanonicalWorkspaceSession } from './canonical-workspace-session.mjs';
+import { createWorkspacePersistenceController } from './workspace-persistence-controller.mjs';
 import { createWorkspaceViewReader, getWorkspaceActivity, transferCandidates } from './canonical-workspace-model.mjs';
 import { categoryCatalog } from './category-catalog.mjs';
 import { ruleCatalog } from './rule-catalog.mjs';
@@ -246,19 +245,18 @@ function scheduleSearch() {
 }
 // The reviewed release profile decides which classes this build can construct.
 const productionReleased = RELEASE_PROFILE.dataClasses.includes('production');
-const isPrivate = () => storage.dataClass === 'production';
-const storage = new DashboardSyntheticStorage({
+const isPrivate = () => persistence.dataClass === 'production';
+const persistence = createWorkspacePersistenceController({
   release: RELEASE_PROFILE,
   onStatus(status) {
     if (!status.code) clearDiagnostic($('connection-status'));
     // Candidate authorization/Picker work does not change the active session.
-    // Only an actual lifecycle interruption invalidates its writable draft.
-    if (status.state !== 'ready' && !(status.state === 'connecting' && session.ready())) {
-      session.invalidate();
+    // The persistence controller invalidates the writable draft on interruption.
+    if (status.state !== 'ready' && !(status.state === 'connecting' && workspace.ready())) {
       providerImportWorkflow?.reset();
       // A local preview with no selected lifecycle survives candidate sign-in
       // or picker cancellation. Only an established interruption clears its review.
-      if (session.mode !== 'preview' || storage.lifecycle || session.needsReopen || session.unverified) {
+      if (workspace.mode !== 'preview' || persistence.lifecycle || workspace.needsReopen || workspace.unverified) {
         historicalSummaryWorkflow?.reset();
       }
     }
@@ -268,19 +266,24 @@ const storage = new DashboardSyntheticStorage({
     refresh();
   }
 });
-const session = new CanonicalWorkspaceSession({ storage });
-registerContextProvider('workspace', () => ({
-  lifecycle: storage.lifecycle?.state,
-  ownership: storage.lifecycle?.coordinator?.canWrite === true ? 'owner' : 'unknown',
-  busy, dirty: session.dirty, needsReopen: session.needsReopen,
-  profile: undefined,
-  ledger: session.ledger ? {
-    syntheticOnly: session.ledger.syntheticOnly === true,
-    accounts: session.ledger.accounts.length, activities: session.ledger.activities.length,
-    events: session.ledger.events.length, stagedChanges: session.stagedHistory.length
-  } : undefined
-}));
-registerContextProvider('requests', () => storage.lifecycle?.requestMetrics?.snapshot());
+const workspace = persistence.workspace;
+const session = workspace;
+registerContextProvider('workspace', () => {
+  const state = workspace.snapshot();
+  const ledger = workspace.ledger;
+  return {
+    lifecycle: persistence.lifecycle?.state,
+    ownership: persistence.lifecycle?.coordinator?.canWrite === true ? 'owner' : 'unknown',
+    busy, dirty: state.dirty, needsReopen: state.needsReopen,
+    profile: undefined,
+    ledger: ledger ? {
+      syntheticOnly: ledger.syntheticOnly === true,
+      accounts: ledger.accounts.length, activities: ledger.activities.length,
+      events: ledger.events.length, stagedChanges: state.stagedChangeCount
+    } : undefined
+  };
+});
+registerContextProvider('requests', () => persistence.lifecycle?.requestMetrics?.snapshot());
 let actionRequestWindow = null;
 $('clear-success-metrics')?.addEventListener('click',()=>{$('success-metrics').textContent='No successful action recorded in this tab.';});
 registerContextProvider('actionRequests', () => actionRequestWindow?.snapshot());
@@ -321,14 +324,14 @@ function refresh() {
   providerImportWorkflow?.refresh();
   historicalSummaryWorkflow?.refresh();
   refreshDiagnosticHistory();
-  const lifecycle = storage.lifecycle;
+  const lifecycle = persistence.lifecycle;
   const needsRecovery = ['recovery-required', 'stale-session'].includes(lifecycle?.state);
   if (needsRecovery) $('recovery-tools').open = true;
   pages.setLoaded(Boolean(session.ledger));
   const ready = session.ready(), editable = !busy && session.canEdit(), privateClass = isPrivate();
   $('data-class-choice').hidden = !productionReleased;
   $('data-class').disabled = busy || !productionReleased || Boolean(lifecycle) || Boolean(session.ledger);
-  if ($('data-class').value !== storage.dataClass) $('data-class').value = storage.dataClass;
+  if ($('data-class').value !== persistence.dataClass) $('data-class').value = persistence.dataClass;
   for (const update of sourceReviewUpdates) update();
   $('start-preview').disabled = busy || Boolean(lifecycle) || privateClass;
   placeLedgerEntry();
@@ -435,7 +438,7 @@ function refresh() {
   for (const id of ['reopen-ledger', 'release-ledger']) $(id + '-option').hidden = !lifecycle;
   $('draft-storage-option').hidden = busy || session.mode !== 'preview';
   $('data-mode').dataset.mode = session.mode;
-  $('data-mode').dataset.dataClass = storage.dataClass;
+  $('data-mode').dataset.dataClass = persistence.dataClass;
   $('data-mode').textContent = privateClass
     ? (session.mode === 'preview' ? 'Private · local preview' : session.ledger ? (session.needsReopen ? 'Private · read-only' : 'Private database') : 'Private database (not open)')
     : session.mode === 'preview' ? 'Synthetic local preview' : session.ledger ? (session.needsReopen ? 'Synthetic · read-only' : 'Synthetic saved copy') : 'Synthetic workspace';
@@ -449,7 +452,7 @@ function refresh() {
 // Explain disabled actions where they remain discoverable, including touch and
 // keyboard users. Eligibility remains enforced by the controls and handlers.
 function releaseUnavailableReason() {
-  const lifecycle = storage.lifecycle;
+  const lifecycle = persistence.lifecycle;
   if (!lifecycle) return 'Connect to a storage session before releasing it.';
   if (session.restoreExpected && session.restoreFolderId) return 'Finish restore verification before closing this session.';
   const attempt = session.pendingSave, evidence = attempt?.lifecycle?.engine?.saveAttempt;
@@ -494,8 +497,8 @@ async function run(message, operation, formStatus = null, actionId = 'workspace-
   if (searchTimer !== null) { cancelSearch(); page = 0; render(); }
   activeFormStatus = formStatus;
   // Observation only: never let metrics block an action or replace its failure.
-  try { actionRequestWindow = storage.lifecycle?.requestMetrics?.openWindow() ?? null; } catch { actionRequestWindow = null; }
-  const measuredLifecycle=storage.lifecycle;
+  try { actionRequestWindow = persistence.lifecycle?.requestMetrics?.openWindow() ?? null; } catch { actionRequestWindow = null; }
+  const measuredLifecycle=persistence.lifecycle;
   leaveBreadcrumb({e:'action.start', actionId});
   clearDiagnostic($('action-status'));
   busy = true; operationStarted = Date.now(); refresh(); announce(message);
@@ -503,7 +506,7 @@ async function run(message, operation, formStatus = null, actionId = 'workspace-
   try { const completed=await operation(); leaveBreadcrumb({e:'action.ok', actionId});
     try {
       const publication=null; // Full-snapshot exposes request metrics, not legacy paged publication telemetry.
-      const summary=successfulActionSummary({actionId,elapsedMs:Math.max(0,Date.now()-operationStarted),requests:storage.lifecycle===measuredLifecycle?actionRequestWindow?.close():null,manifestPatches:storage.lifecycle===measuredLifecycle?actionRequestWindow?.manifestPatches():null,publication,purposes:storage.lifecycle===measuredLifecycle?actionRequestWindow?.purposes():null});
+      const summary=successfulActionSummary({actionId,elapsedMs:Math.max(0,Date.now()-operationStarted),requests:persistence.lifecycle===measuredLifecycle?actionRequestWindow?.close():null,manifestPatches:persistence.lifecycle===measuredLifecycle?actionRequestWindow?.manifestPatches():null,publication,purposes:persistence.lifecycle===measuredLifecycle?actionRequestWindow?.purposes():null});
       if(completed===true&&summary)$('success-metrics').textContent=JSON.stringify(summary,null,2);
     }catch{/* Success observations cannot change the action outcome. */}
   }
@@ -1998,7 +2001,7 @@ action('create-ledger', 'Preparing a new copy in a new empty folder. Keep this t
       session.preview(createLedger({dataClass: 'production'}));
     } else if (!confirmDiscardDetail()) return;
     render({ reset: true });
-    await session.savePreviewToNewCopy(); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview');
+    await persistence.savePreviewToNewCopy(); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview');
     if (session.designationFailed) { announce(designationWarning('Private database created and independently verified')); return true; }
     announce('Private database created in the new folder and independently verified. Add accounts and import supported CSV files, then save.', 'success'); return true;
   }
@@ -2008,13 +2011,13 @@ action('create-ledger', 'Preparing a new copy in a new empty folder. Keep this t
     session.preview(freshYearLedger);
   } else if (!confirmDiscardDetail()) return;
   render({ reset: true });
-  await session.savePreviewToNewCopy(); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview');
+  await persistence.savePreviewToNewCopy(); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview');
   announce('Synthetic year created in the new folder and independently verified. Use Open saved synthetic year next time.', 'success'); return true;
 });
 action('open-ledger', 'Opening and verifying your saved synthetic copy. This can take time while retained history is checked.', async () => {
   if (!confirmReplace()) return;
   const navigationRevision = pages.revision;
-  await session.open(); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview'); announce('Saved canonical records opened and verified. Browse locally; nothing is saved until you choose Save changes.', 'success'); return true;
+  await persistence.open(); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview'); announce('Saved canonical records opened and verified. Browse locally; nothing is saved until you choose Save changes.', 'success'); return true;
 });
 action('preview-year', 'Preparing the invented year locally. No Google connection or Drive write.', async () => {
   if (!confirmReplace()) return;
@@ -2022,12 +2025,12 @@ action('preview-year', 'Preparing the invented year locally. No Google connectio
   session.preview((await createSyntheticFinancialYear()).ledger); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview'); announce('Local synthetic preview ready. Choose Save preview to a new folder to save this preview and any corrections to Drive.', 'success');
 });
 action('save-preview', 'Saving this exact local preview into a newly selected, empty synthetic Drive folder and independently verifying it. Keep this tab open.', async () => {
-  await session.savePreviewToNewCopy(); render({ reset: true }); announce('The exact preview, including all staged corrections, was saved to a new synthetic folder and independently verified.', 'success'); return true;
+  await persistence.savePreviewToNewCopy(); render({ reset: true }); announce('The exact preview, including all staged corrections, was saved to a new synthetic folder and independently verified.', 'success'); return true;
 });
 async function saveWorkspaceChanges() {
-  const reviewedLedger = session.ledger, lifecycle = storage.lifecycle, folderId = lifecycle?.folderId;
-  await session.save();
-  if (lifecycle && lifecycle === storage.lifecycle && lifecycle.folderId === folderId) {
+  const reviewedLedger = session.ledger, lifecycle = persistence.lifecycle, folderId = lifecycle?.folderId;
+  await persistence.save();
+  if (lifecycle && lifecycle === persistence.lifecycle && lifecycle.folderId === folderId) {
     historicalSummaryWorkflow?.adoptVerifiedSave(reviewedLedger,session.ledger);
   }
 }
@@ -2048,7 +2051,7 @@ async function downloadBackup({excludeStaged=false,saveFirst=false}={}) {
     if (isPrivate() && !encrypted) fail('backup-password-required');
     if (!encrypted && !window.confirm('Download an unencrypted backup? This file contains readable synthetic financial data. Keep it private.')) { announce('Backup cancelled. No file was downloaded.'); return; }
     if (saveFirst) await saveWorkspaceChanges();
-    const bytes=await session.exportBackup({password,excludeStaged});
+    const bytes=await persistence.exportBackup({password,excludeStaged});
     const url=URL.createObjectURL(new Blob([bytes],{type:'application/json'}));
     const link=node('a');link.href=url;link.download=isPrivate()?'finance-tracker-private-backup.json':'finance-tracker-synthetic-backup.json';
     document.body.append(link);
@@ -2061,8 +2064,8 @@ $('backup-file').addEventListener('change',()=>{refresh();});
 $('data-class').addEventListener('change',()=>{
   // A UI choice of class, not authorization: Google OAuth, the private-folder
   // proof and the manifest class still decide what can be opened.
-  try { if (session.ledger) fail('release-before-preview'); storage.setDataClass($('data-class').value); announce(isPrivate() ? 'Private database selected. Google account, folder privacy and the saved copy are verified when you connect.' : 'Synthetic test copies selected. Use invented data only.'); }
-  catch (error) { $('data-class').value = storage.dataClass; announce(showDiagnostic(error, {surface: 'workspace', target: $('action-status'), page: pages.current}), 'error'); }
+  try { if (session.ledger) fail('release-before-preview'); persistence.setDataClass($('data-class').value); announce(isPrivate() ? 'Private database selected. Google account, folder privacy and the saved copy are verified when you connect.' : 'Synthetic test copies selected. Use invented data only.'); }
+  catch (error) { $('data-class').value = persistence.dataClass; announce(showDiagnostic(error, {surface: 'workspace', target: $('action-status'), page: pages.current}), 'error'); }
   refresh();
 });
 if (productionReleased) $('release-classes').textContent = 'This release can open a private database · Only the approved build, account and folder may hold real data';
@@ -2075,30 +2078,30 @@ action('stage-backup','Checking the local backup. No folder is selected or writt
     const file=$('backup-file').files?.[0];if (!file) return;
     if (!Number.isSafeInteger(file.size)||file.size<1||file.size>FULL_SNAPSHOT_BACKUP_LIMITS.archiveBytes) fail('byte-limit');
     const bytes=new Uint8Array(await file.arrayBuffer());
-    await session.importBackup(bytes,{password:$('restore-password').value || undefined});
+    await persistence.importBackup(bytes,{password:$('restore-password').value || undefined});
     $('backup-file').value='';render({reset:true});
     announce('Backup validated and staged locally. Review the preview, then choose Restore backup to new empty folder. No Drive write has occurred.','success');return true;
   } finally {$('restore-password').value='';}
 });
 action('restore-backup','Restoring the validated preview to a new empty synthetic folder and verifying it. Keep this tab open.',async()=>{
   if (!confirmDiscardDetail()) return;
-  await session.restoreBackupToNewCopy();render({reset:true});
+  await persistence.restoreBackupToNewCopy();render({reset:true});
   if (session.designationFailed) { announce(designationWarning('Backup restored to a new copy and independently verified')); return true; }
   announce('Backup restored to a new synthetic copy and independently verified. The original folder was not changed.','success');return true;
 });
 action('verify-save-outcome','Checking what reached Drive. Your draft stays in this tab.',async()=>{
-  await session.resolveUncertainSave();render();
+  await persistence.resolveUncertainSave();render();
   // Surface why a recheck could not verify (report-safe code, kept in Recent problems).
   if(session.recoveryOutcome==='unverifiable'&&session.recoveryCause)fail(session.recoveryCause);
   announce(recoveryMessage(),session.recoveryOutcome==='saved'?'success':'info');
 });
 action('retry-save','Preparing an explicitly confirmed retry of the verified unsaved draft.',async()=>{
   if (!window.confirm('Drive verification found that this draft was not saved. Retry saving this exact draft now?')) {announce('Retry cancelled. Your draft is unchanged.');return;}
-  await session.retryUncertainSave({confirm:true});render();announce(recoveryMessage(),session.recoveryOutcome==='saved'?'success':'info');
+  await persistence.retryUncertainSave({confirm:true});render();announce(recoveryMessage(),session.recoveryOutcome==='saved'?'success':'info');
 });
 action('reopen-ledger', 'Reopening and verifying saved records. No new financial commit is made.', async () => {
   if (!confirmReplace()) return;
-  await session.reopen(); render({ reset: true }); announce('Saved records reopened and verified.', 'success'); return true;
+  await persistence.reopen(); render({ reset: true }); announce('Saved records reopened and verified.', 'success'); return true;
 });
 $('draft-storage-link').addEventListener('click', () => { if (!$('draft-storage-link').disabled) pages.go('storage'); });
 // In a recovery state the save bar leads straight to the recovery actions.
@@ -2110,14 +2113,14 @@ $('draft-status-link').addEventListener('click', event => {
 });
 action('release-ledger', 'Closing and verifying the storage session.', async () => {
   if ((session.dirty || hasUnfinishedDetail() || hasUnfinishedEvidence()) && !window.confirm('Close the storage session without saving? After verified closure, loaded records and unsaved edits will be cleared from this tab. Saved Drive records are unchanged.')) { announce('Release cancelled. Your local draft and session are unchanged.'); return; }
-  await session.release(); clearLoadedWorkspace(); announce('Storage session closed and verified. Loaded records, unsaved edits and this tab’s access token were cleared. This does not erase browser or device traces.', 'success');
+  await persistence.release(); clearLoadedWorkspace(); announce('Storage session closed and verified. Loaded records, unsaved edits and this tab’s access token were cleared. This does not erase browser or device traces.', 'success');
 });
 action('recover-ledger', 'Recovering the interrupted transaction. Your local draft stays in this tab.', async () => {
-  await session.recover(); announce('Recovery finished. Reopen saved records to verify what was saved before making another change.');
+  await persistence.recover(); announce('Recovery finished. Reopen saved records to verify what was saved before making another change.');
 });
 action('recover-stale', 'Checking stale-session recovery.', async () => {
   if (!window.confirm('Confirm every prior tab and device using this synthetic folder has stopped. Recover this stale session?')) { announce('Recovery cancelled. The stopped session has not been recovered.'); return; }
-  await session.recover({ stale: true }); announce('Session recovered. Reopen saved records before editing.');
+  await persistence.recover({ stale: true }); announce('Session recovered. Reopen saved records before editing.');
 });
 action('link-transfer', 'Recording and validating this transfer relationship locally.', async () => {
   session.linkTransfer({ outgoingActivityId: selectedActivity, counterpartyActivityId: $('transfer-counterparty').value, rationale: $('transfer-link-rationale').value });
@@ -2258,7 +2261,7 @@ document.addEventListener('keydown', event => {
 $('transaction-search').addEventListener('compositionstart', () => { composingSearch = true; cancelSearch(); });
 $('transaction-search').addEventListener('compositionend', () => { composingSearch = false; scheduleSearch(); });
 window.addEventListener('beforeunload', event => { if (busy || session.dirty || hasUnfinishedDetail() || hasUnfinishedEvidence()) { event.preventDefault(); event.returnValue = ''; } });
-window.addEventListener('offline', () => { providerImportWorkflow?.reset(); historicalSummaryWorkflow?.reset(); session.invalidate(); refresh(); announce('Offline. Loaded records remain visible; saved-copy edits and saves are blocked. Reconnect and reopen after returning online.'); });
+window.addEventListener('offline', () => { providerImportWorkflow?.reset(); historicalSummaryWorkflow?.reset(); persistence.invalidate(); refresh(); announce('Offline. Loaded records remain visible; saved-copy edits and saves are blocked. Reconnect and reopen after returning online.'); });
 window.addEventListener('online', refresh);
 providerImportWorkflow = mountProviderImportWorkflow({
   root: $('provider-import-workflow'),
@@ -2328,7 +2331,7 @@ refresh();
 createSyntheticFinancialYear().then(recipe => { freshYearLedger = recipe.ledger; refresh(); }).catch(error => {
   $('connection-status').textContent = showDiagnostic(error, {surface: 'workspace', target: $('connection-status'), page: pages.current});
 });
-storage.prepare().then(() => { configured = true; refresh(); }).catch(error => {
+persistence.prepare().then(() => { configured = true; refresh(); }).catch(error => {
   configured = false;
   $('connection-status').textContent = showDiagnostic(error, {surface: 'workspace', target: $('connection-status'), page: pages.current});
   refresh();

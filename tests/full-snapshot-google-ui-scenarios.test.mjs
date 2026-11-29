@@ -22,6 +22,11 @@ async function setup({oauthFailure=null,pickerAction=null,shared=false}={}){
  for(const match of source.matchAll(/^import \{([^}]+)\} from '([^']+)';$/gm)){const module=await import(new URL('../js/'+match[2],import.meta.url));for(const name of match[1].split(',').map(x=>x.trim()))imports[name]=module[name];}
  imports.DashboardSyntheticStorage=class extends DashboardSyntheticStorage{constructor(options){super(options);storage=this;}async prepare(){this.config={clientId:'invented',apiKey:'invented',projectNumber:'1'};return this.config;}};
  imports.CanonicalWorkspaceSession=class extends CanonicalWorkspaceSession{constructor(options){super(options);session=this;}};
+ const createController=imports.createWorkspacePersistenceController;
+ imports.createWorkspacePersistenceController=options=>createController({...options,
+  createStorage:storageOptions=>new imports.DashboardSyntheticStorage(storageOptions),
+  createSession:sessionOptions=>new imports.CanonicalWorkspaceSession(sessionOptions)
+ });
  const page=await pageController('canonical-workspace',imports,{htmlPath:'index.html',scriptPath:'js/canonical-workspace.mjs'});
  return {page,http,revoke(){revoked=true;},get tokenRequests(){return tokenRequests;},get storage(){return storage;},get session(){return session;},cancel(value){cancel=value;},setShared(value){shared=value;},failOAuth(value){oauthFailure=value;},async close(){http.beforeResponse=null;http.reboot();await storage.lifecycle?.release().catch(()=>{});storage.lifecycle?.coordinator.heartbeatStop?.();globalThis.window=previous.window;globalThis.fetch=previous.fetch;}};
 }

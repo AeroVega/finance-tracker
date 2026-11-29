@@ -10,6 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
+import {createWorkspacePersistenceController} from '../js/workspace-persistence-controller.mjs';
 import {createWorkspaceViewReader, getWorkspaceActivity} from '../js/canonical-workspace-model.mjs';
 import {createSyntheticFinancialYear} from '../js/synthetic-financial-year.mjs';
 import {googleStartupMessage} from '../js/google-startup-diagnostics.mjs';
@@ -95,7 +96,12 @@ async function workspacePage({ledger = recipe.ledger} = {}) {
     }
   }
   const page = await pageController('canonical-workspace', {DashboardSyntheticStorage:Storage,
-    CanonicalWorkspaceSession:BrowserSession, createWorkspacePages, createWorkspaceViewReader: (...args) => {
+    CanonicalWorkspaceSession:BrowserSession,
+    createWorkspacePersistenceController:options=>createWorkspacePersistenceController({...options,
+      createStorage:storageOptions=>new Storage(storageOptions),
+      createSession:sessionOptions=>new BrowserSession(sessionOptions)
+    }),
+    createWorkspacePages, createWorkspaceViewReader: (...args) => {
       const reader = createWorkspaceViewReader(...args);
       return {...reader, view(options) {
         if (options.pageSize === 4) state.homeReads = (state.homeReads || 0) + 1;

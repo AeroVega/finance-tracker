@@ -13,8 +13,8 @@ const fixture = () => ({
   version: 1,
   controlPaths: [".github/", "tests/helpers/"],
   areas: {
-    save: { name: "Save", paths: ["js/save.mjs"], tests: ["save"], manual: "Verify synthetic save." },
-    backup: { name: "Backup", paths: ["js/backup.mjs"], tests: ["backup"], manual: "Verify synthetic restore." },
+    save: { name: "Save", paths: ["js/save.mjs"], tests: ["save"] },
+    backup: { name: "Backup", paths: ["js/backup.mjs"], tests: ["backup"] },
   },
 });
 
@@ -48,14 +48,12 @@ test("unchanged and converter-only files leave the regular checks unchanged", ()
   }
 });
 
-test("real guarded files map to focused suites and an independent manual checklist", () => {
+test("real guarded files map to focused suites without per-PR manual checks", () => {
   const cases = [
     ["js/google-config.js", ["google-boundary"], "privacy-account"],
     ["js/drive-request-metrics.mjs", ["verified-storage"], "drive-request-metrics"],
-    ["js/drive-feasibility-spike.mjs", ["verified-storage"], "drive-feasibility-spike"],
-    ["js/success-metrics.mjs", ["session-privacy", "verified-storage"], "success-metrics"],
-    ["js/historical-monthly-summary.mjs", ["session-privacy", "verified-storage", "backup-restore"], "historical-workspace-persistence"],
-    ["js/import-reconciliation.mjs", ["verified-storage", "backup-restore"], "historical-workspace-persistence"],
+    ["js/workspace-persistence-controller.mjs", ["session-privacy", "verified-storage", "backup-restore"], "production-app-flow"],
+    ["js/canonical-workspace-session.mjs", ["session-privacy", "verified-storage", "backup-restore"], "canonical-workspace-session"],
     ["js/session-coordination.mjs", ["session-privacy", "verified-storage"], "session-write-guard-race"],
     ["js/full-snapshot-backup.mjs", ["backup-restore"], "full-snapshot-backup"],
   ];
@@ -63,19 +61,33 @@ test("real guarded files map to focused suites and an independent manual checkli
     const result = classify([path], policy);
     assert.deepEqual(result.areas.map(value => value.id), areaIds);
     assert.equal(result.tests.includes(testName), true);
-    assert.ok(result.areas.every(area => area.manual));
+    assert.ok(result.areas.every(area => !Object.hasOwn(area, "manual")));
+    assert.deepEqual(Object.keys(result.areas[0]).sort(), ["id", "name", "paths"]);
   }
   for (const test of new Set(Object.values(policy.areas).flatMap(area => area.tests))) {
     assert.ok(existsSync(new URL(`./${test}.test.mjs`, import.meta.url)), test);
   }
 });
 
-test("guard infrastructure and shared fixtures require all groups", () => {
-  for (const path of [scriptPath, policyPath, ".github/workflows/deploy-pages.yml", "docs/GUARDED_CODE.md", "tests/helpers/sample.mjs"]) {
+test("workspace product and presentation changes stay outside the storage guard", () => {
+  for (const path of [
+    "js/canonical-workspace.mjs", "js/canonical-workspace-draft.mjs", "js/category-catalog.mjs",
+    "js/category-records.mjs", "js/rule-catalog.mjs", "js/rule-records.mjs", "js/planning.mjs",
+    "js/financial-position.mjs", "js/provider-csv-import-workflow.mjs", "canonical-workspace.css", "index.html",
+    "tests/helpers/page-controller.mjs", "tests/helpers/ledger-replay-fixtures.mjs", "fixtures/wells-fargo.csv"
+  ]) {
+    assert.deepEqual(classify([path], policy), { controlPaths: [], areas: [], tests: [] }, path);
+  }
+});
+
+test("guard controls trigger every group and provider helpers trigger only their area", () => {
+  for (const path of [scriptPath, policyPath, ".github/workflows/deploy-pages.yml", "docs/GUARDED_CODE.md"]) {
     const result = classify([path], policy);
     assert.deepEqual(result.areas.map(area => area.id), Object.keys(policy.areas));
     assert.equal(result.tests.includes("guarded-code"), true);
   }
+  assert.deepEqual(classify(["tests/helpers/fake-google-folder-proof.mjs"], policy).areas.map(area => area.id), ["google-boundary", "session-privacy"]);
+  assert.deepEqual(classify(["tests/helpers/http-full-snapshot-drive.mjs"], policy).areas.map(area => area.id), ["verified-storage", "backup-restore"]);
   const areaTest = classify(["tests/full-snapshot-backup-session.test.mjs"], policy);
   assert.deepEqual(areaTest.areas.map(area => area.id), ["backup-restore"]);
 });
@@ -88,7 +100,7 @@ test("base policy survives candidate removal and added groups are also scheduled
 
   const proposed = fixture();
   delete proposed.areas.save;
-  proposed.areas.oauth = { name: "OAuth", paths: ["js/oauth.mjs"], tests: ["oauth"], manual: "Verify synthetic sign-in." };
+  proposed.areas.oauth = { name: "OAuth", paths: ["js/oauth.mjs"], tests: ["oauth"] };
   r.write(policyPath, JSON.stringify(proposed));
   r.write("js/oauth.mjs");
   const weakened = r.commit();
