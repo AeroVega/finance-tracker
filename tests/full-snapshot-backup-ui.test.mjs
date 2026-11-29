@@ -19,6 +19,11 @@ async function setup(){
   async resolveUncertainSave(){calls.rechecks++;if(calls.gate)await calls.gate.promise;this.recoveryOutcome='not-saved';return {outcome:this.recoveryOutcome};}
   async retryUncertainSave(options){assert.equal(options.confirm,true);calls.retries++;this.recoveryOutcome='saved';this.unverified=false;this.dirty=false;}
  };
+ const createController=imports.createWorkspacePersistenceController;
+ imports.createWorkspacePersistenceController=options=>createController({...options,
+  createStorage:storageOptions=>new imports.DashboardSyntheticStorage(storageOptions),
+  createSession:sessionOptions=>new imports.CanonicalWorkspaceSession(sessionOptions)
+ });
  const page=await pageController('canonical-workspace',imports,{htmlPath:'index.html',scriptPath:'js/canonical-workspace.mjs'});
  await page.until(()=>!page.get('preview-year').disabled);
  const refresh=async()=>{await page.event('online');};
