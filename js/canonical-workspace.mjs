@@ -1997,6 +1997,7 @@ planningPage = mountPlanning({document, root: $('planning-root'), homeRoot: $('h
     return null;
   },
   stage: (commands, message) => { session.recordPlanning(commands); render(); refresh(); announce(message, 'success'); },
+  onChooseMonth: month => choosePeriod(month),
   // A projection gap opens that account's month in Accounts, where its next steps are.
   onOpenAccount: (accountId, month) => {
     pages.go('position');

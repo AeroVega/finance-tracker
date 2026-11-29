@@ -8,7 +8,7 @@ import {categoryCatalog} from './category-catalog.mjs';
 import {buildBudgetReport, categoryKey} from './budget-report.mjs';
 import {buildCashProjection} from './cash-projection.mjs';
 import {budgetAmount} from './planning-contract.mjs';
-import {currentMonth, shiftMonth, signOf, negateExact, subtractExact, shareOf} from './home-period-report.mjs';
+import {currentMonth, isMonthPeriod, shiftMonth, signOf, negateExact, subtractExact, shareOf} from './home-period-report.mjs';
 
 const pad = value => String(value).padStart(2, '0');
 export const localToday = (now = new Date()) => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -18,7 +18,7 @@ const INCLUDE_REASON = 'Expected to repeat after all.';
 const MONTHS_BACK = 24;
 
 export function mountPlanning({document, root, homeRoot = null, money, monthLabel, today = () => localToday(),
-  isActive = () => true, getUnavailableReason = () => null, stage, onOpenAccount = () => {}}) {
+  isActive = () => true, getUnavailableReason = () => null, stage, onOpenAccount = () => {}, onChooseMonth = () => {}}) {
   if (!root || typeof stage !== 'function' || typeof money !== 'function') fail('invalid-options');
   const el = (tag, text, className, attrs = {}) => {
     const node = document.createElement(tag);
@@ -57,8 +57,10 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
   const status = el('p', '', 'planning-status', {role:'status', id:'planning-status'});
   root.replaceChildren(step, status, budgets, projection);
   root.hidden = true;
-  prev.addEventListener('click', () => { month = shiftMonth(month, -1); editing = false; draw(); });
-  next.addEventListener('click', () => { month = shiftMonth(month, 1); editing = false; draw(); });
+  // The month arrows move the whole app's period, so Home and Activity show the same month.
+  const stepMonth = by => { month = shiftMonth(month, by); editing = false; onChooseMonth(month); draw(); };
+  prev.addEventListener('click', () => stepMonth(-1));
+  next.addEventListener('click', () => stepMonth(1));
 
   // ---------- Budgets ----------
   const signed = (value, currency) => value === null ? 'Unavailable' : money(value, currency);
@@ -385,6 +387,12 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
   return {
     refresh(nextLedger, nextReader, nextView) {
       if (!nextLedger) return;
+      // Follow the shared period when it names a month Planning can show. A year or
+      // lifetime period keeps Planning's month, because budgets are monthly.
+      const shared = nextView?.scope?.month, current = today().slice(0, 7);
+      if (isMonthPeriod(shared) && shared !== month && shared >= shiftMonth(current, -MONTHS_BACK) && shared <= shiftMonth(current, 1)) {
+        month = shared; editing = false; drawnFor = null;
+      }
       const changed = nextLedger !== ledger;
       reader = nextReader; view = nextView;
       if (!changed) { if (isActive() && drawnFor === null) draw(); else if (!isActive()) drawnFor = null; drawHome(); return; }
