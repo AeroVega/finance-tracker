@@ -2254,6 +2254,8 @@ test('Categories adds a subcategory that review offers under its parent', async 
   await h.choose('category-add-parent', 'household');
   await h.click('category-add');
   assert.match(h.get('category-form-status').textContent, /Household › Pets added/);
+  assert.equal(button(categoryRow(h, 'spending', 'Household'), 'Delete').disabled, true, 'a category with children cannot be deleted');
+  assert.match(text(categoryRow(h, 'spending', 'Household')), /Delete its subcategories first/, 'the disabled action explains why');
   const list = h.get('category-list-spending').children.map(item => text(item));
   const household = list.findIndex(item => /Household/.test(item));
   assert.match(list[household + 1], /Pets/, 'a subcategory sits under its parent');
@@ -2262,6 +2264,9 @@ test('Categories adds a subcategory that review offers under its parent', async 
   await findText(records(h)[0], node => node.className === 'decide-button').click();
   assert.ok(h.get('quick-category').children.some(option => option.value === 'pets' && option.textContent === 'Household › Pets'));
   assert.equal(h.get('quick-category').children.at(-1).textContent, 'Create new category…');
+  await button(categoryRow(h, 'spending', 'Pets'), 'Delete').click();
+  assert.equal(button(categoryRow(h, 'spending', 'Household'), 'Delete').disabled, false, 'deleting the last child enables the parent');
+  assert.doesNotMatch(text(categoryRow(h, 'spending', 'Household')), /Delete its subcategories first/);
 });
 
 test('Categories renames in place and deletes in one tap, sending its transactions to Needs review, and the save bar undoes it', async () => {
