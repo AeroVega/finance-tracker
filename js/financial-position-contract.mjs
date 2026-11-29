@@ -17,7 +17,13 @@ const fields = {
 };
 const nonempty = value => typeof value === 'string' && value.trim().length > 0;
 const keys = (value, allowed) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => allowed.includes(key));
-export function exactAmount(text, currency) { return exactSignedDecimal(parseMoney(text,currency)); }
+export function exactAmount(text, currency) {
+  try { return exactSignedDecimal(parseMoney(text,currency)); }
+  catch (error) {
+    if (error instanceof TypeError && ['invalid-money','unsupported-money-precision'].includes(error.message)) fail('invalid-position-money');
+    throw error;
+  }
+}
 function decimal(text) { const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text); if (!m) fail('invalid-position-amount'); return {n:BigInt(m[1]+m[2]+(m[3]??'')),s:(m[3]??'').length}; }
 export function addExact(a,b) { const x=decimal(a), y=decimal(b), s=Math.max(x.s,y.s); const n=x.n*10n**BigInt(s-x.s)+y.n*10n**BigInt(s-y.s); const digits=(n<0n?-n:n).toString().padStart(s+1,'0'); return (n<0n?'-':'')+(s?digits.slice(0,-s)+'.'+digits.slice(-s):digits); }
 export const negateExact = a => a.startsWith('-') ? a.slice(1) : '-'+a;
