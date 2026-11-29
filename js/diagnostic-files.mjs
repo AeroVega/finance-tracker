@@ -11,6 +11,7 @@ export const DIAGNOSTIC_FILES = Object.freeze([
   "js/app-diagnostic-messages.mjs",
   "js/app-diagnostics.mjs",
   "js/app.js",
+  "js/balance-check.mjs",
   "js/budget-report.mjs",
   "js/boot-diagnostics.js",
   "js/build-info.js",

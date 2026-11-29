@@ -13,8 +13,12 @@ const fields = {
   'holdings-resolution':['effectiveDate','selectedEventId','candidateEventIds','reason'],
   'holdings-snapshot':['effectiveDate','currency','scope','holdings','source'],
   'account-closure':['effectiveDate','balanceEventId','source'],
-  reconciliation:['month','openingBalanceEventId','closingBalanceEventId','source','method','scope','components','statementCoverage']
+  reconciliation:['month','openingBalanceEventId','closingBalanceEventId','source','method','scope','components','statementCoverage'],
+  // The owner's statement that the account had no transactions from start through end. It counts as declared coverage.
+  'quiet-period':['start','end','source'],
+  'quiet-period-withdrawal':['quietPeriodEventId','reason']
 };
+const UNDATED = ['reconciliation','quiet-period','quiet-period-withdrawal'];
 const nonempty = value => typeof value === 'string' && value.trim().length > 0;
 const keys = (value, allowed) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => allowed.includes(key));
 export function exactAmount(text, currency) {
@@ -70,9 +74,9 @@ export function validatePositionEvents(ledger, existingIds=new Set(), existingCo
     if(!e || !fields[e.eventType] || !keys(e,[...common,...fields[e.eventType]]) || !uuid.test(e.eventId)||ids.has(e.eventId)||!nonempty(e.commandId)||commands.has(e.commandId)||e.appendOnly!==true||typeof e.recordedAt!=='string'||!Number.isFinite(Date.parse(e.recordedAt)))fail('invalid-position-event');
     const account=ledger.accounts.find(a=>a.accountId===e.accountId);if(!account)fail('unknown-position-account');
     ids.add(e.eventId);commands.add(e.commandId);
-    if(e.eventType!=='reconciliation'&&!isCalendarDate(e.effectiveDate))fail('invalid-position-date');
+    if(!UNDATED.includes(e.eventType)&&!isCalendarDate(e.effectiveDate))fail('invalid-position-date');
     if(e.source)source(e.source,ledger,e.accountId);
-    if(['balance-snapshot','holdings-snapshot','account-closure','reconciliation'].includes(e.eventType)&&!e.source)fail('position-source-required');
+    if(['balance-snapshot','holdings-snapshot','account-closure','reconciliation','quiet-period'].includes(e.eventType)&&!e.source)fail('position-source-required');
     if(e.eventType==='balance-snapshot') {
       if(e.currency!==account.currency||!['statement','manual','provider','derived'].includes(e.basis))fail('invalid-position-basis');
       money(e.amountText,e.currency);
@@ -106,6 +110,11 @@ export function validatePositionEvents(ledger, existingIds=new Set(), existingCo
     } else if(e.eventType==='account-closure') {
       const selection=selectBalance(seen,e.accountId,e.effectiveDate),selected=selection.selected;
       if(!supportsBalanceAnchor(selection,e.balanceEventId)||selected.effectiveDate!==e.effectiveDate||!equalExact(selected.amountText,'0'))fail('closure-requires-selected-zero-balance');
+    } else if(e.eventType==='quiet-period') {
+      if(!isCalendarDate(e.start)||!isCalendarDate(e.end)||e.start>e.end||e.source.kind==='import')fail('invalid-quiet-period');
+    } else if(e.eventType==='quiet-period-withdrawal') {
+      const period=seen.find(x=>x.eventId===e.quietPeriodEventId&&x.eventType==='quiet-period'&&x.accountId===e.accountId);
+      if(!period||!nonempty(e.reason)||seen.some(x=>x.eventType==='quiet-period-withdrawal'&&x.quietPeriodEventId===e.quietPeriodEventId))fail('invalid-quiet-period-withdrawal');
     } else if(e.eventType==='reconciliation') {
       const bounds=monthBounds(e.month);
       const anchor=(id,date)=>seen.find(x=>x.eventId===id&&x.eventType==='balance-snapshot'&&x.accountId===e.accountId&&x.effectiveDate===date);

@@ -1804,7 +1804,7 @@ test('redesigned shell keeps one connect panel, one save action per mode, and a 
   const months = h.get('home-trend-months').children;
   assert.equal(months.length, 6);
   assert.deepEqual(months.map(item => item.children[0].dataset.month), ['2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12']);
-  assert.match(h.get('home-trend-context').textContent, /USD · All accounts\. Known transactions only, possibly partial\. A gap means no data, not zero\./);
+  assert.match(h.get('home-trend-context').textContent, /USD · All accounts\. Imported transactions, labelled Checked when bank balances confirm them and Partial otherwise\. A gap means no data, not zero\./);
   // Categories: a ranked legend, inspected in place, then opened in Activity on request.
   const legend = h.get('category-legend').children.map(item => item.children[0]);
   assert.ok(legend.length > 1, 'the month has spending categories');

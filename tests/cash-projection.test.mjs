@@ -61,11 +61,13 @@ test('large rows that do not recur are suggested as one-offs, and only an explic
   assert.deepEqual(restored.average, projection.average);
 });
 
-test('an unreconciled month blocks the projection and says which account and month', () => {
-  const projection = buildCashProjection({ledger:fixture({reconcileSavings:['2026-08', '2026-10']}).ledger, today:TODAY});
+test('an unchecked month blocks the projection and says which account and month', () => {
+  // Savings has balances only on July 31 and August 31, so no balance check reaches September or October.
+  const projection = buildCashProjection({ledger:fixture({reconcileSavings:['2026-08']}).ledger, today:TODAY});
   assert.equal(projection.status, 'blocked');
   assert.equal(projection.blocker, 'coverage');
-  assert.deepEqual(projection.missing.map(item => [item.name, item.month, item.state]), [['Invented savings', '2026-09', 'imported']]);
+  assert.deepEqual(projection.missing.map(item => [item.name, item.month, item.state]),
+    [['Invented savings', '2026-09', 'imported'], ['Invented savings', '2026-10', 'imported']]);
   assert.equal(projection.projection, undefined);
   // An exclusion cannot bypass the gate.
   const {ledger, activityFor} = fixture({reconcileSavings:['2026-08']});

@@ -2,6 +2,7 @@
    Each block reads one period report and never filters another block. Every
    selection inspects in place; only an explicit button navigates. */
 import {getHistoricalMonthlySummaryView} from './historical-monthly-summary.mjs';
+import {monthCheckReader} from './financial-position.mjs';
 import {buildPeriodReport, periodKind, stepPeriod, sourceTag, shareOf, signOf, subtractExact, negateExact, addExact,
   NO_CATEGORY, NOT_BROKEN_DOWN, currentMonth} from './home-period-report.mjs';
 
@@ -20,7 +21,7 @@ const percent = value => value >= 10 || value === 0 ? `${Math.round(value)}%` : 
 
 export function mountHomeDashboard({document, $, node, money, monthLabel, shortMonth, today = () => currentMonth(),
   onChoosePeriod = () => {}, onOpenMonth = null, onOpenCategory = null}) {
-  let current = null, history = null, load = null, selection = null, report = null;
+  let current = null, history = null, load = null, selection = null, report = null, checks = null;
   let chosenColumn = null, chosenCategory = null, smallerOpen = false;
   const svg = tag => document.createElementNS?.(SVG, tag) ?? null;
 
@@ -229,7 +230,7 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
     }
     const {rows, refunds, whole} = categoryRows();
     const {summary} = report;
-    const transactionMonths = summary.sources.filter(s => ['Reconciled', 'Partial'].includes(s.tag)).reduce((n, s) => n + s.count, 0);
+    const transactionMonths = summary.sources.filter(s => ['Reconciled', 'Checked', 'Partial'].includes(s.tag)).reduce((n, s) => n + s.count, 0);
     const historyMonths = summary.dataMonths - transactionMonths;
     $('categories-meta').textContent = !summary.dataMonths ? periodTitle(report.period)
       : [periodTitle(report.period), historyMonths ? `${historyMonths} history ${historyMonths === 1 ? 'month' : 'months'}` : '',
@@ -339,7 +340,8 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
 
   function draw() {
     const {reader, view, period} = selection;
-    report = buildPeriodReport({history, view, reader, period, today:today()});
+    checks ??= monthCheckReader(current);
+    report = buildPeriodReport({history, view, reader, period, today:today(), checkedMonth:checks});
     drawPeriodBar(period, report.bounds);
     drawSummary(view);
     drawCategories();
@@ -355,7 +357,7 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
       selection = {reader, view, period, key};
       if (ledger === current) { if (history) draw(); else drawPeriodBar(period, null); return; }
       const request = {};
-      load = request; current = ledger; history = null; report = null;
+      load = request; current = ledger; history = null; report = null; checks = null;
       if (!ledger.historicalSummaryBatches?.length) { history = []; draw(); return; }
       drawPeriodBar(period, null);
       $('summary-scope').textContent = 'Checking historical evidence…';
@@ -375,7 +377,7 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
     /** The months and years the period bar can reach, once the report exists. */
     get bounds() { return report?.bounds ?? null; },
     clear() {
-      load = null; current = null; history = null; selection = null; report = null;
+      load = null; current = null; history = null; selection = null; report = null; checks = null;
       chosenColumn = null; chosenCategory = null; smallerOpen = false;
       for (const id of ['summary-cards', 'summary-empty', 'home-trend-months', 'home-trend-readout', 'category-donut', 'category-legend', 'category-readout', 'category-total']) $(id).replaceChildren();
       for (const id of ['home-trend-context', 'categories-meta', 'period-title']) $(id).textContent = '';
