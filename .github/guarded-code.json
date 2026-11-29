@@ -22,7 +22,8 @@
         "full-snapshot-google-ui-scenarios",
         "full-snapshot-seeding-ui",
         "production-app-flow"
-      ]
+      ],
+      "manual": "Release only. Before each versioned minor release, run the Google account and folder section in docs/RELEASE_VERIFICATION.md. No per-PR manual check."
     },
     "session-privacy": {
       "name": "Session ownership and financial-data privacy",
@@ -57,7 +58,8 @@
         "session-write-guard-race",
         "app-diagnostics",
         "error-reporting"
-      ]
+      ],
+      "manual": "Release only. Before each versioned minor release, run the session ownership and privacy section in docs/RELEASE_VERIFICATION.md. No per-PR manual check."
     },
     "verified-storage": {
       "name": "Database open, verified save, recovery and storage limits",
@@ -103,7 +105,8 @@
         "transaction-protocol",
         "canonical-workspace-session",
         "session-coordination"
-      ]
+      ],
+      "manual": "Release only. Before each versioned minor release, run the interrupted save and recovery section in docs/RELEASE_VERIFICATION.md. Run the limits and provider cost section when that release changes those assumptions. No per-PR manual check."
     },
     "backup-restore": {
       "name": "Encrypted backup and restore to a new database",
@@ -133,7 +136,8 @@
         "production-app-flow",
         "full-snapshot-backup-session",
         "full-snapshot-backup-ui"
-      ]
+      ],
+      "manual": "Release only. Before each versioned minor release, run the encrypted backup and restore section in docs/RELEASE_VERIFICATION.md. No per-PR manual check."
     }
   },
   "controlPaths": [
