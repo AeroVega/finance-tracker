@@ -2347,6 +2347,69 @@ test('Rules run first to last, move, turn off, delete in one tap, and come back 
   assert.equal(h.get('rule-preview-list').children.length, 12);
 });
 
+test('Rules can be searched and filtered without changing run order or positions', async () => {
+  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#categories');
+  h.get('category-add-name').value = 'Rule filter category'; await h.get('category-add-name').emit('input');
+  await h.click('category-add');
+  await h.navigate('#rules');
+  const checkingName = recipe.ledger.accounts.find(account => account.accountId === recipe.accounts.checking).displayName;
+  const savingsName = recipe.ledger.accounts.find(account => account.accountId === recipe.accounts.savings).displayName;
+  const makeRule = async ({description, category, kind = 'spending', account}) => {
+    await h.click('rule-new');
+    h.get('rule-contains').value = description; await h.get('rule-contains').emit('input');
+    await h.choose('rule-kind', kind);
+    if (category) await h.choose('rule-category', category);
+    if (account) {
+      const label = h.get('rule-accounts').children.find(item => item.children[1].textContent === account);
+      assert.ok(label, `Missing account ${account}`);
+      label.children[0].checked = true; await label.children[0].emit('change');
+    }
+    await h.click('rule-save');
+    if (!h.get('rule-preview').hidden) await h.click('rule-preview-cancel');
+  };
+  await makeRule({description:'Invented coffee', category:'fees-and-interest', account:checkingName});
+  await makeRule({description:'Invented books', category:'paycheck', kind:'income', account:savingsName});
+  await makeRule({description:'Unmatched invented description', category:'rule-filter-category', account:checkingName});
+
+  h.get('rules-search').value = 'fees and interest'; await h.get('rules-search').emit('input');
+  assert.equal(h.get('rule-list').children.length, 1);
+  assert.match(text(h.get('rule-list').children[0]), /1\. Description contains "Invented coffee"/);
+  h.get('rules-search').value = 'Invented coffee'; await h.get('rules-search').emit('input');
+  assert.equal(h.get('rule-list').children.length, 1, 'search includes description text');
+  h.get('rules-search').value = savingsName; await h.get('rules-search').emit('input');
+  assert.equal(h.get('rule-list').children.length, 1, 'search includes account names');
+  h.get('rules-search').value = ''; await h.get('rules-search').emit('input');
+
+  await h.choose('rules-category-filter', 'fees-and-interest');
+  assert.equal(h.get('rule-list').children.length, 1);
+  await h.choose('rules-category-filter', '');
+  await h.choose('rules-type-filter', 'income');
+  assert.equal(h.get('rule-list').children.length, 1);
+  assert.match(text(h.get('rule-list').children[0]), /2\. Description contains "Invented books"/);
+  await h.choose('rules-type-filter', '');
+  await h.choose('rules-account-filter', recipe.accounts.savings);
+  assert.equal(h.get('rule-list').children.length, 1);
+  assert.match(text(h.get('rule-list').children[0]), /2\. Description contains "Invented books"/);
+  await h.choose('rules-account-filter', '');
+
+  const off = h.get('rule-list').children[0].children[1].children.find(button => button.textContent === 'Turn off');
+  await off.click();
+  await h.navigate('#categories');
+  await button(categoryRow(h, 'spending', 'Rule filter category'), 'Delete').click();
+  await h.navigate('#rules');
+  await h.choose('rules-status-filter', 'category-deleted');
+  assert.equal(h.get('rule-list').children.length, 1);
+  assert.match(text(h.get('rule-list').children[0]), /3\. Description contains "Unmatched invented description".*category was deleted/);
+  await h.choose('rules-status-filter', '');
+  await h.choose('rules-status-filter', 'off');
+  assert.equal(h.get('rule-list').children.length, 1);
+  assert.match(text(h.get('rule-list').children[0]), /1\. Description contains "Invented coffee".*Off/);
+  await h.choose('rules-status-filter', 'no-matches');
+  assert.equal(h.get('rule-list').children.length, 1);
+  assert.match(text(h.get('rule-list').children[0]), /2\. Description contains "Invented books".*No transaction that needs review matches/);
+  assert.equal(h.get('rule-filter-empty').hidden, true);
+});
+
 test('an inline transfer decision names the other account and links the matching row', async () => {
   const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', '2025-12'); await h.navigate('#transactions');
   await h.choose('review-only', true);
