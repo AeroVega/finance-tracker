@@ -17,6 +17,7 @@ export const periodKind = period => period === '' ? 'lifetime' : isYearPeriod(pe
 
 export const SOURCES = Object.freeze({
   reconciled:'Reconciled transaction detail',
+  checked:'Checked against bank balances',
   workbook:'Workbook-reported summary',
   manual:'Manually recorded summary',
   partial:'Known transactions · possibly incomplete',
@@ -25,7 +26,7 @@ export const SOURCES = Object.freeze({
 });
 // Short, honest labels for each month's evidence. The full source stays in the
 // accessible name and the readout.
-const SOURCE_TAGS = {[SOURCES.reconciled]:'Reconciled', [SOURCES.workbook]:'Reported', [SOURCES.manual]:'Manual',
+const SOURCE_TAGS = {[SOURCES.reconciled]:'Reconciled', [SOURCES.checked]:'Checked', [SOURCES.workbook]:'Reported', [SOURCES.manual]:'Manual',
   [SOURCES.partial]:'Partial', [SOURCES.none]:'No data', [SOURCES.incomparable]:'Not comparable'};
 export const sourceTag = source => SOURCE_TAGS[source] ?? 'Unknown';
 /** Merge keys for the two kinds of spending that have no category. */
@@ -82,7 +83,7 @@ function historyCurrency(row) {
 }
 
 /** Resolve which evidence applies to this account scope. Months are filled later. */
-export function evidenceBasis({history, view}) {
+export function evidenceBasis({history, view, checkedMonth = null}) {
   const {accountId} = view.scope;
   const selected = view.accounts.find(account => account.accountId === accountId);
   const belongs = row => !accountId || (row.record.scope?.kind === 'accounts' &&
@@ -98,13 +99,13 @@ export function evidenceBasis({history, view}) {
       ? scope.accountIds.map(id => view.accounts.find(account => account.accountId === id)?.displayName ?? 'Unmatched account').join(', ')
       : scope?.kind === 'aggregate' ? 'Workbook history and imported activity' : 'Workbook scope unknown';
     return {currency, accountId, history:new Map(matching.map(row => [row.month, row])), anchorScope:historyScope(anchor),
-      firstMonth:matching[0].month, context:`${currency} · ${names}. One source per month. Months after the history use imported activity, labelled partial.`};
+      firstMonth:matching[0].month, checkedMonth, context:`${currency} · ${names}. One source per month. Months after the history use imported activity, labelled Checked when bank balances confirm it and Partial otherwise.`};
   }
   const currencies = [...new Set((selected ? [selected] : view.accounts).map(account => account.currency))];
   if (currencies.length > 1) return {currency:null, context:'Choose one account to compare months. Different currencies are not combined.'};
   if (!currencies[0]) return {currency:null, context:'No dated monthly evidence for this account selection. Missing values are not zero.'};
-  return {currency:currencies[0], accountId, history:new Map(), anchorScope:null, firstMonth:null,
-    context:`${currencies[0]} · ${accountName}. Known transactions only, possibly partial. A gap means no data, not zero.`};
+  return {currency:currencies[0], accountId, history:new Map(), anchorScope:null, firstMonth:null, checkedMonth,
+    context:`${currencies[0]} · ${accountName}. Imported transactions, labelled Checked when bank balances confirm them and Partial otherwise. A gap means no data, not zero.`};
 }
 
 function transactionCategories(reader, month, basis, spending) {
@@ -144,7 +145,7 @@ export function resolveMonth({basis, reader}, month) {
   }
   const values = reader.monthlyReport({month, currency:basis.currency, accountId:basis.accountId});
   if (values.income === null && values.spending === null) return gap(SOURCES.none);
-  return {month, source:SOURCES.partial, income:values.income, spending:values.spending, cash:values.cash ?? null,
+  return {month, source:basis.checkedMonth?.(month, basis.accountId ?? '') ? SOURCES.checked : SOURCES.partial, income:values.income, spending:values.spending, cash:values.cash ?? null,
     categories:values.spending === null ? [] : transactionCategories(reader, month, basis, values.spending)};
 }
 export const hasData = row => row.income !== null || row.spending !== null;
@@ -157,7 +158,7 @@ export function summarizeRows(rows) {
   for (const row of data) {
     income = sumNullable(income, row.income); spending = sumNullable(spending, row.spending); cash = sumNullable(cash, row.cash);
     sources.set(sourceTag(row.source), (sources.get(sourceTag(row.source)) ?? 0) + 1);
-    const transactions = row.source === SOURCES.reconciled || row.source === SOURCES.partial;
+    const transactions = [SOURCES.reconciled, SOURCES.checked, SOURCES.partial].includes(row.source);
     for (const item of row.categories) {
       const total = categories.get(item.key) ?? {key:item.key, label:item.label, categoryId:null, spending:'0', count:0, workbookMonths:0};
       total.spending = addExact(total.spending, item.spending);
@@ -208,8 +209,8 @@ function comparisonMonths(period, rows) {
 }
 
 /** Resolve a period for Home: figures, categories, a comparison and the trend. */
-export function buildPeriodReport({history, view, reader, period, today}) {
-  const basis = evidenceBasis({history, view});
+export function buildPeriodReport({history, view, reader, period, today, checkedMonth = null}) {
+  const basis = evidenceBasis({history, view, checkedMonth});
   const bounds = periodBounds({basis, view, today});
   const memo = new Map();
   const month = value => { if (!memo.has(value)) memo.set(value, resolveMonth({basis, reader}, value)); return memo.get(value); };

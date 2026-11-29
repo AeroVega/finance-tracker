@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyPlanningEvent} from '../js/planning.mjs';
+import {applyPositionEvent} from '../js/financial-position.mjs';
 import {buildCashProjection, qualifyingMonths} from '../js/cash-projection.mjs';
 import {planningLedger} from './helpers/planning-fixture.mjs';
 
@@ -61,11 +62,13 @@ test('large rows that do not recur are suggested as one-offs, and only an explic
   assert.deepEqual(restored.average, projection.average);
 });
 
-test('an unreconciled month blocks the projection and says which account and month', () => {
-  const projection = buildCashProjection({ledger:fixture({reconcileSavings:['2026-08', '2026-10']}).ledger, today:TODAY});
+test('an unchecked month blocks the projection and says which account and month', () => {
+  // Savings has balances only on July 31 and August 31, so no balance check reaches September or October.
+  const projection = buildCashProjection({ledger:fixture({reconcileSavings:['2026-08']}).ledger, today:TODAY});
   assert.equal(projection.status, 'blocked');
   assert.equal(projection.blocker, 'coverage');
-  assert.deepEqual(projection.missing.map(item => [item.name, item.month, item.state]), [['Invented savings', '2026-09', 'imported']]);
+  assert.deepEqual(projection.missing.map(item => [item.name, item.month, item.state]),
+    [['Invented savings', '2026-09', 'imported'], ['Invented savings', '2026-10', 'imported']]);
   assert.equal(projection.projection, undefined);
   // An exclusion cannot bypass the gate.
   const {ledger, activityFor} = fixture({reconcileSavings:['2026-08']});
@@ -78,4 +81,18 @@ test('an unreconciled month blocks the projection and says which account and mon
 test('without checking or savings accounts there is nothing to project', () => {
   const {ledger} = planningLedger({accounts:[{key:'card', type:'credit-card'}], coverage:{}, rows:[]});
   assert.deepEqual([buildCashProjection({ledger, today:TODAY}).status, buildCashProjection({ledger, today:TODAY}).blocker], ['blocked', 'no-cash-accounts']);
+});
+
+test('two bank balances around the window start the projection without month-end statements', () => {
+  const {ledger, ids} = fixture({reconcileSavings:[]});
+  let next = ledger, k = 0;
+  const add = command => { next = applyPositionEvent(next, {commandId:`bank-${++k}`, accountId:ids.savings, ...command},
+    {now:'2026-11-20T12:00:00.000Z', idFactory:() => `00000000-0000-4000-a000-${String(k).padStart(12, '0')}`}); };
+  add({type:'balance-snapshot', effectiveDate:'2026-07-31', amountText:'5000.00', basis:'statement', source:{kind:'statement', reference:'Invented July statement'}});
+  add({type:'balance-snapshot', effectiveDate:'2026-11-15', amountText:'6500.00', basis:'manual', source:{kind:'manual', reference:'Invented app balance'}});
+  // Nothing happened in savings between the October file and the app balance.
+  add({type:'quiet-period', start:'2026-11-01', end:'2026-11-15', source:{kind:'manual', reference:'No transactions on these days'}});
+  const projection = buildCashProjection({ledger:next, today:TODAY});
+  assert.equal(projection.status, 'ready');
+  assert.equal(projection.startBalance, '7300.00');
 });

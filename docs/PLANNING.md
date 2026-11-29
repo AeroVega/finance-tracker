@@ -50,8 +50,8 @@ For a month, each category's target is the latest appended `budget-target` recor
 `buildCashProjection` uses the combined balance of checking and savings accounts. An account closed before the window is left out.
 
 1. **Window.** The three most recent completed calendar months before today's month.
-2. **Gate.** Every included account needs a reconciled account-month (`coverageState` is `reconciled`) for each month in the window. Otherwise the result is `blocked` and lists each missing account and month with its coverage state. No exclusion or other input bypasses the gate. Accounts in more than one currency also block the projection.
-3. **Start.** The sum of the reconciled closing balances on the last day of the window.
+2. **Gate.** Every included account needs a complete account-month (`coverageState` is `reconciled`, shown as Checked) for each month in the window. A month-end reconciliation or matching [balance checks](FINANCIAL_POSITION.md#balance-check-for-checking-savings-and-credit-cards) complete a month. Otherwise the result is `blocked` and lists each missing account and month with its coverage state. No exclusion or other input bypasses the gate. Accounts in more than one currency also block the projection.
+3. **Start.** The sum of the closing balances on the last day of the window: the reconciliation's closing balance, or the exact balance inside a matching balance check (`balanceOnDate` in `js/balance-check.mjs`).
 4. **Flows.** Posted or corrected activities in included accounts, dated by posted date. A refund is dated by its posted date only. A transfer whose linked counterpart is also an included account is left out. Card payments, loan payments and transfers to investment accounts stay in as outflows.
 5. **Average.** In and out are averaged over the three months, after leaving out excluded activities. The result is rounded half away from zero to cents.
 6. **Projection.** Month-end balances for today's month and the next two months: the start plus the average net flow, once per month. Activity already recorded this month is not used.

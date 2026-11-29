@@ -1,19 +1,19 @@
 # Mobile and tablet workspace design
 
-> **Superseded presentation:** the [interface design](DESIGN.md) replaces this document's visual and navigation decisions (four tabs, one save bar, Import as its own page). The mounted-page architecture and safeguards described here still apply.
+> **Superseded presentation:** the [interface design](../DESIGN.md) replaces this document's visual and navigation decisions (four tabs, one save bar, Import as its own page). The mounted-page architecture and safeguards described here still apply.
 
 The owner requested a design rethink within [PR38](https://github.com/AeroVega/finance-tracker/pull/38),
 after its Apple web app foundation. This changes presentation and navigation
 interactions. The canonical financial model, storage contracts, explicit save,
 uncertain-outcome blocking and synthetic-only limits remain in force.
 
-The subsequent [adversarial review](archive/PROBES_AND_PR_REPORTS.md) retains this
+The subsequent [adversarial review](../archive/PROBES_AND_PR_REPORTS.md) retains this
 design and repairs unfinished-editor transitions, posting-status clarity,
 route scrolling and short-window editing space. The results below describe
-the initial redesign; [project status](PROJECT_STATUS.md) has current checks.
+the initial redesign; [project status](../PROJECT_STATUS.md) has current checks.
 
 For the later owner-confirmed Home dashboard and investigation direction, see
-[Visualization and investigation design](VISUALIZATION_AND_INVESTIGATION_DESIGN.md).
+[Visualization and investigation design](../VISUALIZATION_AND_INVESTIGATION_DESIGN.md).
 That handoff describes design intent, not implemented chart behavior.
 
 ## Research and choice
@@ -92,8 +92,8 @@ pass. The complete extended suite passes 2,003/2,003 on Node 24.22.1 in 350.519
 seconds, with no failures, skips or cancellations. Focused controller/routing
 checks pass 76/76. Source syntax, documentation, opaque icon dimensions and
 anonymous subpath delivery pass. Current results are recorded in
-[project status](PROJECT_STATUS.md). The earlier
-foundation's results in [Apple web app UI](APPLE_WEB_APP.md) describe its own
+[project status](../PROJECT_STATUS.md). The earlier
+foundation's results in [Apple web app UI](../APPLE_WEB_APP.md) describe its own
 revision, not this redesign. Chromium checks cannot establish physical iOS
 keyboard behavior, Safari tinting, VoiceOver, iPad window-control overlap or
 Home Screen launch appearance. Those remain **Unverified**. No merge, deployment

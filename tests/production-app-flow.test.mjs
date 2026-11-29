@@ -95,7 +95,7 @@ async function importCsv(h,accountId,csv=RAW_CSV){
  const container=one(n=>n.className==='provider-import-coverage');
  for(const [field,value] of [['start','2026-01-01'],['end','2026-01-31']])await container.emit('change',{target:{dataset:{field},value}});
  await container.emit('click',{target:{dataset:{action:'confirm'},closest(){return this;}}});
- const stage=one(n=>n.textContent==='Stage import for review');assert.equal(stage.disabled,false);await stage.emit('click');
+ const stage=one(n=>n.textContent==='Import transactions');assert.equal(stage.disabled,false);await stage.emit('click');
  await rerender(h);
 }
 const manifestOf=http=>http.json([...http.files.values()].find(f=>f.metadata.name===FULL_SNAPSHOT_MANIFEST_NAME).metadata.id);

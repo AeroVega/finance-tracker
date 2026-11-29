@@ -4,7 +4,8 @@ const pages = {
   overview: {title:'Home', description:'Money in and out, and what needs your attention.', group:'overview', period:true},
   import: {title:'Import', description:'Add a Wells Fargo, SoFi or Fidelity CSV. The file is read on this device.', group:'overview'},
   transactions: {title:'Activity', description:'Find, filter and inspect transactions.', group:'transactions', period:true},
-  reconciliation: {title:'Reconcile', description:'Check a month against its opening and closing balances.', group:'transactions', period:true},
+  // Investment and loan statements; checking, savings and cards use the balance check in Accounts.
+  reconciliation: {title:'Statement check', description:'Check an investment or loan month against its statement.', group:'position', period:true},
   categories: {title:'Categories', description:'Add, rename, nest and delete the categories you file transactions under.', group:'transactions'},
   rules: {title:'Rules', description:'File transactions that need review by their description, first rule first.', group:'transactions'},
   'activity-detail': {title:'Transaction', description:'Inspect the evidence before making a change.', group:'transactions'},
@@ -17,7 +18,7 @@ const pages = {
   migration: {title:'History migration', description:'Move the old workbook’s monthly history in, one year at a time.', group:'storage'}
 };
 const primary = ['overview', 'transactions', 'position', 'planning', 'storage'];
-const secondary = {transactions:['transactions', 'reconciliation', 'categories', 'rules']};
+const secondary = {transactions:['transactions', 'categories', 'rules']};
 // Retired page names that still resolve, so saved links and history keep working.
 // #review opens Activity with the Needs review filter on; #holdings opens an
 // investment account's detail, where holdings now live.
@@ -70,7 +71,7 @@ export function createWorkspacePages({document, window, onNavigate = () => {}, o
     $('scope-position-title').hidden = !info.date;
     $('scope-help').textContent = info.date
       ? 'Account and date apply to balances and holdings. The activity period is separate.'
-      : 'Account and period apply to Home, Activity and Reconcile. Search and filters change rows only.';
+      : 'Account and period apply to Home and Activity. Search and filters change rows only.';
     if (focus) $(target === 'account' ? 'account-title' : 'page-title').focus({preventScroll:true});
     window.scrollTo?.({top:scrollPositions.get(target) || 0, behavior:'instant'});
   }

@@ -23,6 +23,7 @@ When documents disagree, resolve it at the source instead of adding another summ
 | [Open product decisions](PRODUCT_OPEN_DECISIONS.md) | Unresolved owner and product choices |
 | [Architecture decisions](ARCHITECTURE_DECISIONS.md) | Technical decision record and rationale |
 | [Data sources](DATA_SOURCES.md) | Research on financial data sources and import strategy |
+| [Onboarding review, 2026-11-29](ONBOARDING_REVIEW_2026-11-29.md) | Why the daily workflow feels heavy, and the simplification plan behind goal 6 in Next steps |
 
 ## Financial behavior
 
@@ -63,7 +64,7 @@ When documents disagree, resolve it at the source instead of adding another summ
 | [Design](DESIGN.md) | Current navigation, tokens, components and the Activity surface |
 | [Product summary](PRODUCT.md) | Short product record for design tooling; links to the authorities above |
 | [Canonical main workspace](CANONICAL_MAIN_WORKSPACE.md) | Ledger workflow, corrections and workspace checks |
-| [Mobile UI design](MOBILE_UI_DESIGN.md), [mobile workspace pages](MOBILE_WORKSPACE_PAGES.md), [Apple web app](APPLE_WEB_APP.md) | Mounted-page architecture and device behavior. Visual decisions are superseded by Design. |
+| [Apple web app](APPLE_WEB_APP.md) | Home Screen installation and device behavior |
 | [Visualization and investigation design](VISUALIZATION_AND_INVESTIGATION_DESIGN.md) | Owner-confirmed direction for future charts, not an implementation contract |
 | [Success metrics](SUCCESS_METRICS.md) | Tab-local summary of the last successful storage action |
 

@@ -87,7 +87,7 @@ export function mountHistoricalMonthlySummaryWorkflow({
   const pageStatus = el('p','',{id:'historical-review-range',role:'status',class:'field-help'});
   const prev = button('historical-prev','Previous records','historical-review-range');
   const next = button('historical-next','Next records','historical-review-range');
-  const stage = button('historical-summary-stage','Stage reviewed summaries','historical-stage-help');
+  const stage = button('historical-summary-stage','Add reviewed summaries','historical-stage-help');
   const stageHelp = el('p','',{id:'historical-stage-help',class:'field-help'});
   const reviewStatus = el('p','',{id:'historical-stage-status',role:'status',tabindex:'-1',class:'field-help'});
   const historyStatus = el('p','',{id:'historical-saved-status',role:'status',class:'field-help'});
@@ -102,14 +102,14 @@ export function mountHistoricalMonthlySummaryWorkflow({
   const confirm = el('input','',{id:'historical-reconcile-confirm',type:'checkbox'});
   const confirmWrap = el('label','',{class:'historical-confirm'});
   confirmWrap.append(confirm,el('span','I reviewed the entire month for the listed accounts and currency. The records match the source scope and all relevant reviews are settled.'));
-  const reconcile = button('historical-reconcile-stage','Stage complete reconciliation','historical-reconcile-help');
+  const reconcile = button('historical-reconcile-stage','Record reconciliation','historical-reconcile-help');
   const actions = (...items) => {
     const wrap = el('div','',{class:'storage-actions'});
     wrap.append(...items);
     return wrap;
   };
   root.replaceChildren(
-    el('p','Choose an invented, normalized monthly-summary JSON file. This does not open Excel workbooks or upload the source file. Preview and review stay in this tab. Leaving Storage clears unstaged file reviews. Use the workspace save action after staging.',{id:'historical-summary-input-help',class:'field-help'}),
+    el('p','Choose an invented, normalized monthly-summary JSON file. This does not open Excel workbooks or upload the source file. Preview and review stay in this tab. Leaving More clears file reviews you have not added. Choose Save after adding them.',{id:'historical-summary-input-help',class:'field-help'}),
     fileLabel,file,actions(previewButton,discard),previewHelp,previewStatus,findings,rows,
     actions(prev,next),pageStatus,actions(stage),stageHelp,reviewStatus,
     el('h4','Historical months in this workspace'),historyStatus,
@@ -138,17 +138,17 @@ export function mountHistoricalMonthlySummaryWorkflow({
     }).length;
     const selectedMonths = required.filter(row => decisions.get(row.recordIndex)?.action === 'accept').map(row => row.record.month);
     const duplicateMonth = new Set(selectedMonths).size !== selectedMonths.length;
-    const disabledText = fileBlocked || unavailable || (staging ? 'Wait for staging to finish.' : !preview ? 'Preview a file and review its records first.'
+    const disabledText = fileBlocked || unavailable || (staging ? 'Wait for the current change to finish.' : !preview ? 'Preview a file and review its records first.'
       : !required.length ? 'The file has no eligible records.'
       : unresolved ? 'Choose an action and enter a reason for every eligible record.'
       : duplicateMonth ? 'Accept at most one source record per month. Exclude the other candidates.'
-      : !selectedMonths.length ? 'Accept at least one workbook summary to stage this batch.' : '');
+      : !selectedMonths.length ? 'Accept at least one workbook summary to add this batch.' : '');
     stage.disabled = Boolean(disabledText);
-    stageHelp.textContent = disabledText || 'Stages your decisions in this tab. It does not save or upload the file.';
+    stageHelp.textContent = disabledText || 'Adds your decisions to this tab’s unsaved changes. It does not save or upload the file.';
     const month = viewRows.find(row => row.month === historyMonth.value);
     const blockers = month?.reasons.filter(item => !['no-explicit-completeness-review','reconciliation-evidence-stale'].includes(item)) ?? [];
     const canReconcile = month?.record?.scope?.kind === 'accounts' && month.source !== 'transactions' && !blockers.length;
-    const blocked = unavailable || (staging ? 'Wait for staging to finish.' : !month ? 'Select a month with a reviewed historical summary.'
+    const blocked = unavailable || (staging ? 'Wait for the current change to finish.' : !month ? 'Select a month with a reviewed historical summary.'
       : month.source === 'transactions' ? 'Transaction detail already has a current complete reconciliation.'
       : blockers.length ? reasonText(blockers[0]) + ' The workbook summary remains the source.'
       : !canReconcile ? 'This workbook summary has no comparable account scope. Keep the workbook summary.'
@@ -156,7 +156,7 @@ export function mountHistoricalMonthlySummaryWorkflow({
         ? 'Enter a reason and evidence reference, then confirm complete reconciliation.' : '');
     reason.disabled = evidence.disabled = confirm.disabled = locked || !canReconcile;
     reconcile.disabled = Boolean(blocked);
-    reconcileHelp.textContent = blocked || 'Stages this reconciliation if the ledger evidence supports it. Save explicitly afterward.';
+    reconcileHelp.textContent = blocked || 'Records this reconciliation if the ledger evidence supports it. Save afterward.';
     prev.disabled = staging || reviewPage === 0;
     next.disabled = staging || !preview || (reviewPage + 1) * PAGE_SIZE >= preview.rows.length;
     historyMonth.disabled = !viewRows.length || staging;
@@ -183,7 +183,7 @@ export function mountHistoricalMonthlySummaryWorkflow({
     if (current) card.append(el('p','This month already has an accepted workbook summary. Accepting this record replaces the effective workbook summary and keeps the prior record.'),detail('Inspect existing workbook summary',current.record));
     card.append(breakdownDetails(record),detail('Inspect exact source record and provenance',record));
     if (!eligible) {
-      card.append(el('p','Not eligible for staging. The input record remains visible for review.',{class:'field-help'}));
+      card.append(el('p','Cannot be added. The input record remains visible for review.',{class:'field-help'}));
       return card;
     }
     const id = 'historical-record-' + recordIndex;
@@ -309,7 +309,7 @@ export function mountHistoricalMonthlySummaryWorkflow({
       historyMonth.replaceChildren(el('option','Choose a month',{value:''}),
         ...viewRows.map(row => el('option',row.month,{value:row.month})));
       historyMonth.value = viewRows.some(row => row.month === priorMonth) ? priorMonth : viewRows[0]?.month ?? '';
-      historyStatus.textContent = viewRows.length ? viewRows.length + ' reviewed months in this ledger. The workspace can include staged changes.' : 'No accepted historical summaries in this ledger.';
+      historyStatus.textContent = viewRows.length ? viewRows.length + ' reviewed months in this ledger. The workspace can include unsaved changes.' : 'No accepted historical summaries in this ledger.';
       renderMonth();
     }).catch(() => {
       if (isCurrent()) historyStatus.textContent = 'Historical months could not be shown.';
@@ -362,9 +362,9 @@ export function mountHistoricalMonthlySummaryWorkflow({
         : await stageReconciliation({month:selectedMonth,reason:reason.value.trim(),evidence:evidence.value.trim(),expectedLedger,signal:request.signal});
       if (version !== revision || !isActive()) return;
       const message = result === expectedLedger
-        ? 'Already reviewed. Nothing new was staged.'
-        : source ? 'Historical summaries staged in this tab. Use Save to persist the changes.'
-          : 'Complete reconciliation staged in this tab. Use Save to persist the change.';
+        ? 'Already reviewed. Nothing new was added.'
+        : source ? 'Historical summaries added. Save to keep them.'
+          : 'Reconciliation recorded. Save to keep it.';
       refresh();
       clearConfirmation();
       if (source) clearPreview();
@@ -375,8 +375,8 @@ export function mountHistoricalMonthlySummaryWorkflow({
       if (version === revision && expectedLedger === getLedger() && isActive()) {
         const code = error?.code;
         status.textContent = code === 'operation-in-progress' ? 'Wait for the current storage operation to finish.'
-          : code === 'reopen-before-editing' ? 'Reopen the verified ledger before staging.'
-          : source ? 'Review the file and decisions again. No change was staged.'
+          : code === 'reopen-before-editing' ? 'Reopen the verified ledger before making changes.'
+          : source ? 'Review the file and decisions again. Nothing changed.'
             : 'Complete reconciliation could not be established for this month. The workbook summary remains the source.';
       }
     } finally { stagingRequest = null; staging = false; setStageHelp(); }

@@ -149,7 +149,7 @@ test('main workspace load and local preview cannot connect, persist or silently 
   assert.equal(h.state.writes, 0);
   assert.equal(h.session.size, 0);
   await h.stageAmount();
-  assert.match(h.get('save-state').textContent, /Staged local preview changes/);
+  assert.match(h.get('save-state').textContent, /Unsaved preview changes/);
   assert.equal(h.get('save-ledger').disabled, true);
   assert.equal(h.state.writes, 0);
   assert.equal(h.intervals.size, 0);
@@ -223,7 +223,7 @@ test('detail lazily exposes original evidence and staging requires an explicit l
   assert.equal(h.get('detail-amount').textContent, '-$150.00');
   assert.equal(h.get('save-ledger').disabled, false);
   assert.equal(h.get('save-state').dataset.state, 'dirty');
-  assert.match(h.get('save-state').textContent, /1 staged change/);
+  assert.match(h.get('save-state').textContent, /1 unsaved change/);
   assert.equal(h.state.writes, 0);
   assert.deepEqual(h.modelSession.ledger.activities, recipe.ledger.activities);
   assert.deepEqual(h.modelSession.ledger.observations, recipe.ledger.observations);
@@ -481,7 +481,7 @@ test('filter changes preserve staged draft and a failed reopen preserves the las
   assert.deepEqual(h.modelSession.ledger, proposal);
   assert.equal(h.summary(), summary);
   assert.equal(h.get('filter-count').textContent, count);
-  assert.match(h.get('action-status').textContent, /Your staged changes remain/);
+  assert.match(h.get('action-status').textContent, /Your unsaved changes remain/);
   assert.equal(h.get('save-ledger').disabled, true);
   assert.equal(h.get('stage-correction').disabled, true);
   h.state.snapshotError = false; await h.click('reopen-ledger');
@@ -570,7 +570,7 @@ test('unresolved source preview reports full scoped count and refreshes after re
   await h.choose('account-filter', emptyAccount);
   assert.match(h.get('review-summary').textContent, /0 source observations await a decision/);
   assert.match(text(h.get('review-queue')), /No decisions waiting/);
-  assert.match(text(h.get('review-queue')), /Check account-month coverage/);
+  assert.match(text(h.get('review-queue')), /Check balances against your bank/);
   const rejected = ledger.observations.find(item => item.disposition === 'rejected');
   ledger = applyReviewDecision(ledger, {observationId:rejected.observationId, action:'reject', rationale:'Invented decision from advanced workbench'}, options);
   await h.replaceSavedLedger(ledger); await h.click('reopen-ledger'); await h.choose('month-filter', '2026-01');
@@ -642,7 +642,6 @@ test('financial position is dated separately from activity month and old ledgers
   await h.choose('month-filter', '2025-02');
   assert.match(h.get('scope-position-title').textContent, /As of 2025-01-31/);
   assert.match(text(h.get('position-scope')), /Known net worth\s+Unavailable\s+· partial: a balance is missing/);
-  assert.match(h.get('position-coverage-help').textContent, /2025-02/);
 });
 
 test('synthetic position preview stages balances, resolves contradictory evidence and undoes without storage', async () => {
@@ -674,7 +673,7 @@ test('synthetic position preview stages balances, resolves contradictory evidenc
 });
 
 
-test('balance evidence survives explicit save and independent reopen; reconciliation requires valid anchors', async () => {
+test('balance evidence survives explicit save and independent reopen; the statement page lists investments and loans only', async () => {
   const fixture = await createSyntheticFinancialPosition();
   const h = await workspacePage({ledger:fixture.ledger}); await h.click('open-ledger');
   h.get('position-date').value = fixture.asOf; await h.get('position-date').emit('change');
@@ -688,15 +687,10 @@ test('balance evidence survives explicit save and independent reopen; reconcilia
   await h.click('save-ledger'); await h.click('reopen-ledger');
   assert.deepEqual(h.modelSession.ledger, proposal);
   await h.choose('month-filter', fixture.month);
-  await h.choose('reconcile-account', fixture.accounts.checking);
-  const anchors = h.modelSession.ledger.positionEvents.filter(event => event.eventType === 'balance-snapshot' && event.accountId === fixture.accounts.checking);
-  await h.choose('reconcile-opening', anchors.find(event => event.effectiveDate === '2024-12-31').eventId);
-  await h.choose('reconcile-closing', anchors.find(event => event.effectiveDate === '2025-01-31').eventId);
-  h.get('reconcile-source').value = 'INVENTED independently checked statement'; await h.get('reconcile-source').emit('input');
-  await h.click('stage-reconciliation');
-  assert.equal(h.get('action-status').dataset.kind, 'success');
-  assert.match(text(h.get('position-coverage')), /reconciled complete/);
-  assert.match(h.get('position-coverage-help').textContent, /Not reconciled complete/);
+  assert.equal(h.get('reconcile-account').children.some(option => option.value === fixture.accounts.checking), false);
+  assert.equal(h.get('reconcile-account').children.some(option => option.value === fixture.accounts.mortgage), true);
+  const checking = buildAccountMonthCoverage(h.modelSession.ledger, {month:fixture.month, accountIds:[fixture.accounts.checking]}).accounts[0];
+  assert.equal(checking.complete, true);
   assert.equal(h.state.writes, 1);
 });
 
@@ -806,7 +800,7 @@ test('a new synthetic mortgage can receive dated evidence and undo each stage wi
   h.get('balance-date').value = '2026-06-30'; h.get('balance-amount').value = '50000.00';
   h.get('balance-source').value = 'INVENTED new mortgage statement'; await h.get('balance-source').emit('input'); await h.click('stage-balance');
   await h.choose('account-filter',account.accountId); await h.choose('month-filter','2026-06');
-  assert.match(h.get('position-coverage-help').textContent,/2026-06/);
+  assert.equal(h.get('reconcile-account').children.some(option => option.value === account.accountId), true);
   await h.click('undo-last-change'); await h.click('undo-last-change');
   assert.equal(h.get('action-status').dataset.kind, 'success');
   assert.equal(h.get('account-filter').value, '');
@@ -832,12 +826,11 @@ test('statement declaration is invalidated by account, month and ledger replacem
 test('reconciliation offers only required month-end anchors and explains missing evidence', async () => {
   const fixture = await createSyntheticFinancialPosition();
   const h = await workspacePage({ledger:fixture.ledger}); await h.click('open-ledger');
-  await h.choose('month-filter', '2025-01'); await h.choose('reconcile-account', fixture.accounts.checking);
+  await h.choose('month-filter', '2025-01'); await h.choose('reconcile-account', fixture.accounts.mortgage);
   const byId = new Map(h.modelSession.ledger.positionEvents.map(event => [event.eventId,event]));
   for (const option of h.get('reconcile-opening').children.filter(option => option.value)) assert.equal(byId.get(option.value).effectiveDate,'2024-12-31');
   for (const option of h.get('reconcile-closing').children.filter(option => option.value)) assert.equal(byId.get(option.value).effectiveDate,'2025-01-31');
   assert.match(h.get('reconcile-anchor-help').textContent,/2024-12-31.*2025-01-31/);
-  await h.choose('reconcile-account', fixture.accounts.mortgage);
   assert.match(h.get('reconcile-anchor-help').textContent,/Add.*opening/);
   assert.equal(h.get('stage-reconciliation').disabled,true);
 });
@@ -847,12 +840,14 @@ test('backfill preview stages provisional estimates as one local change',async()
   const institutionId=fixture.ledger.accounts.find(account=>account.accountId===accountId).institutionId;
   let ledger=prepareCanonicalImport(fixture.ledger,{syntheticOnly:true,parsed:{sourceFormat:'sofi-csv-v1',institutionId,fileFingerprint:'INVENTED-BACKFILL-COVERAGE',rowsSeen:0,ignoredCount:0,sourceAccountKeys:['INVENTED-EMPTY-ACCOUNT'],records:[]},accountMappings:{'INVENTED-EMPTY-ACCOUNT':accountId},coverageByAccount:{[accountId]:{start:'2025-01-01',end:'2025-04-15',provenance:'user-confirmed'}}}).ledger;
   const h=await workspacePage({ledger});await h.click('open-ledger');
-  await h.choose('reconcile-account',accountId);
-  h.get('backfill-seed-date').value='2025-04-15';h.get('backfill-seed-amount').value='2200.00';h.get('backfill-seed-source').value='INVENTED current balance';
-  await h.get('backfill-seed-source').emit('input');await h.click('stage-backfill-seed');
-  assert.equal(h.modelSession.ledger.positionEvents.at(-1).effectiveDate,'2025-04-15');
-  assert.equal(h.get('backfill-anchor').value,h.modelSession.ledger.positionEvents.at(-1).eventId);
-  assert.match(text(h.get('balance-backfill-preview')),/provisional month end balances/);
+  await h.choose('balance-account',accountId);
+  h.get('balance-date').value='2025-04-15';h.get('balance-amount').value='2200.00';h.get('balance-source').value='INVENTED current balance';
+  await h.get('balance-source').emit('input');await h.click('stage-balance');
+  const anchor=h.modelSession.ledger.positionEvents.at(-1);
+  assert.equal(anchor.effectiveDate,'2025-04-15');
+  assert.equal(h.get('account-title').textContent,'Invented checking');
+  await h.choose('backfill-anchor',anchor.eventId);await h.click('preview-balance-backfill');
+  assert.match(text(h.get('balance-backfill-preview')),/month-end estimates can be added/);
   assert.match(text(h.get('balance-backfill-preview')),/2025-03-31/);
   await h.click('stage-balance-backfill');
   const estimates=h.modelSession.ledger.positionEvents.filter(event=>event.eventType==='balance-snapshot'&&event.basis==='derived');
@@ -860,6 +855,7 @@ test('backfill preview stages provisional estimates as one local change',async()
   assert.equal(h.modelSession.ledger.positionEvents.filter(event=>event.eventType==='reconciliation').length,fixture.ledger.positionEvents.filter(event=>event.eventType==='reconciliation').length);
   assert.equal(h.modelSession.dirty,true);assert.equal(h.state.writes,0);assert.equal(h.modelSession.canUndo(),true);
   await h.click('undo-last-change');assert.equal(h.modelSession.ledger.positionEvents.some(event=>event.basis==='derived'),false);
+  assert.equal(h.modelSession.ledger.positionEvents.at(-1).effectiveDate,'2025-04-15');
 });
 
 test('holding row add and removal keep keyboard focus in the editor', async () => {
@@ -934,7 +930,7 @@ test('reconciliation scope changes can be cancelled without losing components or
 
 test('anchor guidance handles leap February and December rollover', async () => {
   const h = await workspacePage(); await h.click('preview-position');
-  const account = h.modelSession.ledger.accounts.find(account => account.accountType === 'checking').accountId;
+  const account = h.modelSession.ledger.accounts.find(account => account.accountType === 'mortgage').accountId;
   await h.choose('reconcile-account',account);
   for (const [month,opening,closing] of [['2024-02','2024-01-31','2024-02-29'],['2024-12','2024-11-30','2024-12-31'],['2025-01','2024-12-31','2025-01-31']]) {
     // Inject a legitimate month selection without relying on fixture activity coverage.
@@ -1017,7 +1013,7 @@ test('staged changes persist across pages and explicit save remains available wi
   const h = await workspacePage(); await h.click('open-ledger'); await h.stageAmount('-150.00');
   const proposed = structuredClone(h.modelSession.ledger);
   assert.equal(h.get('draft-bar').hidden, false);
-  assert.match(h.get('draft-summary').textContent, /1 staged change · not saved/);
+  assert.match(h.get('draft-summary').textContent, /1 unsaved change/);
   for (const page of ['#storage','#account','#reconciliation','#overview']) await h.navigate(page);
   assert.deepEqual(h.modelSession.ledger, proposed); assert.equal(h.state.writes, 0);
   await h.click('save-ledger');
@@ -1231,7 +1227,7 @@ test('an account with no activity shows an honest Home empty state and a separat
   assert.match(text(h.get('recent-activities')), /No activity/);
   assert.equal(h.get('attention-count').textContent, '0');
   assert.match(h.get('overview-review-title').textContent, /Coverage still needs separate reconciliation/);
-  assert.match(text(h.get('review-queue')), /Check account-month coverage/);
+  assert.match(text(h.get('review-queue')), /Check balances against your bank/);
   assert.equal(h.state.writes, 0);
 });
 
@@ -1804,7 +1800,7 @@ test('redesigned shell keeps one connect panel, one save action per mode, and a 
   const months = h.get('home-trend-months').children;
   assert.equal(months.length, 6);
   assert.deepEqual(months.map(item => item.children[0].dataset.month), ['2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12']);
-  assert.match(h.get('home-trend-context').textContent, /USD · All accounts\. Known transactions only, possibly partial\. A gap means no data, not zero\./);
+  assert.match(h.get('home-trend-context').textContent, /USD · All accounts\. Imported transactions, labelled Checked when bank balances confirm them and Partial otherwise\. A gap means no data, not zero\./);
   // Categories: a ranked legend, inspected in place, then opened in Activity on request.
   const legend = h.get('category-legend').children.map(item => item.children[0]);
   assert.ok(legend.length > 1, 'the month has spending categories');
@@ -1931,7 +1927,7 @@ test('inline decision stages type and category without leaving the list, then mo
   assert.deepEqual(h.get('quick-type').children.map(option => option.value), ['spending', 'transfer'], 'money out offers only compatible types');
   assert.match(h.get('quick-help').textContent, /Still needs the full view: posting status unknown/);
   h.get('quick-category').value = '__new'; await h.get('quick-category').emit('change');
-  const stage = findText(h.get('quick-review'), node => node.textContent === 'Stage decision');
+  const stage = findText(h.get('quick-review'), node => node.textContent === 'Apply decision');
   assert.equal(stage.disabled, true, 'a new category needs a name');
   const input = findText(h.get('quick-review'), node => node.tagName === 'INPUT' && node.type === 'text');
   input.value = 'Brokerage costs'; await input.emit('input');
@@ -1943,7 +1939,7 @@ test('inline decision stages type and category without leaving the list, then mo
   assert.equal(fee.categoryId, 'brokerage-costs');
   assert.equal(h.modelSession.dirty, true);
   assert.equal(h.state.writes, 0, 'staging never saves');
-  assert.match(h.get('action-status').textContent, /Decision staged locally/);
+  assert.match(h.get('action-status').textContent, /Decision applied/);
   const secondDescription = text(second.children[1]);
   const nextRow = records(h).find(item => text(item.children[1]) === secondDescription);
   assert.equal(h.observed.focused, findText(nextRow, node => node.className === 'decide-button'));
@@ -2005,7 +2001,7 @@ test('inline notes follow the change until edited, and Make a rule opens the rul
   assert.doesNotMatch(note.value, /category/);
   rule.checked = true; await rule.emit('change');
   assert.doesNotMatch(note.value, /later imports/, 'the note records the decision, not the rule');
-  await findText(panel, node => node.textContent === 'Stage decision').click();
+  await findText(panel, node => node.textContent === 'Apply decision').click();
   const fee = getEffectiveActivities(h.modelSession.ledger).find(activity => activity.sourceDescription === 'INVENTED BROKERAGE FEE' && activity.effectiveDate === '2025-12-26');
   assert.deepEqual([fee.activityKind, fee.categoryId ?? null], ['transfer', null]);
   const events = h.modelSession.ledger.events.filter(event => event.activityId === fee.activityId);
@@ -2064,8 +2060,8 @@ test('accounts are grouped by institution and the detail opens on the account an
   assert.equal(cells.length, 12);
   assert.deepEqual(cells.map(cell => cell.dataset.state), [...Array(11).fill('none'), 'reconciled']);
   assert.equal(cells[11].attributes['aria-pressed'], 'true');
-  assert.equal(cells[11].attributes['aria-label'], 'January 2025: Reconciled');
-  assert.match(text(h.get('account-gap')), /January 2025 · Reconciled/);
+  assert.equal(cells[11].attributes['aria-label'], 'January 2025: Checked');
+  assert.match(text(h.get('account-gap')), /January 2025 · Checked/);
   assert.match(text(h.get('account-gap')), /Balance on Jan 31: \$2,200.00 · statement/);
   assert.match(h.get('account-observations').attributes['aria-label'], /Dec 31, 2024 \$1,000.00; Jan 31, 2025 \$2,200.00/);
   // Choosing a month explains it and offers the step that would close the gap.
@@ -2073,7 +2069,7 @@ test('accounts are grouped by institution and the detail opens on the account an
   assert.equal(cells[10].attributes['aria-pressed'], 'true'); assert.equal(cells[11].attributes['aria-pressed'], 'false');
   assert.match(text(h.get('account-gap')), /December 2024 · No data/);
   const steps = h.get('account-gap').children.find(child => child.className === 'gap-actions').children;
-  assert.deepEqual(steps.map(step => step.textContent), ['Import a CSV', 'Add Nov 30 opening balance']);
+  assert.deepEqual(steps.map(step => step.textContent), ['Import a CSV', 'Add the Nov 30 balance']);
   assert.equal(steps[0].className, 'primary-button');
   await steps[1].click();
   assert.equal(h.get('balance-editor').open, true);
@@ -2109,7 +2105,7 @@ test('investment accounts show dated holdings in their detail and #holdings open
   assert.match(text(h.get('account-gap')), /Add Dec 31 opening balance/);
 });
 
-test('a gap with both balance anchors reconciles in Activity for that account and month', async () => {
+test('an investment gap with both balances opens the statement check for that account and month', async () => {
   const fixture = await createSyntheticFinancialPosition();
   const h = await workspacePage({ledger:fixture.ledger}); await h.click('open-ledger');
   h.get('position-date').value = fixture.asOf; await h.get('position-date').emit('change');
@@ -2123,7 +2119,7 @@ test('a gap with both balance anchors reconciles in Activity for that account an
   assert.equal(h.get('account-title').textContent, 'Invented brokerage');
   assert.match(h.get('account-observations').attributes['aria-label'], /Dec 31, 2024 \$4,800\.00; Jan 31, 2025 \$5,000\.00/);
   steps = h.get('account-gap').children.find(child => child.className === 'gap-actions').children;
-  assert.deepEqual(steps.map(step => step.textContent), ['Reconcile January']);
+  assert.deepEqual(steps.map(step => step.textContent), ['Check the January statement']);
   await steps[0].click();
   assert.equal(h.location.hash, '#reconciliation');
   assert.equal(h.get('month-filter').value, '2025-01');
@@ -2207,7 +2203,7 @@ test('History migration page stages a typed year with one confirmation, saves it
   await h.click('migration-stage');
   assert.equal(h.state.writes, 0, 'staging never writes');
   assert.equal(h.modelSession.dirty, true);
-  assert.match(text(h.get('migration-progress-summary')), /0 of 3 months saved\s+· 3 staged, not saved yet/);
+  assert.match(text(h.get('migration-progress-summary')), /0 of 3 months saved\s+· 3 added, not saved yet/);
   await h.click('save-ledger');
   assert.equal(h.state.writes, 1);
   assert.match(text(h.get('migration-progress-summary')), /3 of 3 months saved/);
@@ -2443,7 +2439,7 @@ test('an inline transfer decision names the other account and links the matching
   assert.match(text(row), /Other account not named/);
   await findText(row, node => node.className === 'decide-button').click();
   assert.equal(h.get('quick-type').value, 'transfer');
-  const stage = findText(h.get('quick-review'), node => node.textContent === 'Stage decision');
+  const stage = findText(h.get('quick-review'), node => node.textContent === 'Apply decision');
   assert.equal(stage.disabled, true, 'a transfer needs its other account');
   await h.choose('quick-transfer-account', recipe.accounts.savings);
   const link = h.get('quick-transfer-link');
@@ -2477,4 +2473,31 @@ test('release with an inline decision open clears it without a failure', async (
   assert.equal(h.modelSession.ledger, null);
   assert.deepEqual(h.diagnostics(), [], 'no failure report after release');
   assert.doesNotMatch(h.get('action-status').textContent, /failed|check/i);
+});
+
+test('the balance check shows each check, and a gap can be declared as days with no transactions', async () => {
+  const fixture = await createSyntheticFinancialPosition();
+  const h = await workspacePage({ledger:fixture.ledger}); await h.click('open-ledger');
+  h.get('position-date').value = '2025-03-31'; await h.get('position-date').emit('change');
+  await accountRow(h, 'Invented checking').click();
+  assert.equal(h.get('balance-check').hidden, false);
+  assert.equal(h.get('balance-check-summary').textContent, 'Checked Jan 1, 2025 to Jan 31, 2025');
+  assert.match(text(h.get('balance-check-list')), /Matches/);
+  // A bank balance two months later: no import covers February and March.
+  await h.choose('balance-account', fixture.accounts.checking);
+  h.get('balance-date').value = '2025-03-31'; h.get('balance-amount').value = '2200.00'; await h.get('balance-amount').emit('input');
+  assert.equal(h.get('stage-balance').disabled, false, 'a note is optional');
+  await h.click('stage-balance');
+  assert.equal(h.modelSession.ledger.positionEvents.at(-1).source.reference, 'Statement balance');
+  assert.equal(h.get('balance-check-summary').textContent, '1 of 2 checks match');
+  assert.match(text(h.get('balance-check-list')), /No import covers Feb 1, 2025 to Mar 31, 2025/);
+  const find = (element, label) => element.textContent === label ? element : element.children.map(child => find(child, label)).find(Boolean);
+  await find(h.get('balance-check-list'), 'No transactions on these days').click();
+  const quiet = h.modelSession.ledger.positionEvents.at(-1);
+  assert.deepEqual([quiet.eventType, quiet.start, quiet.end], ['quiet-period', '2025-02-01', '2025-03-31']);
+  assert.equal(h.get('balance-check-summary').textContent, 'Checked Jan 1, 2025 to Mar 31, 2025');
+  assert.match(text(h.get('balance-check-quiet')), /Feb 1, 2025 to Mar 31, 2025/);
+  await h.click('draft-undo');
+  assert.equal(h.get('balance-check-summary').textContent, '1 of 2 checks match');
+  assert.equal(h.state.writes, 0);
 });

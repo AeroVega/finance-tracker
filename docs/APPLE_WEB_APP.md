@@ -2,7 +2,7 @@
 
 The main workspace follows the relevant recipes in Joe Bell's
 [apple-web-app skill](https://github.com/joe-bell/skills/tree/main/skills/apple-web-app).
-The [mobile and tablet redesign](MOBILE_UI_DESIGN.md) builds on this foundation
+The [mobile and tablet redesign](archive/MOBILE_UI_DESIGN.md) builds on this foundation
 with graphite/mint styling. The document scroll root, mounted editors and
 explicit-save workflow stay in place.
 

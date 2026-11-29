@@ -23,3 +23,5 @@ Original files removed in the November 2026 cleanup are recoverable at commit `a
 | [November 8 next-steps handoff](NEXT_STEPS_2026-11-08.md) | Superseded planning snapshot. |
 | [Modern UI exploration](MODERN_UI_EXPLORATION.md) | Retired design experiment. |
 | [Diagnostics v1](APP_DIAGNOSTICS_V1.md) | The diagnostic format before the shared registry. |
+| [Mobile UI design](MOBILE_UI_DESIGN.md) | The PR38 phone and tablet layout, superseded by [Design](../DESIGN.md). Archived 2026-11-29. |
+| [Mobile workspace pages](MOBILE_WORKSPACE_PAGES.md) | The first split of the dashboard into pages, superseded by [Design](../DESIGN.md). Archived 2026-11-29. |

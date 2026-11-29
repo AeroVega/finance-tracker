@@ -41,3 +41,20 @@ test('cash projection explains the flat average and seasonal bills', () => {
   assert.match(intro.textContent, /flat three-month average/);
   assert.match(intro.textContent, /does not account for annual or seasonal bills/);
 });
+
+test('Planning shows the shared month, and a year period keeps its month', () => {
+  const months = ['2026-08', '2026-09', '2026-10'];
+  const coverage = Object.fromEntries(months.map(month => [month, `${month}-${month === '2026-09' ? '30' : '31'}`]));
+  const {ledger} = planningLedger({accounts:[{key:'checking', type:'checking'}], coverage:{checking:coverage}, rows:[]});
+  const reader = createWorkspaceViewReader(ledger);
+  const root = new Element('main');
+  const document = {createElement:tag => new Element(tag), getElementById:() => null};
+  const page = mountPlanning({document, root, stage() {}, money:value => `$${value}`, monthLabel:month => month, today:() => '2026-11-20'});
+  const title = () => find(root, element => element.className === 'planning-month').textContent;
+  page.refresh(ledger, reader, reader.view({accountId:'', month:'2026-09'}));
+  assert.equal(title(), '2026-09');
+  page.refresh(ledger, reader, reader.view({accountId:'', month:'2026'}));
+  assert.equal(title(), '2026-09');
+  page.refresh(ledger, reader, reader.view({accountId:'', month:'2026-10'}));
+  assert.equal(title(), '2026-10');
+});

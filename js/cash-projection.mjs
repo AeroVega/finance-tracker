@@ -10,6 +10,7 @@
    one-offs leave the average, never the records. */
 import {getEffectiveActivities} from './canonical-import.mjs';
 import {buildAccountMonthCoverage, buildFinancialPosition} from './financial-position.mjs';
+import {balanceOnDate} from './balance-check.mjs';
 import {exactSignedDecimal} from './import-reconciliation.mjs';
 import {coverageState, monthEnd} from './account-history.mjs';
 import {projectionExclusions} from './planning-contract.mjs';
@@ -58,9 +59,14 @@ export function buildCashProjection({ledger, today}) {
   });
   if (missing.length) return {...base, currency, status:'blocked', blocker:'coverage', missing};
 
-  const last = coverage.at(-1);
-  const startBalance = last.accounts.reduce((sum, item) =>
-    addExact(sum, ledger.positionEvents.find(event => event.eventId === item.closingBalanceEventId).amountText), '0');
+  // A month-end reconciliation names its closing balance. A month checked by
+  // bank balances has an exact balance on its last day inside the matching check.
+  const last = coverage.at(-1), lastDay = monthEnd(months.at(-1));
+  const closing = last.accounts.map(item => item.closingBalanceEventId
+    ? ledger.positionEvents.find(event => event.eventId === item.closingBalanceEventId).amountText
+    : balanceOnDate(ledger, item.accountId, lastDay));
+  if (closing.includes(null)) return {...base, currency, status:'blocked', blocker:'coverage', missing:[]};
+  const startBalance = closing.reduce((sum, amount) => addExact(sum, amount), '0');
 
   const included = new Set(ids);
   const effective = getEffectiveActivities(ledger);

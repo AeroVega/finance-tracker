@@ -1,6 +1,6 @@
 # Next steps
 
-**Updated:** 2026-11-28
+**Updated:** 2026-11-29
 **Release target:** v1.0.0 on 2027-01-01, conditional on all release gates. Defer the date rather than weaken a gate.
 
 This is the active priority queue. It grants no permission to merge, deploy or change production configuration. [Current state](CURRENT_STATE.md) owns authorization. The [product definition](PRODUCT_DEFINITION.md) owns the v1.0.0 scope.
@@ -20,7 +20,7 @@ The [v1.0.0 scope table](PRODUCT_DEFINITION.md#minimum-coherent-v100-scope-owner
 - **No-directory start screen and folder-title data class.** Until a Drive directory is open, the app offers only: open an existing directory, create a new empty directory, restore from a backup, and app settings (owner, 2026-11-27). Remove the data-class selector and the separate invented-data preview. Choose the class from the Picker folder title after the metadata read and before any folder-content read: a title containing "synthetic" opens or creates a synthetic folder (creation seeds the invented 2025 year), and any other title is a production folder. The header check keeps refusing a class mismatch, so a real ledger in a folder titled "synthetic", or the reverse, is refused (`data-class-mismatch`). A title never authorizes a folder. This changes the session class selection, so the PR is guarded code. Update [Persistence data class](PERSISTENCE_DATA_CLASS.md), which says the class is chosen before connection. Settle which app settings show before a directory opens (Q5).
 - **Finding and ordering rules** (owner request, 2026-11-27). The owner expects hundreds of rules. The Rules page in `js/canonical-workspace.mjs` lists every rule in run order with only **Move up** and **Move down**. The owner compared the goal to Microsoft Outlook's rules list and settled these details on 2026-11-27:
   - Build it as its own PR after PR 76. It changes no storage or session module, so the regular full Node suite applies without the guarded owner merge step.
-  - **Find.** A search box over the description text, category name, and account names. Filters for category, type, account, and status. Status means turned off, category deleted, or matching nothing that needs review now.
+  - **Find.** Merged in [PR 86](https://github.com/AeroVega/finance-tracker/pull/86): a search box over the description text, category name, and account names, and filters for category, type, account, and status. The items below are still open.
   - **No sorting.** The list always shows the run order with position numbers. A filter hides rules and never reorders the rest.
   - **Reorder.** Keep **Move up** and **Move down**. Add **Move to top**, **Move to bottom**, and drag to reorder. A move in a filtered list still moves the rule within the full run order. Each move stays one `rule-order` record.
   - **Old correction rules.** A filter that lists only the rules under **Rules from earlier corrections**, with each one's category and whether that category was deleted. The owner will use it to replace every old rule with a new rule.
@@ -62,11 +62,23 @@ Each item below has Node or simulator evidence only. Record each on a named comm
 
 - Empty, partial and failed states on every tab, with the first-run path from an empty private database to a first import.
 - Account for the 8 MiB snapshot limit against five years of history. Run the dense-ledger benchmark at three years of imports and compare with the capacity triggers in [Current state](CURRENT_STATE.md#acceptance-and-verification).
-- Fix `scripts/check-apple-ui.cjs`. On `main` and on PR 77 (`21b82d3`), it fails in a headless Chromium run at "Add or correct a dated balance" on the Accounts page: the `<summary>` is not visible when clicked. The script then never reaches the More drawer checks. Find out whether the page or the script is stale, fix the cause, and run it at every width it covers. Run it with `CHROMIUM_PATH` set to the pre-installed Chromium and a local server at `FINANCE_UI_URL`.
+- `scripts/check-apple-ui.cjs` passes again at all nine viewports in Chromium on the onboarding-review branch ([PR 90](https://github.com/AeroVega/finance-tracker/pull/90)). Run it before each release candidate with `CHROMIUM_PATH` set to a local Chromium and a local server at `FINANCE_UI_URL`. It is not a Safari or device check.
 - Stamp the build as 1.0.0, add a short user guide for the weekly check-in and import, and write release notes with the known limitations.
-- Documentation pass. [ROADMAP.md](ROADMAP.md) was last reconciled 2026-11-14. [PROJECT_STATUS.md](PROJECT_STATUS.md) predates the Home, Accounts and Planning merges. [PRODUCT_DEFINITION.md](PRODUCT_DEFINITION.md) is 56 KB and repeats decisions that also sit in the open-decisions file. Keep one statement of each.
+- Documentation pass, still open. [ROADMAP.md](ROADMAP.md) was last reconciled 2026-11-14. [PROJECT_STATUS.md](PROJECT_STATUS.md) predates the Home, Accounts and Planning merges. [PRODUCT_DEFINITION.md](PRODUCT_DEFINITION.md) is 56 KB and repeats decisions that also sit in the open-decisions file. Keep one statement of each. PR 90 archived the two superseded mobile design documents and shortened the Current state feature list.
 
-### 6. Release gate
+### 6. Simplify the daily workflow (agents, before the feature freeze)
+
+The [onboarding review](ONBOARDING_REVIEW_2026-11-29.md) explains each item. The owner approved all of them on 2026-11-29 and settled three decisions: balance checks between any two bank balances, quiet periods without a file, and the name "Balance check". [PR 90](https://github.com/AeroVega/finance-tracker/pull/90) carries items 1 to 6 and is guarded, because new modules are listed in `js/diagnostic-files.mjs`.
+
+1. **Split `js/canonical-workspace.mjs` by page.** Done on PR 90 for Rules, Categories and the Balance check. Still open: the Activity list, transaction detail and the account editors.
+2. **Balance check.** Done on PR 90. Any two bank balances check the months between them; quiet periods state days without transactions; Reconcile left Activity, and investment and loan statements use the Statement check page.
+3. **Plain words.** Done on PR 90. The interface says "unsaved changes" and names each button for its action.
+4. **Import.** Done on PR 90. The only account is preselected and **Import transactions** replaces Confirm coverage.
+5. **Import coverage suggestion.** Done on PR 90. The fields start with the file's first and last transaction dates, with a one-tap start on the day after the last import.
+6. **Planning follows the shared period.** Done on PR 90.
+7. **Delete the first-generation app**: `js/app.js`, `js/workspace-navigation.js`, `styles.css`, `prototype/local-preview.html`, and the tests and guard entries that cover only them. A separate guarded PR.
+
+### 7. Release gate
 
 | Date | Milestone |
 | --- | --- |

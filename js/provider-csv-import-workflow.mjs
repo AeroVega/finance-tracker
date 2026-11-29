@@ -4,6 +4,8 @@ import { prepareCanonicalImport, ledgerDataClass } from './canonical-import.mjs'
 import { isCalendarDate } from './import-reconciliation.mjs';
 import { fail } from './app-error.mjs';
 import { mountImportCoverageSelector } from '../components/import-coverage-selector.mjs';
+import { INSTITUTIONS } from './accounts-view.mjs';
+import { coverageIntervals } from './balance-check.mjs';
 
 const element = (document, tag, attributes = {}, text = '') => {
   const node = document.createElement(tag);
@@ -31,14 +33,14 @@ const safeError = error => ({
   'coverage-confirmation-required': 'Confirm the declared inclusive coverage for every mapped account.',
   'coverage-dates-required': 'Enter both declared coverage dates for every mapped account.',
   'coverage-order-invalid': 'The coverage end date must be on or after its start date.',
-  'account-mapping-required': 'Map every source account to an existing account at the same institution.',
-  'explicit-account-mapping-required': 'Explicitly map every source account before staging.',
+  'account-mapping-required': 'Choose which of your accounts this file belongs to.',
+  'explicit-account-mapping-required': 'Choose an account for every account in the file before importing.',
   'empty-export-confirmation-required': 'Confirm that this recognized header-only export intentionally contains zero transaction rows.',
   'reconnect-required': 'The active ledger changed. Discard this file and select it again to review against the current ledger.',
-  'reopen-before-editing': 'The workspace session is no longer writable. Reopen or recover the saved ledger before staging.',
-  'operation-in-progress': 'Wait for the current storage operation to finish before staging an import.',
-  'invalid-parsed-import': 'The canonical import proposal could not be validated. No changes were staged.'
-}[error?.code ?? error?.message] || 'The import could not be prepared. No changes were staged.');
+  'reopen-before-editing': 'The workspace session is no longer writable. Reopen or recover the saved ledger before importing.',
+  'operation-in-progress': 'Wait for the current storage operation to finish before importing.',
+  'invalid-parsed-import': 'The canonical import proposal could not be validated. Nothing changed.'
+}[error?.code ?? error?.message] || 'The import could not be prepared. Nothing changed.');
 
 export function mountProviderImportWorkflow({ root, getLedger, stageImport, canStage = () => true, getUnavailableReason = () => null, onStaged = () => {} }) {
   if (!root || typeof getLedger !== 'function' || typeof stageImport !== 'function' || typeof canStage !== 'function' || typeof getUnavailableReason !== 'function') fail('invalid-options');
@@ -46,7 +48,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
   const state = { parsed: null, context: 0, mappings: new Map(), baseLedger: null, contextInvalidated: true, staged: false, validated: false, finishedMessage: '', noOp: false };
   root.replaceChildren();
   const heading = element(document, 'h4', {}, 'Import a supported CSV');
-  const intro = element(document, "p", { className: "panel-copy" }, "Choose a Wells Fargo, SoFi or Fidelity export. The file is read locally. Nothing is uploaded or saved until you stage the reviewed import, then use the workspace explicit save action.");
+  const intro = element(document, "p", { className: "panel-copy" }, "Choose a Wells Fargo, SoFi or Fidelity export. The file is read on this device. Nothing is saved until you choose Save.");
   const file = element(document, 'input', { id: 'provider-import-file', type: 'file', accept: '.csv,text/csv', 'aria-label': 'Choose a CSV file' });
   const summary = element(document, 'p', { className: 'field-help', role: 'status', 'aria-live': 'polite' }, 'No file selected.');
   const previewSummary = element(document, 'p', { className: 'provider-import-preview', role: 'status', 'aria-live': 'polite' });
@@ -56,7 +58,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
   emptyConfirmation.append(emptyCheck, element(document, 'span', {}, 'I confirm this recognized export intentionally contains zero transaction rows.'));
   emptyConfirmation.hidden = true;
   const discrepancy = element(document, 'p', { className: 'status-message', role: 'status', 'aria-live': 'polite' });
-  const stage = element(document, 'button', { type: 'button', className: 'primary-button', disabled: '' }, 'Stage import for review');
+  const stage = element(document, 'button', { type: 'button', className: 'primary-button', disabled: '' }, 'Import transactions');
   const reset = element(document, 'button', { type: 'button', className: 'text-button', disabled: '' }, 'Discard selected file');
   const actions = element(document, 'div', { className: 'storage-actions' });
   actions.append(stage, reset);
@@ -88,7 +90,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     mappings.replaceChildren();
     emptyConfirmation.hidden = true;
     emptyCheck.checked = false;
-    invalidate('No import is staged. Choose a CSV file to begin.');
+    invalidate('Choose a CSV file to begin.');
     summary.textContent = 'No file selected.';
     previewSummary.textContent = '';
     reset.disabled = !file.files?.length;
@@ -102,25 +104,26 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     const ledger = getLedger();
     return ledger?.accounts?.filter(account => account.institutionId === institutionId) ?? [];
   }
-  function buildMapping(sourceKey, institutionId, records, manual = false) {
+  function buildMapping(sourceKey, institutionId, records, manual = false, preselect = false) {
     const ledger = getLedger();
     const options = accountOptions(institutionId);
     const wrap = element(document, 'fieldset', { className: 'provider-import-account' });
     const legend = element(document, 'legend', {}, manual ? 'Header-only source account' :
       sourceKey === null ? 'Rows missing account identity · assign explicitly' :
       institutionId === 'fidelity' ? 'Fidelity source account · ending ' + String(sourceKey).slice(-4) : 'Bank account in file');
-    const accountLabel = element(document, 'label', {}, 'Map to an existing ledger account');
+    const accountLabel = element(document, 'label', {}, 'Which account is this?');
     const select = element(document, 'select');
     select.append(element(document, 'option', { value: '' }, 'Choose an account'));
     for (const account of options) {
       select.append(element(document, 'option', { value: account.accountId }, account.displayName + ' · ' + account.accountType));
     }
     if (!ledger || !options.length) select.disabled = true;
+    // One file account and one possible ledger account: show that choice already made. It stays editable.
+    else if (preselect && options.length === 1) select.value = options[0].accountId;
     accountLabel.append(select);
     const observed = dateRange(records);
-    const rangeNote = element(document, 'p', { className: 'field-help' }, observed
-      ? 'Dates seen in the file: ' + observed.start + ' through ' + observed.end + '.'
-      : 'No usable transaction dates were observed. Enter the coverage from the statement/export evidence.');
+    // With dates in the file, the coverage fields show them; a note is needed only without them.
+    const rangeNote = observed ? null : element(document, 'p', { className: 'field-help' }, 'The file has no usable transaction dates. Enter the dates the export covered.');
     const coverageRoot = element(document, 'div', { className: 'provider-import-coverage' });
     const context = { sourceKey, institutionId, select, observed, records, manual, accepted: null, selector: null };
     state.mappings.set(sourceKey, context);
@@ -134,7 +137,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       if (records.length > 20) list.append(element(document, 'li', {}, '… and ' + (records.length - 20) + ' more rows.'));
       wrap.append(list);
     }
-    wrap.append(accountLabel, rangeNote, coverageRoot);
+    wrap.append(accountLabel, ...(rangeNote ? [rangeNote] : []), coverageRoot);
     const changed = () => {
       context.accepted = null;
       state.validated = false;
@@ -145,14 +148,16 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     const coverageContext = () => ({
       observedDates: records.map(row => ({ date: row.effectiveDate, rowReference: row.rowOrdinal })),
       sourceCoverage: state.parsed?.sourceCoverage ?? null,
-      priorConfirmedCoverageEnd: ledger?.imports?.filter(run => run.accountId === select.value)
-        .map(run => run.declaredCoverage?.end).filter(isCalendarDate).sort().at(-1) ?? null,
+      // Declared coverage includes quiet periods, so "your last import" means the last covered day.
+      priorConfirmedCoverageEnd: select.value && ledger ? coverageIntervals(ledger, select.value).at(-1)?.end ?? null : null,
       contextKey: state.parsed?.fileFingerprint + ':' + select.value,
       reviewedEmptyExport: records.length === 0 && state.parsed?.records.length === 0 && emptyCheck.checked
     });
     context.selector = mountImportCoverageSelector({
       container: coverageRoot, ...coverageContext(),
-      onConfirm: result => { context.accepted = result; state.validated = false; refreshEligibility(); },
+      confirmButton: false,
+      // The selector confirms valid dates while it mounts; the workflow checks eligibility once every mapping exists.
+      onConfirm: result => { context.accepted = result; state.validated = false; if (context.selector) refreshEligibility(); },
       onInvalidate: changed
     });
     context.updateCoverageContext = () => { changed(); context.selector.updateContext(coverageContext()); };
@@ -192,12 +197,13 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       mappings.append(add);
       return;
     }
+    const unidentified = parsed.records.filter(row => row.sourceAccountKey === null);
+    const single = keys.length + (unidentified.length ? 1 : 0) === 1;
     for (const key of keys) {
       const rows = parsed.records.filter(row => row.sourceAccountKey === key);
-      mappings.append(buildMapping(key, parsed.institutionId, rows));
+      mappings.append(buildMapping(key, parsed.institutionId, rows, false, single));
     }
-    const unidentified = parsed.records.filter(row => row.sourceAccountKey === null);
-    if (unidentified.length) mappings.append(buildMapping(null, parsed.institutionId, unidentified));
+    if (unidentified.length) mappings.append(buildMapping(null, parsed.institutionId, unidentified, false, single));
   }
   async function readFile(selected) {
     resetState();
@@ -234,9 +240,10 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       state.baseLedger = baseLedger;
       state.contextInvalidated = false;
       const parsed = state.parsed;
-      summary.textContent = parsed.sourceFormat + ' · ' + parsed.records.length + ' transaction rows · ' +
-        parsed.records.filter(row => row.valid).length + ' parser-valid · ' +
-        parsed.records.filter(row => !row.valid).length + ' requiring review. All source rows remain represented.';
+      const flagged = parsed.records.filter(row => !row.valid).length;
+      const plural = (count, word) => count + ' ' + word + (count === 1 ? '' : 's');
+      summary.textContent = (INSTITUTIONS[parsed.institutionId] ?? parsed.institutionId) + ' export · ' + plural(parsed.records.length, 'transaction') + ' · ' +
+        (flagged ? plural(flagged, 'row') + ' to review after import.' : 'every row read cleanly.');
       emptyConfirmation.hidden = parsed.records.length !== 0;
       renderMappings();
       reset.disabled = false;
@@ -248,7 +255,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     } catch (error) {
       if (!isCurrent()) return;
       summary.textContent = safeError(error);
-      invalidate('The file was not accepted. No changes were staged.');
+      invalidate('The file was not accepted. Nothing changed.');
     }
   }
   function checkContext() {
@@ -295,7 +302,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     state.validated = false;
     if (state.staged) {
       stage.disabled = true;
-      discrepancy.textContent = state.finishedMessage || 'This file is already staged. Select another export to prepare another import.';
+      discrepancy.textContent = state.finishedMessage || 'This file is already imported. Choose another export to import more.';
       return;
     }
     if (!state.parsed) {
@@ -306,7 +313,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     const unavailable = getUnavailableReason();
     if (unavailable || !canStage()) {
       stage.disabled = true;
-      discrepancy.textContent = unavailable || 'The current workspace session cannot stage changes.';
+      discrepancy.textContent = unavailable || 'The current workspace session cannot make changes.';
       return;
     }
     try {
@@ -314,14 +321,14 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       state.validated = true;
       const counts = result.summary;
       state.noOp = result.summary.noOp === state.mappings.size;
-      state.finishedMessage = state.noOp ? 'This exact file has already been imported for the selected account. No duplicate rows or new import run will be staged.' : '';
+      state.finishedMessage = state.noOp ? 'This exact file has already been imported for the selected account. No duplicate rows or new import run will be added.' : '';
       previewSummary.textContent = state.noOp
         ? state.finishedMessage
         : state.parsed.records.length === 0
-          ? 'Ready to stage a confirmed header-only export. It will record an empty import run with no transaction rows.'
-          : 'Read-only reconciliation preview: ' + counts.created + ' new, ' + counts.matched + ' matched, ' + counts.review + ' for review, ' + counts.rejected + ' rejected, ' + counts.ignored + ' ignored. Nothing has been staged yet.';
+          ? 'Ready to import a confirmed header-only export. It will record an empty import run with no transaction rows.'
+          : 'Read-only reconciliation preview: ' + counts.created + ' new, ' + counts.matched + ' matched, ' + counts.review + ' for review, ' + counts.rejected + ' rejected, ' + counts.ignored + ' ignored. Nothing is imported yet.';
       stage.disabled = state.noOp;
-      discrepancy.textContent = state.noOp ? 'Discard this file to select another export.' : 'Mapping and inclusive coverage are valid. Stage this import to add it to the unsaved ledger draft.';
+      discrepancy.textContent = state.noOp ? 'Discard this file to select another export.' : 'Ready. Import transactions adds them to your unsaved changes.';
     } catch (error) {
       state.validated = false;
       state.noOp = false;
@@ -337,7 +344,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     const unavailable = getUnavailableReason();
     if (unavailable || !canStage()) {
       stage.disabled = true;
-      discrepancy.textContent = unavailable || 'The current workspace session cannot stage changes.';
+      discrepancy.textContent = unavailable || 'The current workspace session cannot make changes.';
       return;
     }
     if (state.validated) {
@@ -350,7 +357,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     const unavailable = getUnavailableReason();
     if (unavailable || !canStage()) {
       stage.disabled = true;
-      discrepancy.textContent = unavailable || 'The current workspace session cannot stage changes.';
+      discrepancy.textContent = unavailable || 'The current workspace session cannot make changes.';
       return;
     }
     try {
@@ -359,7 +366,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
         state.staged = true;
         state.validated = false;
         state.noOp = true;
-        state.finishedMessage = 'This exact file has already been imported for the selected account. No duplicate rows or new import run were staged.';
+        state.finishedMessage = 'This exact file has already been imported for the selected account. No duplicate rows or new import run were added.';
         stage.disabled = true;
         discrepancy.textContent = state.finishedMessage;
         return;
@@ -369,14 +376,14 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       state.staged = true;
       state.validated = false;
       state.noOp = false;
-      state.finishedMessage = 'This file is already staged. Select another export to prepare another import.';
-      summary.textContent = 'Import staged locally: ' + result.summary.created + ' created, ' + result.summary.matched + ' matched, ' +
-        result.summary.review + ' for review, ' + result.summary.rejected + ' rejected, ' + result.summary.ignored + ' ignored. Use the workspace explicit save action to persist this draft.';
-      previewSummary.textContent = 'Import staged locally: ' + result.summary.created + ' new, ' + result.summary.matched + ' matched, ' + result.summary.review + ' for review, ' + result.summary.rejected + ' rejected, ' + result.summary.ignored + ' ignored.';
+      state.finishedMessage = 'This file is already imported. Choose another export to import more.';
+      summary.textContent = 'Imported: ' + result.summary.created + ' created, ' + result.summary.matched + ' matched, ' +
+        result.summary.review + ' for review, ' + result.summary.rejected + ' rejected, ' + result.summary.ignored + ' ignored. Choose Save to keep them.';
+      previewSummary.textContent = 'Imported: ' + result.summary.created + ' new, ' + result.summary.matched + ' matched, ' + result.summary.review + ' for review, ' + result.summary.rejected + ' rejected, ' + result.summary.ignored + ' ignored.';
       discrepancy.textContent = 'No file upload or Drive write occurred. Existing review decisions remain in the Review page.';
       stage.disabled = true;
       try { onStaged(); } catch {
-        discrepancy.textContent = 'The import was staged locally, but the workspace view could not refresh. The draft remains in memory. Do not reload before saving or explicitly discarding it.';
+        discrepancy.textContent = 'The import was applied, but the workspace view could not refresh. The draft remains in memory. Do not reload before saving or explicitly discarding it.';
       }
     } catch (error) {
       previewSummary.textContent = '';

@@ -28,15 +28,23 @@ function observed(input) {
   });
   return {usable,unusable};
 }
+// Suggestions are editable and never confirm anything. File metadata wins. Otherwise the
+// first and last transaction dates in the file: an export covers at least those days, so
+// the suggestion never claims more than the file shows. The day after the last confirmed
+// end is offered separately, because using it states that nothing happened in between.
 function suggestions(context) {
   const source=context.sourceCoverage||{};
   const sourceStart=isRealIsoDate(source.start)?source.start:null;
   const sourceEnd=isRealIsoDate(source.end)?source.end:null;
+  const dates=observed(context.observedDates||[]).usable.map(x=>x.date).sort();
   const prior=isRealIsoDate(context.priorConfirmedCoverageEnd)?context.priorConfirmedCoverageEnd:null;
+  const afterPrior=prior?shiftDate(prior,1):null;
+  const start=sourceStart||dates[0]||afterPrior, end=sourceEnd||dates.at(-1)||null;
   return {
-    start:sourceStart||(prior?shiftDate(prior,1):null), end:sourceEnd,
-    startSource:sourceStart?"source-metadata":(prior?"day-after-prior-confirmed-end":null),
-    endSource:sourceEnd?"source-metadata":null
+    start, end,
+    startSource:sourceStart?"source-metadata":dates.length?"observed-dates":(afterPrior?"day-after-prior-confirmed-end":null),
+    endSource:sourceEnd?"source-metadata":dates.length?"observed-dates":null,
+    afterPrior:afterPrior&&start&&afterPrior<start?afterPrior:null
   };
 }
 export function evaluateImportCoverage({start,end,observedDates=[],reviewedEmptyExport=false}={}) {
@@ -91,7 +99,10 @@ function calendar(which,value,view) {
   }
   return "<section class='ics-calendar' aria-label='"+which+" date calendar'><header><button type='button' data-month='"+which+"' data-step='-1' aria-label='Previous "+which+" month'>‹</button><p class='ics-month'>"+monthTitle(view.year,view.month)+"</p><button type='button' data-month='"+which+"' data-step='1' aria-label='Next "+which+" month'>›</button></header><div class='ics-weekdays' aria-hidden='true'><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div><div class='ics-grid'>"+cells.join("")+"</div></section>";
 }
-export function mountImportCoverageSelector({container,observedDates=[],sourceCoverage=null,priorConfirmedCoverageEnd=null,contextKey=null,reviewedEmptyExport=false,onConfirm=()=>{},onInvalidate=()=>{}}={}) {
+// confirmButton:false hides the Confirm button for a caller whose own explicit button
+// (the import button) confirms the dates shown: the selector then confirms valid dates as
+// they are shown, and every edit still invalidates that confirmation first.
+export function mountImportCoverageSelector({container,observedDates=[],sourceCoverage=null,priorConfirmedCoverageEnd=null,contextKey=null,reviewedEmptyExport=false,confirmButton=true,onConfirm=()=>{},onInvalidate=()=>{}}={}) {
   if(!container||typeof container.addEventListener!=="function")fail("invalid-options");
   const model=createImportCoverageModel({observedDates,sourceCoverage,priorConfirmedCoverageEnd,contextKey,reviewedEmptyExport});
   const now=new Date(), monthFor=value=>isRealIsoDate(value)?{year:+value.slice(0,4),month:+value.slice(5,7)-1}:{year:now.getFullYear(),month:now.getMonth()};
@@ -99,6 +110,7 @@ export function mountImportCoverageSelector({container,observedDates=[],sourceCo
   const notifyInvalidation=(reason,previous)=>{if(previous)onInvalidate({status:"invalidated",reason,previous});};
   const resetSelection=focus=>{const previous=model.getState().confirmed;model.reset();const s=model.getState();views.start=monthFor(s.start);views.end=monthFor(s.end);notifyInvalidation("reset",previous);render(focus);};
   const SOURCE_NOTE={start:{"source-metadata":"Start date comes from the file.","day-after-prior-confirmed-end":"Start date is the day after your last confirmed import."},end:{"source-metadata":"End date comes from the file."}};
+  const OBSERVED_NOTE="The first and last transaction dates in the file are filled in. If your export covered more days, widen the range. Days inside it with no transactions count as covered: nothing happened on them.";
   let calendarsOpen=false;
   const render=focus=>{
     if(disposed)return;
@@ -106,14 +118,18 @@ export function mountImportCoverageSelector({container,observedDates=[],sourceCo
     const s=model.getState(),v=s.validation,hint=s.suggestions;
     const messages=v.errors.map(x=>({ "invalid-start-date":"Enter a real calendar start date.","invalid-end-date":"Enter a real calendar end date.","reversed-date-range":"Start must be on or before end.","no-usable-transaction-dates":"No usable transaction dates were supplied; review is required.","unusable-observed-dates":"Some supplied transaction dates are unusable; review is required."}[x.reason]));
     const outside=v.outside.map(x=>"<li>"+x.date+(x.rowReference===null?"":" (row "+escapeHtml(x.rowReference)+")")+"</li>").join("");
-    const notes=hint.startSource==="source-metadata"&&hint.endSource==="source-metadata"?"Both dates come from the file.":[SOURCE_NOTE.start[hint.startSource],SOURCE_NOTE.end[hint.endSource]].filter(Boolean).join(" ");
+    const notes=hint.startSource==="source-metadata"&&hint.endSource==="source-metadata"?"Both dates come from the file."
+      :hint.startSource==="observed-dates"||hint.endSource==="observed-dates"?OBSERVED_NOTE:[SOURCE_NOTE.start[hint.startSource],SOURCE_NOTE.end[hint.endSource]].filter(Boolean).join(" ");
+    const afterPrior=hint.afterPrior&&s.start!==hint.afterPrior?"<button type='button' class='ics-after-prior' data-action='after-prior'>Start on "+hint.afterPrior+", the day after your last import</button>":"";
     const edited=(hint.start||hint.end)&&(s.start!==(hint.start||"")||s.end!==(hint.end||""));
-    container.innerHTML="<div class='ics'><header><h5>Dates this file covers</h5><p>Enter the first and last day this export covers. Dates seen in the file do not prove it is complete.</p></header>"
+    if(!confirmButton&&v.valid&&!s.cancelled&&!s.confirmed){const r=model.confirm();if(r.status==="confirmed")onConfirm(r);}
+    const confirmed=model.getState().confirmed;
+    container.innerHTML="<div class='ics'><header><h5>Dates this file covers</h5><p>The first and last day your bank export covered.</p></header>"
       +"<div class='ics-fields'><label>First day<input type='date' data-field='start' value='"+s.start+"'></label><label>Last day<input type='date' data-field='end' value='"+s.end+"'></label></div>"
-      +(notes?"<p class='ics-hints'>"+notes+"</p>":"")
+      +(notes?"<p class='ics-hints'>"+notes+"</p>":"")+afterPrior
       +"<details class='ics-pick'"+(calendarsOpen?" open":"")+"><summary>Pick from a calendar</summary><div class='ics-calendars'>"+calendar("start",s.start,views.start)+calendar("end",s.end,views.end)+"</div></details>"
-      +"<div class='ics-review' aria-live='polite'>"+(v.reviewedEmptyExport?"<p>Empty export acknowledged. Confirm the dates separately. No transaction dates or completeness are inferred.</p>":"")+(messages.length?"<ul class='ics-errors'>"+messages.map(x=>"<li>"+x+"</li>").join("")+"</ul>":"")+(outside?"<p>Transaction dates outside these days. Rows are kept for review:</p><ul>"+outside+"</ul>":"")+(v.unusableObserved.length?"<p>"+v.unusableObserved.length+" unusable date value(s) require review.</p>":"")+(s.confirmed?"<p role='status'>Coverage confirmed.</p>":"")+"</div>"
-      +"<footer>"+(edited?"<button type='button' data-action='reset'>Reset to suggested dates</button>":"")+"<button type='button' data-action='confirm' "+(v.valid&&!s.cancelled?"":"disabled")+">Confirm coverage</button></footer></div>";
+      +"<div class='ics-review' aria-live='polite'>"+(v.reviewedEmptyExport?"<p>Empty export acknowledged. Confirm the dates separately. No transaction dates or completeness are inferred.</p>":"")+(messages.length?"<ul class='ics-errors'>"+messages.map(x=>"<li>"+x+"</li>").join("")+"</ul>":"")+(outside?"<p>Transaction dates outside these days. Rows are kept for review:</p><ul>"+outside+"</ul>":"")+(v.unusableObserved.length?"<p>"+v.unusableObserved.length+" unusable date value(s) require review.</p>":"")+(confirmButton&&confirmed?"<p role='status'>Coverage confirmed.</p>":"")+"</div>"
+      +"<footer>"+(edited?"<button type='button' data-action='reset'>Reset to suggested dates</button>":"")+(confirmButton?"<button type='button' data-action='confirm' "+(v.valid&&!s.cancelled?"":"disabled")+">Confirm coverage</button>":"")+"</footer></div>";
     if(focus)container.querySelector(focus)?.focus();
   };
   const click=e=>{
@@ -121,6 +137,7 @@ export function mountImportCoverageSelector({container,observedDates=[],sourceCo
     if(b.dataset.month){const v=views[b.dataset.month],d=utcDate(v.year,v.month+Number(b.dataset.step),1);v.year=d.getUTCFullYear();v.month=d.getUTCMonth();render('[data-month="'+b.dataset.month+'"][data-step="'+b.dataset.step+'"]');}
     else if(b.dataset.date){const k=b.dataset.for,previous=model.getState().confirmed;model.setDates({[k]:b.dataset.date});views[k]=monthFor(b.dataset.date);notifyInvalidation("date-edit",previous);render('[data-field="'+k+'"]');}
     else if(b.dataset.action==="reset"){resetSelection('[data-field="start"]');}
+    else if(b.dataset.action==="after-prior"){const previous=model.getState().confirmed;model.setDates({start:model.getState().suggestions.afterPrior});views.start=monthFor(model.getState().start);notifyInvalidation("date-edit",previous);render('[data-field="start"]');}
     else if(b.dataset.action==="confirm"){const r=model.confirm();if(r.status==="confirmed")onConfirm(r);render('[data-action=confirm]');}
   };
   const change=e=>{const k=e.target.dataset?.field;if(k==="start"||k==="end"){const previous=model.getState().confirmed;model.setDates({[k]:e.target.value});if(isRealIsoDate(e.target.value))views[k]=monthFor(e.target.value);notifyInvalidation("date-edit",previous);render('[data-field="'+k+'"]');}};
