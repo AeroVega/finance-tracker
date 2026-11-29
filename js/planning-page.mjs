@@ -263,7 +263,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
       return;
     }
     const {currency} = result;
-    projectionBody.append(el('p', `Baseline estimate, not a forecast of certain outcomes. It starts from the reconciled balances on ${dateLabel(result.startDate)} and assumes each coming month looks like the average of ${range}. This month's activity so far is not used.`, 'projection-intro'));
+    projectionBody.append(el('p', `Baseline estimate, not a forecast of certain outcomes. It starts from the reconciled balances on ${dateLabel(result.startDate)} and applies the flat three-month average from ${range}. It does not account for annual or seasonal bills. This month's activity so far is not used.`, 'projection-intro'));
     const table = el('table', undefined, 'projection-table');
     const head = el('thead'), headRow = el('tr');
     for (const text of ['Month-end', 'Balance', 'Change']) headRow.append(el('th', text, undefined, {scope:'col'}));

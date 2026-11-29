@@ -1,13 +1,13 @@
 # Next steps
 
-**Updated:** 2026-11-27
+**Updated:** 2026-11-28
 **Release target:** v1.0.0 on 2027-01-01, conditional on all release gates. Defer the date rather than weaken a gate.
 
 This is the active priority queue. It grants no permission to merge, deploy or change production configuration. [Current state](CURRENT_STATE.md) owns authorization. The [product definition](PRODUCT_DEFINITION.md) owns the v1.0.0 scope.
 
 ## Goals to v1.0.0
 
-Checked against `main` at `f212f2a` on 2026-11-27. The target is 2027-01-01, five weeks out. The shell, Home, Activity, Accounts, Planning, storage, backup and the three provider imports are merged. What remains is a few missing scope items, owner decisions, owner-only data entry, live acceptance and release hardening.
+Checked against `main` at `2bc19fa` on 2026-11-28. The target is 2027-01-01, five weeks out. The shell, Home, Activity, Accounts, Planning, storage, backup and the three provider imports are merged. What remains is a few missing scope items, owner decisions, owner-only data entry, live acceptance and release hardening.
 
 ### 1. Close the scope gaps (build)
 
@@ -36,10 +36,9 @@ The [v1.0.0 scope table](PRODUCT_DEFINITION.md#minimum-coherent-v100-scope-owner
 
 ### 2. Owner decisions (done 2026-11-27, build what they change)
 
-The owner closed every v1.0.0 product question on 2026-11-27 in four reviews, and deferred the 17 later-work entries. See [Open decisions](PRODUCT_OPEN_DECISIONS.md#owner-review-bundles-closed-2026-11-27). Three answers need code:
+The owner closed every v1.0.0 product question on 2026-11-27 in four reviews, and deferred the 17 later-work entries. See [Open decisions](PRODUCT_OPEN_DECISIONS.md#owner-review-bundles-closed-2026-11-27). Two answers need code:
 
 - **Savings rate** (Q12): negative when spending exceeds income, not applicable at zero or negative income. Build it with goal 1.
-- **Projection wording** (Q16): the Planning intro text in `js/planning-page.mjs` must say the estimate is a flat three-month average that does not account for annual or seasonal bills. It now says each month looks like the average.
 - **Start screen and folder-title data class**: see goal 1.
 
 Engineering detail inside these answers, such as exact screens, does not return to the owner unless it changes a financial meaning.
@@ -61,7 +60,6 @@ Each item below has Node or simulator evidence only. Record each on a named comm
 
 ### 5. Release hardening (agents, from 2026-12-04)
 
-- Categories page copy, found in the PR 74 review (2026-11-27). The UX pass (branch `t3/ux-interaction-design-pass`) removed the **Delete** confirmation and mentions the budget only when one ended. Still open: **Delete** on a parent that still has subcategories is clickable, and validation then refuses it with `category-has-subcategories`. Disable the button and say why. This is a workspace UI change and uses the regular full Node suite.
 - Empty, partial and failed states on every tab, with the first-run path from an empty private database to a first import.
 - Account for the 8 MiB snapshot limit against five years of history. Run the dense-ledger benchmark at three years of imports and compare with the capacity triggers in [Current state](CURRENT_STATE.md#acceptance-and-verification).
 - Fix `scripts/check-apple-ui.cjs`. On `main` and on PR 77 (`21b82d3`), it fails in a headless Chromium run at "Add or correct a dated balance" on the Accounts page: the `<summary>` is not visible when clicked. The script then never reaches the More drawer checks. Find out whether the page or the script is stale, fix the cause, and run it at every width it covers. Run it with `CHROMIUM_PATH` set to the pre-installed Chromium and a local server at `FINANCE_UI_URL`.

@@ -1304,6 +1304,7 @@ function categoryItem(item) {
   const text = node('div', undefined, 'category-text');
   text.append(node('span', item.label, 'category-name'),
     node('small', [plural(used, 'transaction'), children ? plural(children, 'subcategory', 'subcategories') : ''].filter(Boolean).join(' · ')));
+  if (children) text.append(node('small', 'Delete its subcategories first.', 'field-help'));
   const edit = categoryButton('Edit', `Edit ${item.path}`), remove = categoryButton('Delete', `Delete ${item.path}`, 'text-button danger-text');
   edit.addEventListener('click', () => { if (edit.disabled) return; categoryEditing = item.id; render(); document.getElementById('category-edit-name')?.focus(); });
   // Deleting is staged and undoable, so it asks nothing; Undo in the save bar reverses it.
@@ -1318,7 +1319,7 @@ function categoryItem(item) {
         (budgetEnded ? ' Its budget ends from this month. Earlier months keep theirs.' : '') + UNDO_OR_SAVE, 'success');
     }, 'category-form-status', 'category-delete');
   });
-  categoryControls.push(editable => { edit.disabled = remove.disabled = !editable; });
+  categoryControls.push(editable => { edit.disabled = !editable; remove.disabled = !editable || children > 0; });
   const actions = node('div', undefined, 'category-actions'); actions.append(edit, remove);
   li.append(text, actions);
   return li;
