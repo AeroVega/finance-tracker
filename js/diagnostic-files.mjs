@@ -19,6 +19,7 @@ export const DIAGNOSTIC_FILES = Object.freeze([
   "js/canonical-import.mjs",
   "js/canonical-month-index.mjs",
   "js/canonical-workspace-model.mjs",
+  "js/canonical-workspace-draft.mjs",
   "js/canonical-workspace-session.mjs",
   "js/canonical-workspace.mjs",
   "js/cash-projection.mjs",
@@ -74,5 +75,6 @@ export const DIAGNOSTIC_FILES = Object.freeze([
   "js/workspace-motion.mjs",
   "js/workspace-navigation.js",
   "js/workspace-pages.mjs",
+  "js/workspace-persistence-controller.mjs",
   "prototype/session-coordination-test.mjs"
 ]);
