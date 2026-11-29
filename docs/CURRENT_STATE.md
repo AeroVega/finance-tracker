@@ -23,7 +23,7 @@ Practices for real records:
 
 1. After a deployment, spot-check the served build stamp and profile; this is a check for the owner or agent, not a gate.
 2. Do not enter real records into the synthetic workspace.
-3. The workbook history migration is done in the app's History migration page into the private database (owner direction, 2026-11-25; see [In-app history migration](HISTORICAL_MONTHLY_SUMMARY.md#in-app-history-migration)). It applies once its guarded PR is merged and deployed. Only the owner types real figures; agents and tests use invented values.
+3. The workbook history migration is in the app's History migration page for the private database (owner direction, 2026-11-25; see [In-app history migration](HISTORICAL_MONTHLY_SUMMARY.md#in-app-history-migration)). Only the owner types real figures; agents and tests use invented values.
 
 The [security and cost review](SECURITY_AND_COST_REVIEW.md) retains its dated findings and pre-approval status.
 
