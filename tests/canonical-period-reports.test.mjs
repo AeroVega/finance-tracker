@@ -24,7 +24,7 @@ test('pending, unknown lifecycle/currency, unresolved review and inactive rows k
   const rows=[replayRow(0),replayRow(1,{lifecycleStatus:'pending'}),replayRow(2,{lifecycleStatus:'unknown'}),
     replayRow(3,{currency:'EUR'}),replayRow(4,{currency:null}),replayRow(5,{valid:false,errorCode:'bad-date',effectiveDate:null})];
   let {ledger,options}=replayFixture(6,rows);
-  ledger=api.prepareCanonicalImport(ledger,replayInput(ledger.accounts[0],[rows[0]],'overlap'),options).ledger;
+  ledger=api.prepareCanonicalImport(ledger,replayInput(ledger.accounts[0],[replayRow(0,{lifecycleStatus:'unknown'})],'overlap'),options).ledger;
   equalReports(ledger,[period,{...period,start:'2026-02-01',end:'2026-02-28'}]);
   const observationId=ledger.observations.at(-1).observationId;
   ledger=api.applyReviewDecision(ledger,{observationId,action:'keep-separate'},options);

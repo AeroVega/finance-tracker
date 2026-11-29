@@ -197,7 +197,7 @@ test('indexed graph checks reject missing, duplicate and malformed references be
 });
 
 test('latest decision and earlier-only reversal references remain ordered and scoped',()=>{
-  let {ledger,opt,accountId}=setup(1);
+  let {ledger,opt,accountId}=setup(2,[row(),row(0,{rowOrdinal:2,physicalLine:3})]);
   ledger=prepareCanonicalImport(ledger,input(accountId,[row()],'invented-review'),opt).ledger;
   const observationId=ledger.observations.at(-1).observationId;
   ledger=applyReviewDecision(ledger,{observationId,action:'keep-separate'},opt);

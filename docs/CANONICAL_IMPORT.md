@@ -40,7 +40,7 @@ A declared period is not proof of complete history. `coverageReconciled` starts 
 
 ## Matching, corrections, and calculations
 
-Identical completed file bytes in the same account/format context are a no-op even if renamed. Needs-review retries reevaluate unresolved occurrences against current evidence, retain accepted IDs, and append retry audit. Stable provider IDs remain scoped to institution/account. Composite similarity alone routes to review, including a single apparent candidate; repeated occurrences within a file retain their multiplicity.
+Identical completed file bytes in the same account/format context are a no-op even if renamed. Needs-review retries reevaluate unresolved occurrences against current evidence, retain accepted IDs, and append retry audit. Stable provider IDs remain scoped to institution/account. Without a stable ID, an exact composite match can attach an incoming row to an existing activity only when exactly one active activity matches and exactly one incoming row can claim that activity across current and retained source states. The active activity and incoming row must have the same lifecycle status, posted date, and settlement date. Duplicate incoming occurrences, multiple candidate activities, or competing historical states remain in review.
 
 Explicit review can confirm the same activity, preserve a separate activity, or reject a row with retained evidence. A missing Fidelity currency can be explicitly supplied with rationale only when that is the sole validation issue. Reversing that decision returns the unchanged original evidence to missing-currency review so it can be resolved again. Original source fields remain unchanged. This cannot bypass an invalid date, amount, row width, or other malformed evidence.
 
@@ -59,7 +59,7 @@ Wells Fargo's documented US date form and the existing invented ISO fixture vari
 
 ## Overlap reconciliation
 
-Overlap review considers original and accepted source evidence for active activities, plus their correction and lifecycle history. Candidates are deduplicated by activity ID. Composite similarity opens review and never establishes an automatic match. Rejected, unresolved and inactive evidence cannot supply candidates.
+Overlap matching considers original and accepted source evidence for active activities, plus their correction and lifecycle history. Candidates are deduplicated by activity ID. The import checks the full batch so two incoming rows cannot claim the same activity, including when older source states have different amounts. It attaches a unique one-to-one match to the existing activity and keeps both source observations. Rejected, unresolved, and inactive evidence cannot supply candidates. A source ID remains the preferred match key. Composite matches never infer posting or settlement changes.
 
 An explicit *Match* to retained historical evidence preserves the current corrected values and existing events. Mathematically equivalent exact decimal spellings compare equal without rewriting source text. Source-ID matching, lifecycle behavior, storage format and recovery are unchanged.
 

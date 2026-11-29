@@ -5,7 +5,7 @@ export function fixture(size,api=current) {
   let ledger=api.createLedger(opt);
   ledger=api.registerAccount(ledger,{institutionId:'sofi',displayName:'Invented retry account',currency:'USD',accountType:'checking'},opt);
   const accountId=ledger.accounts[0].accountId;
-  const records=Array.from({length:size},(_,i)=>({sourceAccountKey:'default',sourceFields:{Description:`INVENTED ${i}`,Amount:'-12.34'},rowOrdinal:i+1,physicalLine:i+2,sourceDescription:`INVENTED ${i}`,normalizedDescription:`invented ${i}`,sourceAction:'Card purchase',sourceRecordId:null,amountText:'-12.34',currency:null,effectiveDate:'2026-01-15',postedDate:null,settlementDate:null,lifecycleStatus:'posted',valid:true,errorCode:null}));
+  const records=Array.from({length:size},(_,i)=>{const description=`INVENTED ${Math.floor(i/2)}`;return {sourceAccountKey:'default',sourceFields:{Description:description,Amount:'-12.34'},rowOrdinal:i+1,physicalLine:i+2,sourceDescription:description,normalizedDescription:description.toLowerCase(),sourceAction:'Card purchase',sourceRecordId:null,amountText:'-12.34',currency:null,effectiveDate:'2026-01-15',postedDate:null,settlementDate:null,lifecycleStatus:'posted',valid:true,errorCode:null};});
   const input={syntheticOnly:true,parsed:{sourceFormat:'sofi-csv-v1',institutionId:'sofi',fileFingerprint:'invented-base',records,sourceAccountKeys:['default']},accountMappings:{default:accountId},coverageByAccount:{[accountId]:{start:'2026-01-01',end:'2026-02-28',provenance:'user-confirmed'}}};
   ledger=api.prepareCanonicalImport(ledger,input,opt).ledger;
   input.parsed.fileFingerprint='invented-overlap';
