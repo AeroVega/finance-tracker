@@ -6,7 +6,7 @@ const workspace = {
   'invalid-historical-summary-input': 'Select supported normalized historical summary JSON with a valid expected month range.',
   'invalid-historical-summary-review': 'Decide which valid rows to accept or exclude, with a reason for each choice. Only one source can be accepted per month.',
   'invalid-historical-summary-ledger': 'The saved historical summary or its decision evidence is invalid. Keep this copy unchanged.',
-  'stale-historical-summary-review': 'The working ledger changed. Review the historical data again before staging.',
+  'stale-historical-summary-review': 'The working ledger changed. Review the historical data again before adding it.',
   'invalid-budget-target': 'Enter a budget target above zero for one category and currency.',
   'budget-target-before-current-month': 'A budget change applies from the current month on. Earlier months keep their targets.',
   'invalid-projection-exclusion': 'Give a reason for excluding or restoring this row in the projection average.',
@@ -96,7 +96,7 @@ const inputs = {
   'review-rationale-required': 'Enter a rationale for this review decision.',
   'match-target-required': 'Choose an activity to match.',
   'reconnect-required': 'Reconnect before changing review decisions.',
-  'preview-required': 'Preview the currently selected fixture and map its accounts before staging.',
+  'preview-required': 'Preview the currently selected fixture and map its accounts before importing.',
   'unknown-fixture': 'Choose one of the bundled invented fixtures.',
   'fixture-unavailable': 'The bundled fixture could not be loaded. Try again when connected.'
 };
@@ -163,7 +163,7 @@ const extra = Object.freeze({
   'session-active': 'Another storage session is active. Release it on the owning tab or device before opening this copy here.',
 
   "unexpected-error": "The application encountered an unexpected error. Stop this operation and keep the tab and any selected folder unchanged. Copy diagnostics before retrying; a save may not have finished verification.",
-  'interruption-recipe-unrecognized': 'This is not the exact interruption recipe prepared by this version. No classification was staged or saved. Older or modified test folders are unsupported, not necessarily corrupt. Preserve this folder and use a new empty synthetic folder for a new interruption rehearsal.',
+  'interruption-recipe-unrecognized': 'This is not the exact interruption recipe prepared by this version. No classification was changed or saved. Older or modified test folders are unsupported, not necessarily corrupt. Preserve this folder and use a new empty synthetic folder for a new interruption rehearsal.',
 
   "csv-unfinished-quote": "The CSV has an unfinished quoted field. Check the export or choose a complete file; no rows from this file were imported.",
   "csv-unsupported-header": "A supported header row was not found. Choose a CSV with Date, Description and Amount columns, or a documented Wells Fargo, SoFi or Fidelity export.",

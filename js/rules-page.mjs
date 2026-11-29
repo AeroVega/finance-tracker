@@ -35,7 +35,7 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
     return count ? `Matches ${plural(count, 'transaction')} that need review` : 'No transaction that needs review matches';
   }
   function changeRules(commands, message, {undoHint = false} = {}) {
-    return run('Staging the rule change locally.', () => {
+    return run('Changing your rules.', () => {
       session.manageRules(commands); render();
       announce(message + (undoHint ? undoOrSave : ' Save changes to keep it.'), 'success');
     }, 'rule-form-status', 'rule-change');
@@ -192,7 +192,7 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
   for (const id of ['rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).addEventListener('change', () => api.render());
   $('rules-apply-all').addEventListener('click', () => { if (!$('rules-apply-all').disabled) openPreview(null); });
   $('rule-preview-cancel').addEventListener('click', () => { preview = null; render(); });
-  action('rule-save', 'Staging the rule locally.', async () => {
+  action('rule-save', 'Adding the rule.', async () => {
     const rule = draftRule(), saved = draft.ruleId ? ruleCatalog(session.ledger).get(draft.ruleId) : null;
     const command = {type:'define', descriptionContains:rule.descriptionContains, accountIds:rule.accountIds, activityKind:rule.activityKind, categoryId:rule.categoryId,
       counterpartyAccountId:rule.counterpartyAccountId,
@@ -205,7 +205,7 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
     render();
     announce('Rule saved.' + (count ? ` Check the ${plural(count, 'transaction')} it would file, then choose Apply.` : ' No transaction that needs review matches it now.') + ' Save changes to keep it.', 'success');
   });
-  action('rule-apply', 'Filing transactions by rule locally.', async () => {
+  action('rule-apply', 'Filing transactions by rule.', async () => {
     const filed = session.applyRules(preview.ruleIds);
     preview = null; render();
     announce(`${plural(filed, 'transaction')} filed by rule. Save changes to keep them.`, 'success');
@@ -243,7 +243,7 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
       openEditor({descriptionContains:activity.sourceDescription.trim().slice(0, 100), accountIds:[activity.accountId], activityKind:kind,
         categoryId:kind !== 'transfer' && activity.categoryId && !catalog().retired(activity.categoryId) ? activity.categoryId : null,
         counterpartyAccountId:kind === 'transfer' ? activity.transferAccountId ?? null : null});
-      announce('Decision staged. Widen the description to the part every matching transaction shares, then save the rule.', 'success');
+      announce('Decision applied. Widen the description to the part every matching transaction shares, then save the rule.', 'success');
     },
     clear() {
       draft = null; preview = null; controls.length = 0; targetCache = {ledger:null, targets:new Map()};

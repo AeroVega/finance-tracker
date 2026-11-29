@@ -149,7 +149,7 @@ test('main workspace load and local preview cannot connect, persist or silently 
   assert.equal(h.state.writes, 0);
   assert.equal(h.session.size, 0);
   await h.stageAmount();
-  assert.match(h.get('save-state').textContent, /Staged local preview changes/);
+  assert.match(h.get('save-state').textContent, /Unsaved preview changes/);
   assert.equal(h.get('save-ledger').disabled, true);
   assert.equal(h.state.writes, 0);
   assert.equal(h.intervals.size, 0);
@@ -223,7 +223,7 @@ test('detail lazily exposes original evidence and staging requires an explicit l
   assert.equal(h.get('detail-amount').textContent, '-$150.00');
   assert.equal(h.get('save-ledger').disabled, false);
   assert.equal(h.get('save-state').dataset.state, 'dirty');
-  assert.match(h.get('save-state').textContent, /1 staged change/);
+  assert.match(h.get('save-state').textContent, /1 unsaved change/);
   assert.equal(h.state.writes, 0);
   assert.deepEqual(h.modelSession.ledger.activities, recipe.ledger.activities);
   assert.deepEqual(h.modelSession.ledger.observations, recipe.ledger.observations);
@@ -481,7 +481,7 @@ test('filter changes preserve staged draft and a failed reopen preserves the las
   assert.deepEqual(h.modelSession.ledger, proposal);
   assert.equal(h.summary(), summary);
   assert.equal(h.get('filter-count').textContent, count);
-  assert.match(h.get('action-status').textContent, /Your staged changes remain/);
+  assert.match(h.get('action-status').textContent, /Your unsaved changes remain/);
   assert.equal(h.get('save-ledger').disabled, true);
   assert.equal(h.get('stage-correction').disabled, true);
   h.state.snapshotError = false; await h.click('reopen-ledger');
@@ -1013,7 +1013,7 @@ test('staged changes persist across pages and explicit save remains available wi
   const h = await workspacePage(); await h.click('open-ledger'); await h.stageAmount('-150.00');
   const proposed = structuredClone(h.modelSession.ledger);
   assert.equal(h.get('draft-bar').hidden, false);
-  assert.match(h.get('draft-summary').textContent, /1 staged change · not saved/);
+  assert.match(h.get('draft-summary').textContent, /1 unsaved change/);
   for (const page of ['#storage','#account','#reconciliation','#overview']) await h.navigate(page);
   assert.deepEqual(h.modelSession.ledger, proposed); assert.equal(h.state.writes, 0);
   await h.click('save-ledger');
@@ -1927,7 +1927,7 @@ test('inline decision stages type and category without leaving the list, then mo
   assert.deepEqual(h.get('quick-type').children.map(option => option.value), ['spending', 'transfer'], 'money out offers only compatible types');
   assert.match(h.get('quick-help').textContent, /Still needs the full view: posting status unknown/);
   h.get('quick-category').value = '__new'; await h.get('quick-category').emit('change');
-  const stage = findText(h.get('quick-review'), node => node.textContent === 'Stage decision');
+  const stage = findText(h.get('quick-review'), node => node.textContent === 'Apply decision');
   assert.equal(stage.disabled, true, 'a new category needs a name');
   const input = findText(h.get('quick-review'), node => node.tagName === 'INPUT' && node.type === 'text');
   input.value = 'Brokerage costs'; await input.emit('input');
@@ -1939,7 +1939,7 @@ test('inline decision stages type and category without leaving the list, then mo
   assert.equal(fee.categoryId, 'brokerage-costs');
   assert.equal(h.modelSession.dirty, true);
   assert.equal(h.state.writes, 0, 'staging never saves');
-  assert.match(h.get('action-status').textContent, /Decision staged locally/);
+  assert.match(h.get('action-status').textContent, /Decision applied/);
   const secondDescription = text(second.children[1]);
   const nextRow = records(h).find(item => text(item.children[1]) === secondDescription);
   assert.equal(h.observed.focused, findText(nextRow, node => node.className === 'decide-button'));
@@ -2001,7 +2001,7 @@ test('inline notes follow the change until edited, and Make a rule opens the rul
   assert.doesNotMatch(note.value, /category/);
   rule.checked = true; await rule.emit('change');
   assert.doesNotMatch(note.value, /later imports/, 'the note records the decision, not the rule');
-  await findText(panel, node => node.textContent === 'Stage decision').click();
+  await findText(panel, node => node.textContent === 'Apply decision').click();
   const fee = getEffectiveActivities(h.modelSession.ledger).find(activity => activity.sourceDescription === 'INVENTED BROKERAGE FEE' && activity.effectiveDate === '2025-12-26');
   assert.deepEqual([fee.activityKind, fee.categoryId ?? null], ['transfer', null]);
   const events = h.modelSession.ledger.events.filter(event => event.activityId === fee.activityId);
@@ -2203,7 +2203,7 @@ test('History migration page stages a typed year with one confirmation, saves it
   await h.click('migration-stage');
   assert.equal(h.state.writes, 0, 'staging never writes');
   assert.equal(h.modelSession.dirty, true);
-  assert.match(text(h.get('migration-progress-summary')), /0 of 3 months saved\s+· 3 staged, not saved yet/);
+  assert.match(text(h.get('migration-progress-summary')), /0 of 3 months saved\s+· 3 added, not saved yet/);
   await h.click('save-ledger');
   assert.equal(h.state.writes, 1);
   assert.match(text(h.get('migration-progress-summary')), /3 of 3 months saved/);
@@ -2439,7 +2439,7 @@ test('an inline transfer decision names the other account and links the matching
   assert.match(text(row), /Other account not named/);
   await findText(row, node => node.className === 'decide-button').click();
   assert.equal(h.get('quick-type').value, 'transfer');
-  const stage = findText(h.get('quick-review'), node => node.textContent === 'Stage decision');
+  const stage = findText(h.get('quick-review'), node => node.textContent === 'Apply decision');
   assert.equal(stage.disabled, true, 'a transfer needs its other account');
   await h.choose('quick-transfer-account', recipe.accounts.savings);
   const link = h.get('quick-transfer-link');

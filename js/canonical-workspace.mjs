@@ -227,7 +227,7 @@ function suggestDetailNote() {
 const detailEditorValues = () => detailEditorFields.map(id => $(id).value);
 const hasUnfinishedDetail = () => selectedActivity !== null && detailEditorBaseline !== null &&
   detailEditorValues().some((value, index) => value !== detailEditorBaseline[index]);
-const confirmDiscardDetail = () => !hasUnfinishedDetail() || window.confirm('Discard the unfinished transaction edit? Staged changes and original source records will stay unchanged.');
+const confirmDiscardDetail = () => !hasUnfinishedDetail() || window.confirm('Discard the unfinished transaction edit? Unsaved changes and the original bank rows will stay unchanged.');
 const postingLabel = row => row.lifecycleStatus === 'posted' ? '' : row.lifecycleStatus === 'pending' ? 'Pending · excluded' : 'Unknown status · excluded';
 const positionButtons = [];
 let renderedPositionDate = null, positionRender = null, activeFormStatus = null;
@@ -411,9 +411,9 @@ function refresh() {
   let text;
   if (busy) text = 'Working and verifying. Keep this tab open.';
   else if (session.unverified || ['not-saved','different','unverifiable','checking'].includes(session.recoveryOutcome)) text = recoveryMessage();
-  else if (session.backupPreview) text = session.dirty ? 'Validated backup preview has staged edits. Undo or revert them before restoring the exact backup.' : 'Validated backup preview only. Choose Restore backup to new empty folder; existing folders will not change.';
-  else if (session.mode === 'preview') text = session.dirty ? 'Staged local preview changes. Save this preview to a new empty synthetic folder when ready.' : 'Local preview only. Save this preview to a new empty synthetic folder when ready.';
-  else if (session.dirty) text = `${session.stagedHistory.length} staged change(s). ${session.canSave() ? 'Save when you are ready.' : 'Saving is blocked. Reconnect and reopen before continuing.'}`;
+  else if (session.backupPreview) text = session.dirty ? 'The backup preview has unsaved edits. Undo or discard them before restoring the exact backup.' : 'Validated backup preview only. Choose Restore backup to new empty folder; existing folders will not change.';
+  else if (session.mode === 'preview') text = session.dirty ? 'Unsaved preview changes. Save this preview to a new empty synthetic folder when ready.' : 'Local preview only. Save this preview to a new empty synthetic folder when ready.';
+  else if (session.dirty) text = `${session.stagedHistory.length} unsaved change${session.stagedHistory.length === 1 ? '' : 's'}. ${session.canSave() ? 'Save when you are ready.' : 'Saving is blocked. Reconnect and reopen before continuing.'}`;
   else if (session.needsReopen) text = 'Read-only last loaded records. Reconnect or reopen before editing.';
   else text = session.ledger ? 'All changes saved and verified.' : 'No ledger loaded. Open your saved year or try a local preview.';
   if ($('save-state').textContent !== text) $('save-state').textContent = text;
@@ -422,7 +422,7 @@ function refresh() {
   const recovering = session.unverified || ['not-saved','different','unverifiable','checking'].includes(session.recoveryOutcome);
   $('draft-bar').hidden = !(busy || recovering || needsRecovery || session.dirty || (session.ledger && session.needsReopen));
   $('draft-bar').dataset.state = busy ? 'busy' : session.unverified ? 'unverified' : recovering || needsRecovery ? 'recovery' : session.dirty ? 'dirty' : 'readonly';
-  $('draft-summary').textContent = busy ? 'Working. Keep this tab open.' : session.unverified ? 'Save unverified. Check Recovery in More.' : needsRecovery || recovering ? 'Recovery needed. Open More.' : session.dirty ? `${session.stagedHistory.length} staged change${session.stagedHistory.length === 1 ? '' : 's'} · not saved` : session.ledger && session.needsReopen ? 'Read-only. Reconnect in More to edit.' : session.ledger ? 'No staged changes' : 'No ledger loaded';
+  $('draft-summary').textContent = busy ? 'Working. Keep this tab open.' : session.unverified ? 'Save unverified. Check Recovery in More.' : needsRecovery || recovering ? 'Recovery needed. Open More.' : session.dirty ? `${session.stagedHistory.length} unsaved change${session.stagedHistory.length === 1 ? '' : 's'}` : session.ledger && session.needsReopen ? 'Read-only. Reconnect in More to edit.' : session.ledger ? 'No unsaved changes' : 'No ledger loaded';
   // While an operation runs the bar reports progress only; there is nothing to press.
   $('save-ledger-option').hidden = busy || recovering || needsRecovery || session.mode === 'preview' || !session.dirty;
   // Undo sits beside Save so a staged change, including a delete, is one tap from reversal.
@@ -460,16 +460,16 @@ function releaseUnavailableReason() {
 function explainActionAvailability() {
   const offline = navigator.onLine === false;
   const reasons = {
-    'save-ledger': session.mode === 'preview' ? 'Save a local preview to a new folder instead.' : 'Open a verified saved copy and stage a change before saving.',
+    'save-ledger': session.mode === 'preview' ? 'Save a local preview to a new folder instead.' : 'Open a verified saved copy and make a change before saving.',
     'draft-storage-link': 'Load a local preview without an active storage session to choose its destination.',
     'save-preview': session.backupPreview ? 'Use Restore backup below for a validated backup preview.' : 'Load a local preview, connect Google services, and release any active session first.',
-    'undo-last-change': 'Stage an editable change before undoing it.',
-    'revert-all-changes': 'Stage editable changes before reverting them.',
+    'undo-last-change': 'Available after you make a change.',
+    'revert-all-changes': 'Available after you make a change.',
     'reopen-ledger': 'Connect to a ready saved copy before reopening it.',
     'release-ledger': releaseUnavailableReason(),
     'export-backup': session.dirty ? 'Choose Save changes, then download, or Back up saved copy only for this draft.' : 'Open and verify a saved copy before downloading its backup.',
-    'backup-save-first': 'Stage a change in an editable saved copy to save it before downloading.',
-    'backup-saved-only': 'Available when a verified saved copy has staged changes to exclude.',
+    'backup-save-first': 'Available when an editable saved copy has unsaved changes.',
+    'backup-saved-only': 'Available when a verified saved copy has unsaved changes to leave out.',
     'stage-backup': 'Release the active session and choose a local backup file first.',
     'restore-backup': session.dirty ? 'Undo changes to the validated backup preview before restoring it.' : 'Validate a backup preview and release any active session before restoring to a new empty folder.',
     'verify-save-outcome': 'Available when a selected session has an unresolved save outcome to check.',
@@ -509,7 +509,7 @@ async function run(message, operation, formStatus = null, actionId = 'workspace-
     leaveBreadcrumb({e:'action.fail', actionId});
     const message = showDiagnostic(error, {surface: 'workspace', target: $('action-status'), actionId, page: pages.current});
     const recoveryAction = ['save-ledger','retry-save','verify-save-outcome'].includes(actionId) || (actionId === 'backup-save-first' && session.recoveryOutcome !== 'saved');
-    announce(recoveryAction && session.recoveryOutcome ? recoveryMessage() : message + (session.dirty ? ' Your staged changes remain in this tab.' : ''), recoveryAction && session.recoveryOutcome === 'saved' ? 'success' : 'error');
+    announce(recoveryAction && session.recoveryOutcome ? recoveryMessage() : message + (session.dirty ? ' Your unsaved changes remain in this tab.' : ''), recoveryAction && session.recoveryOutcome === 'saved' ? 'success' : 'error');
   } finally {
     try { actionRequestWindow?.close(); } catch { /* observational only */ }
     actionRequestWindow = null;
@@ -700,7 +700,7 @@ function resolveHoldings(card, account) {
       if (!reason.value.trim()) { announce('Explain why this holdings statement is supported.', 'error'); reason.focus(); return; }
       return run('Recording holdings evidence selection locally.', async () => {
         session.recordPosition({type:'holdings-resolution', accountId:account.accountId, effectiveDate:event.effectiveDate, selectedEventId:event.eventId, candidateEventIds:events.map(item => item.eventId), reason:reason.value.trim()});
-        render(); announce('Holdings selection staged. All candidate statements remain in the audit history.', 'success');
+        render(); announce('Holdings statement chosen. All candidate statements remain in the audit history.', 'success');
       }, null, 'select-holdings-evidence');
     });
   }
@@ -832,7 +832,7 @@ function selectStagedAccount(accountId) {
 }
 function selectAccount(accountId, {navigate = false} = {}) {
   if (accountId !== selectedAccountId) {
-    if (unfinishedAccountEvidence() && !window.confirm('Switch account and clear the unfinished evidence form? Staged changes stay unchanged.')) return;
+    if (unfinishedAccountEvidence() && !window.confirm('Switch account and clear the unfinished evidence form? Unsaved changes stay unchanged.')) return;
     clearAccountEvidence();
     selectedAccountId = accountId; selectedCoverageMonth = null;
     renderAccountPane();
@@ -995,7 +995,7 @@ function renderBalanceConflict(account) {
       if (!rationale.value.trim()) { announce('Explain why this balance evidence is supported.', 'error'); rationale.focus(); return; }
       return run('Recording an auditable balance selection.', async () => {
         session.recordPosition({type:'balance-resolution', accountId:account.accountId, effectiveDate:event.effectiveDate, selectedEventId:event.eventId, candidateEventIds:account.candidateEventIds, reason:rationale.value.trim()});
-        render(); announce('Balance selection staged with its reason. Prior evidence is preserved. Save changes to persist it.', 'success');
+        render(); announce('Balance chosen. The other balance stays in the history. Save changes to keep it.', 'success');
       }, null, 'select-balance-evidence');
     });
   }
@@ -1201,7 +1201,7 @@ function quickReviewRow(row) {
   fields.append(typeLabel, accountField, linkField, categoryField, newField, parentField, noteField, ruleField);
   const help = node('p', '', 'field-help quick-help'); help.id = 'quick-help';
   const actions = node('div', undefined, 'quick-actions');
-  const stage = node('button', 'Stage decision', 'primary-button'); stage.type = 'button'; stage.setAttribute('aria-describedby', 'quick-help');
+  const stage = node('button', 'Apply decision', 'primary-button'); stage.type = 'button'; stage.setAttribute('aria-describedby', 'quick-help');
   const cancel = node('button', 'Cancel', 'text-button'); cancel.type = 'button';
   const full = node('button', 'Open full view', 'link-button'); full.type = 'button';
   actions.append(stage, cancel, full);
@@ -1231,15 +1231,15 @@ function quickReviewRow(row) {
     Object.assign(draft, {type:type.value, category:category.value, newCategory:newCategory.value, newParent:parent.value, transferAccount:account.value, link:link.checked, note:note.value, rule:rule.checked});
     newField.hidden = parentField.hidden = categoryField.hidden || category.value !== NEW_CATEGORY;
     const needsCategory = type.value === 'refund' && !row.originalActivityId && !next.categoryId && !next.newCategory && !row.categoryId;
-    const blocked = busy ? 'Wait for the current action to finish.' : !session.canEdit() ? 'Reopen an editable session before staging a decision.'
+    const blocked = busy ? 'Wait for the current action to finish.' : !session.canEdit() ? 'Reopen an editable session before making a decision.'
       : needsCategory ? 'A refund without a linked purchase needs a category.' : category.value === NEW_CATEGORY && !next.newCategory ? 'Enter a category name.'
       : type.value === 'transfer' && !account.value ? 'Choose the account on the other side of this transfer.'
-      : !suggested() ? 'Choose a different type or category to stage a decision.'
+      : !suggested() ? 'Choose a different type or category.'
       : !note.value.trim() ? 'Add a short note for the history.' : '';
     stage.disabled = Boolean(blocked);
     for (const control of [type, account, link, category, newCategory, parent, note, rule, cancel, full]) control.disabled = busy;
     const after = elsewhere.length ? ` Still needs the full view: ${elsewhere.map(reviewReason).join(', ').toLowerCase()}.` : '';
-    help.textContent = blocked || ('Staging does not save. The note is filled in from your change; edit it to add your own reason.' + after);
+    help.textContent = blocked || ('Nothing is saved until you choose Save. The note is filled in from your change; edit it to add your own reason.' + after);
   };
   quickControls.push(update);
   note.addEventListener('input', () => { draft.noteEdited = true; });
@@ -1251,7 +1251,7 @@ function quickReviewRow(row) {
     const next = choice();
     const ids = view.rows.filter(item => item.reviewReasons.some(reason => INLINE_REASONS.has(reason))).map(item => item.activityId);
     const following = ids[ids.indexOf(row.activityId) + 1] ?? null;
-    return run('Staging the decision locally.', () => {
+    return run('Applying the decision.', () => {
       session.quickClassify({activityId:row.activityId, activityKind:type.value, categoryId:next.categoryId === (row.categoryId ?? null) ? null : next.categoryId,
         newCategory:next.newCategory, transferAccountId:type.value === 'transfer' ? account.value || null : null,
         linkActivityId:linking() ? candidate.activityId : null, rationale:note.value});
@@ -1259,7 +1259,7 @@ function quickReviewRow(row) {
       quickFocus = following ?? 'filter-count';
       if (rule.checked) { rulesPage.startFrom(row.activityId); return; }
       render();
-      announce('Decision staged locally. Use Save changes to keep it.', 'success');
+      announce('Decision applied. Save changes to keep it.', 'success');
     }, null, 'stage-correction');
   });
   body.append(fields, help, actions);
@@ -1402,9 +1402,9 @@ function renderSourceReviews() {
       controls.push(update); sourceReviewUpdates.push(update); update();
       button.addEventListener('click', () => {
         if (button.disabled) return;
-        return run('Staging the source review decision locally.', () => {
+        return run('Applying the decision.', () => {
           callback(rationale.value.trim()); render(); refresh();
-          announce('Source decision staged locally. Use Save changes to persist it.', 'success');
+          announce('Decision applied. Save changes to keep it.', 'success');
         });
       });
       actions.append(button);
@@ -1413,7 +1413,7 @@ function renderSourceReviews() {
       const decision = latest.get(observation.observationId);
       item.append(evidenceDetails('Inspect latest review decision', () => decision));
       act('Reverse source decision', reason => session.reverseSourceReview({reviewDecisionId: decision.reviewDecisionId, rationale: reason}));
-      help.textContent = 'Enter a reason to stage a reversal. Later dependent changes may prevent reversal; they are never discarded.';
+      help.textContent = 'Enter a reason to reverse this decision. Later dependent changes may prevent reversal; they are never discarded.';
     } else {
       const valid = candidate.valid !== false && isCalendarDate(candidate.effectiveDate);
       const missingCurrency = candidate.errorCode === 'missing-currency' && ['missing-currency','review-decision-reversed'].includes(observation.reasonCode);
@@ -1436,7 +1436,7 @@ function renderSourceReviews() {
       help.textContent = missingCurrency ? 'Inspect source evidence, enter its explicit currency and a reason before keeping this row. No currency is inferred.' : valid ? 'Enter a reason. Matching also requires a target; incompatible amounts are rejected without changing the draft.' : 'Malformed rows cannot be accepted or matched. Inspect the retained evidence, then explicitly reject the row with a reason or import a corrected export.';
     }
     const decisionHelp = help.textContent;
-    sourceReviewUpdates.push(() => { help.textContent = busy ? 'Wait for the current operation to finish.' : !session.canEdit() ? 'Reopen or recover an editable session before staging a decision. ' + decisionHelp : decisionHelp; });
+    sourceReviewUpdates.push(() => { help.textContent = busy ? 'Wait for the current operation to finish.' : !session.canEdit() ? 'Reopen or recover an editable session before making a decision. ' + decisionHelp : decisionHelp; });
     rationale.addEventListener('input', () => controls.forEach(update => update()));
     sourceReviewUpdates.push(() => {rationale.disabled = busy || !session.canEdit();});
     item.append(actions); $('review-queue').append(item);
@@ -1594,7 +1594,7 @@ action('stage-balance', 'Validating dated balance evidence locally.', async () =
   // The staged record is now evidence; the form is ready for the next one.
   for (const id of ['balance-date','balance-amount','balance-source']) $(id).value = '';
   $('balance-editor').open = false;
-  render(); announce('Dated balance staged. Source evidence is preserved; resolve any same-date conflict before using it. Save changes to persist.', 'success');
+  render(); announce('Balance added. If another balance shares its date, choose one. Save changes to keep it.', 'success');
 });
 const backfillMessages={
   'unsupported-backfill-account':'Backfill supports checking, savings, and credit card accounts.',
@@ -1629,17 +1629,17 @@ function renderBalanceBackfillPreview(accountId,anchorEventId) {
   refresh();
 }
 action('preview-balance-backfill','Calculating month-end estimates locally.',async()=>renderBalanceBackfillPreview(selectedAccountId,$('backfill-anchor').value));
-action('stage-balance-backfill','Staging provisional balance estimates locally.',async()=>{
+action('stage-balance-backfill','Adding month-end estimates.',async()=>{
   const preview=balanceBackfillPreview;
   if(!preview||preview.ledger!==session.ledger||preview.accountId!==selectedAccountId||preview.anchorEventId!==$('backfill-anchor').value) { balanceBackfillPreview=null;refresh();announce('The draft or selection changed. Preview the backfill again.','error');return; }
   const count=preview.snapshots.length;session.recordPositions(preview.commands);balanceBackfillPreview=null;
-  render();announce(`${count} provisional balance estimates staged. Review coverage, then save changes to persist them. These estimates do not count as reconciled months.`,'success');
+  render();announce(`${count} month-end estimates added. Estimates never check a month. Save changes to keep them.`,'success');
 });
 action('stage-closure', 'Checking closure evidence locally.', async () => {
   const anchor = session.ledger.positionEvents.find(event => event.eventId === $('closure-anchor').value);
   session.recordPosition({type:'account-closure', accountId:anchor.accountId, effectiveDate:anchor.effectiveDate, balanceEventId:anchor.eventId, source:{kind:'manual', reference:$('closure-source').value.trim()}});
   $('closure-source').value = '';
-  render(); announce('Account closure staged with its evidence. Account history remains intact. Save changes to persist.', 'success');
+  render(); announce('Account closure recorded. Account history remains intact. Save changes to keep it.', 'success');
 });
 $('closure-form').addEventListener('submit', event => event.preventDefault());
 action('stage-reconciliation', 'Checking reconciliation evidence locally.', async () => {
@@ -1652,12 +1652,12 @@ action('stage-reconciliation', 'Checking reconciliation evidence locally.', asyn
   }
   session.recordPosition(command);
   $('statement-full-month').checked = false;
-  render(); announce('Reconciliation evidence staged. Review the resulting coverage status and any discrepancy below.', 'success');
+  render(); announce('Statement check recorded. Its result shows in the account’s coverage.', 'success');
 });
 action('stage-account', 'Validating a synthetic account locally.', async () => {
   session.addAccount({displayName:$('new-account-name').value.trim(), institutionId:$('new-account-institution').value, accountType:$('new-account-type').value, currency:$('new-account-currency').value.trim()});
   $('new-account-name').value = '';
-  render(); announce('Synthetic account staged. Add dated evidence before using it in financial position.', 'success');
+  render(); announce('Account added. Add dated evidence before using it in financial position.', 'success');
 });
 $('account-form').addEventListener('submit', event => event.preventDefault());
 action('stage-holdings', 'Checking dated holdings locally.', async () => {
@@ -1665,7 +1665,7 @@ action('stage-holdings', 'Checking dated holdings locally.', async () => {
   session.recordPosition({type:'holdings-snapshot', accountId:$('holdings-account').value, effectiveDate:$('holdings-date').value, scope:$('holdings-scope').value, source:{kind:'statement',reference:$('holdings-source').value.trim()}, holdings:holdingRows.map(row => ({symbol:row.fields.symbol.value.trim(), assetType:row.fields.assetType.value, quantity:row.fields.quantity.value.trim(), valueText:row.fields.valueText.value.trim()}))});
   for (const id of ['holdings-date','holdings-source']) $(id).value = '';
   holdingRows.length = 0; $('holdings-rows').replaceChildren(); $('holdings-scope').value = 'partial';
-  render(); announce('Dated holdings staged. Review completeness, balance discrepancy and any conflicts before saving.', 'success');
+  render(); announce('Holdings added. Review completeness, balance discrepancy and any conflicts before saving.', 'success');
 });
 $('holdings-form').addEventListener('submit', event => event.preventDefault());
 $('add-holding').addEventListener('click', () => { if (!busy && session.canEdit()) addEditorRow('holding'); });
@@ -1681,7 +1681,7 @@ for (const [id, fields, rows] of [
 ]) $(id).addEventListener('change', () => {
   const prior = editorAccounts.get(id), next = $(id).value;
   if (prior && prior !== next && (fields.some(field => $(field).value.trim()) || rows?.length)) {
-    if (!window.confirm('Change account and clear this unfinished evidence form? Staged changes will remain unchanged.')) {
+    if (!window.confirm('Change account and clear this unfinished evidence form? Unsaved changes will remain unchanged.')) {
       $(id).value = prior; refresh(); return;
     }
     for (const field of fields) $(field).value = '';
@@ -1692,7 +1692,7 @@ for (const [id, fields, rows] of [
 function changeReconciliationScope(control, prior) {
   if ($(control).value === prior) return true;
   const hasEvidence = componentRows.length || $('statement-full-month').checked || $('reconcile-source').value.trim();
-  if (hasEvidence && !window.confirm('Change reconciliation scope and clear this unfinished statement form? Staged evidence will remain unchanged.')) {
+  if (hasEvidence && !window.confirm('Change the statement check and clear this unfinished form? Unsaved changes will remain unchanged.')) {
     $(control).value = prior; refresh(); return false;
   }
   $('statement-full-month').checked = false; $('reconcile-source').value = '';
@@ -1743,7 +1743,7 @@ action('preview-year', 'Preparing the invented year locally. No Google connectio
   session.preview((await createSyntheticFinancialYear()).ledger); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview'); announce('Local synthetic preview ready. Choose Save preview to a new folder to save this preview and any corrections to Drive.', 'success');
 });
 action('save-preview', 'Saving this exact local preview into a newly selected, empty synthetic Drive folder and independently verifying it. Keep this tab open.', async () => {
-  await persistence.savePreviewToNewCopy(); render({ reset: true }); announce('The exact preview, including all staged corrections, was saved to a new synthetic folder and independently verified.', 'success'); return true;
+  await persistence.savePreviewToNewCopy(); render({ reset: true }); announce('The exact preview, including all unsaved corrections, was saved to a new synthetic folder and independently verified.', 'success'); return true;
 });
 async function saveWorkspaceChanges() {
   const reviewedLedger = session.ledger, lifecycle = persistence.lifecycle, folderId = lifecycle?.folderId;
@@ -1774,7 +1774,7 @@ async function downloadBackup({excludeStaged=false,saveFirst=false}={}) {
     const link=node('a');link.href=url;link.download=isPrivate()?'finance-tracker-private-backup.json':'finance-tracker-synthetic-backup.json';
     document.body.append(link);
     try {link.click();} finally {link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-    announce('Backup download requested. Check your downloads and keep the file safe.'+(excludeStaged?' Staged changes were excluded; your draft is unchanged.':''),'success');return true;
+    announce('Backup download requested. Check your downloads and keep the file safe.'+(excludeStaged?' Unsaved changes were left out; they are still in this tab.':''),'success');return true;
   } finally {$('backup-password').value='';$('backup-password-confirm').value='';}
 }
 $('backup-encrypt').addEventListener('change',()=>{if (!$('backup-encrypt').checked) {$('backup-password').value='';$('backup-password-confirm').value='';}refresh();});
@@ -1788,7 +1788,7 @@ $('data-class').addEventListener('change',()=>{
 });
 if (productionReleased) $('release-classes').textContent = 'This release can open a private database · Only the approved build, account and folder may hold real data';
 action('export-backup','Verifying the saved copy and preparing a local backup.',()=>downloadBackup());
-action('backup-saved-only','Verifying the saved copy. Staged changes will be excluded.',()=>downloadBackup({excludeStaged:true}));
+action('backup-saved-only','Verifying the saved copy. Unsaved changes will be left out.',()=>downloadBackup({excludeStaged:true}));
 action('backup-save-first','Saving changes before preparing a verified backup. Keep this tab open.',()=>downloadBackup({saveFirst:true}));
 action('stage-backup','Checking the local backup. No folder is selected or written.',async()=>{
   try {
@@ -1798,7 +1798,7 @@ action('stage-backup','Checking the local backup. No folder is selected or writt
     const bytes=new Uint8Array(await file.arrayBuffer());
     await persistence.importBackup(bytes,{password:$('restore-password').value || undefined});
     $('backup-file').value='';render({reset:true});
-    announce('Backup validated and staged locally. Review the preview, then choose Restore backup to new empty folder. No Drive write has occurred.','success');return true;
+    announce('Backup checked and opened as a preview. Review the preview, then choose Restore backup to new empty folder. No Drive write has occurred.','success');return true;
   } finally {$('restore-password').value='';}
 });
 action('restore-backup','Restoring the validated preview to a new empty synthetic folder and verifying it. Keep this tab open.',async()=>{
@@ -1848,17 +1848,17 @@ action('link-transfer', 'Recording and validating this transfer relationship loc
 async function undoLastChange() {
   session.undoLastStagedChange(); render();
   if (selectedActivity && getWorkspaceActivity(session.ledger, selectedActivity)) showDetail(selectedActivity, {navigate:false});
-  announce('Most recent staged change reverted. No saved records were changed.', 'success');
+  announce('Last change undone. No saved records were changed.', 'success');
 }
-action('undo-last-change', 'Reverting the most recent staged change locally. No Drive write.', undoLastChange);
-action('draft-undo', 'Reverting the most recent staged change locally. No Drive write.', undoLastChange);
-action('revert-all-changes', 'Reverting all staged changes to the last verified baseline. No Drive write.', async () => {
-  if (!window.confirm('Discard all staged changes and return to the last verified saved year or original preview? Saved records will not change.')) {
-    announce('Revert cancelled. Your staged changes are unchanged.'); return;
+action('undo-last-change', 'Undoing the last change. No Drive write.', undoLastChange);
+action('draft-undo', 'Undoing the last change. No Drive write.', undoLastChange);
+action('revert-all-changes', 'Discarding all unsaved changes. No Drive write.', async () => {
+  if (!window.confirm('Discard all unsaved changes and return to the last verified saved year or original preview? Saved records will not change.')) {
+    announce('Cancelled. Your unsaved changes are unchanged.'); return;
   }
   session.revertAllStagedChanges(); render();
   if (selectedActivity && getWorkspaceActivity(session.ledger, selectedActivity)) showDetail(selectedActivity, {navigate:false});
-  announce('All staged changes reverted to the last verified baseline. No saved records were changed.', 'success');
+  announce('All unsaved changes discarded. No saved records were changed.', 'success');
 });
 action('stage-correction', 'Checking your correction locally.', async () => {
   const category = detailCategory();
@@ -1868,7 +1868,7 @@ action('stage-correction', 'Checking your correction locally.', async () => {
   });
   if ($('correction-type').value === 'category-correction' && $('category-rule').checked) { rulesPage.startFrom(selectedActivity); return; }
   render(); showDetail(selectedActivity);
-  announce(session.mode === 'preview' ? 'Correction added to this local preview only. Source evidence is unchanged.' : 'Correction staged locally. Source evidence is unchanged. Choose Save changes to persist it.', 'success');
+  announce(session.mode === 'preview' ? 'Correction added to this local preview only. Source evidence is unchanged.' : 'Correction applied. The original bank row is unchanged. Save changes to keep it.', 'success');
 });
 $('correction-form').addEventListener('submit', event => event.preventDefault());
 $('close-detail').addEventListener('click', () => {
@@ -1948,11 +1948,11 @@ providerImportWorkflow = mountProviderImportWorkflow({
   canStage: () => !busy && session.canEdit(),
   getUnavailableReason: () => {
     if (busy || session.busy) return 'Wait for the current workspace or storage action to finish.';
-    if (!session.ledger) return 'Open or create a synthetic ledger before staging an import.';
-    if (navigator.onLine === false) return 'Reconnect before staging changes to a saved ledger.';
-    if (session.needsReopen) return 'Reopen the saved ledger before staging another import.';
-    if (session.unverified) return 'Verify or recover the saved ledger before staging an import.';
-    if (!session.canEdit()) return 'The current workspace session is read-only. Reopen or recover it before staging.';
+    if (!session.ledger) return 'Open or create a synthetic ledger before importing.';
+    if (navigator.onLine === false) return 'Reconnect before changing a saved ledger.';
+    if (session.needsReopen) return 'Reopen the saved ledger before importing another file.';
+    if (session.unverified) return 'Verify or recover the saved ledger before importing.';
+    if (!session.canEdit()) return 'The current workspace session is read-only. Reopen or recover it before making changes.';
     return null;
   },
   stageImport: proposal => session.stageCanonicalImport(proposal),
@@ -1960,7 +1960,7 @@ providerImportWorkflow = mountProviderImportWorkflow({
     render();
     refresh();
     const filed = session.lastImportFiledCount ? ` Rules filed ${plural(session.lastImportFiledCount, 'transaction')}.` : '';
-    announce(`Supported CSV import staged locally.${filed} Review unresolved rows, then use the workspace explicit save action when ready.`, 'success');
+    announce(`Transactions imported.${filed} Review flagged rows, then choose Save when ready.`, 'success');
   }
 });
 historicalSummaryWorkflow = mountHistoricalMonthlySummaryWorkflow({
@@ -1969,10 +1969,10 @@ historicalSummaryWorkflow = mountHistoricalMonthlySummaryWorkflow({
   isActive: () => pages.current === 'storage',
   getUnavailableReason: () => {
     if (busy || session.busy) return 'Wait for the current workspace or storage action to finish.';
-    if (!session.ledger) return 'Open your saved data before staging history.';
-    if (session.unverified) return 'Verify the save outcome before staging history.';
-    if (session.needsReopen) return 'Reconnect and reopen the verified ledger before staging history.';
-    if (!session.canEdit()) return 'This ledger is read-only. Reopen it before staging history.';
+    if (!session.ledger) return 'Open your saved data before adding history.';
+    if (session.unverified) return 'Verify the save outcome before adding history.';
+    if (session.needsReopen) return 'Reconnect and reopen the verified ledger before adding history.';
+    if (!session.canEdit()) return 'This ledger is read-only. Reopen it before adding history.';
     return null;
   },
   getFileReviewUnavailableReason: () => isPrivate() ? 'File review is for invented test data only. Use History migration to add history to your private database.' : null,
@@ -1990,10 +1990,10 @@ planningPage = mountPlanning({document, root: $('planning-root'), homeRoot: $('h
   getUnavailableReason: () => {
     if (busy || session.busy) return 'Wait for the current workspace or storage action to finish.';
     if (!session.ledger) return 'Open your saved data before changing budgets.';
-    if (navigator.onLine === false) return 'Reconnect before staging changes to a saved ledger.';
-    if (session.unverified) return 'Verify the save outcome before staging budgets.';
-    if (session.needsReopen) return 'Reconnect and reopen the verified ledger before staging budgets.';
-    if (!session.canEdit()) return 'This ledger is read-only. Reopen it before staging changes.';
+    if (navigator.onLine === false) return 'Reconnect before changing a saved ledger.';
+    if (session.unverified) return 'Verify the save outcome before changing budgets.';
+    if (session.needsReopen) return 'Reconnect and reopen the verified ledger before changing budgets.';
+    if (!session.canEdit()) return 'This ledger is read-only. Reopen it before making changes.';
     return null;
   },
   stage: (commands, message) => { session.recordPlanning(commands); render(); refresh(); announce(message, 'success'); },

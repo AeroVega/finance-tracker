@@ -175,7 +175,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     const form = el('form', undefined, 'budget-editor', {novalidate:''});
     const used = report.suggestions?.months ?? [];
     form.append(el('p', used.length
-      ? `Each field starts from the category's current target or its average monthly spending over ${used.length === 1 ? 'the latest month' : `the latest ${used.length} months`} with data. Edit or clear any field. Nothing is stored until you stage and save.`
+      ? `Each field starts from the category's current target or its average monthly spending over ${used.length === 1 ? 'the latest month' : `the latest ${used.length} months`} with data. Edit or clear any field. Nothing is stored until you save.`
       : 'No recent months have spending data, so there are no suggestions. Type a target for each category you want to budget.', 'field-help'));
     const rows = editorRows(report);
     const list = el('ul', undefined, 'budget-edit-list');
@@ -211,7 +211,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     }
     const error = el('p', '', 'field-error', {role:'alert'});
     const actions = el('div', undefined, 'planning-actions');
-    const submit = button(`Stage budgets from ${monthLabel(report.month)}`, 'primary-button');
+    const submit = button(`Set budgets from ${monthLabel(report.month)}`, 'primary-button');
     submit.type = 'submit';
     const cancel = button('Cancel', 'text-button');
     cancel.addEventListener('click', () => { editing = false; drafts = new Map(); added = []; draw(); focusLater(document.getElementById('budget-edit')); });
@@ -237,9 +237,9 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
       // Close the editor first: staging re-renders the page.
       editing = false;
       try {
-        stage(commands, `${commands.length} budget ${commands.length === 1 ? 'change' : 'changes'} staged from ${monthLabel(report.month)}. Save to keep ${commands.length === 1 ? 'it' : 'them'}.`);
+        stage(commands, `${commands.length} budget ${commands.length === 1 ? 'change' : 'changes'} set from ${monthLabel(report.month)}. Save to keep ${commands.length === 1 ? 'it' : 'them'}.`);
         drafts = new Map(); added = [];
-      } catch (problem) { editing = true; error.textContent = problem?.code === 'budget-target-before-current-month' ? 'Budget changes apply from the current month on.' : 'The budget could not be staged. Check the amounts and try again.'; }
+      } catch (problem) { editing = true; error.textContent = problem?.code === 'budget-target-before-current-month' ? 'Budget changes apply from the current month on.' : 'The budget could not be set. Check the amounts and try again.'; }
     });
     return form;
   }
@@ -316,7 +316,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
       input.value = exclusionText;
       input.addEventListener('input', () => { exclusionText = input.value; });
       const error = el('p', '', 'field-error', {role:'alert'});
-      const submit = button(suggested ? 'Stage exclusion' : 'Stage including it again', 'primary-button'); submit.type = 'submit';
+      const submit = button(suggested ? 'Exclude from projection' : 'Include it again', 'primary-button'); submit.type = 'submit';
       const cancel = button('Cancel', 'text-button');
       cancel.addEventListener('click', () => { openExclusion = null; draw(); });
       const actions = el('div', undefined, 'planning-actions'); actions.append(submit, cancel);
@@ -329,8 +329,8 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
         openExclusion = null;
         try {
           stage([{type:'projection-exclusion', activityId:row.activityId, excluded:suggested, reason:input.value.trim()}],
-            suggested ? 'Exclusion staged. The projection now leaves this row out of the average. Save to keep it.' : 'Row included again in the average. Save to keep the change.');
-        } catch { openExclusion = row.activityId; error.textContent = 'The change could not be staged. Reload the page data and try again.'; }
+            suggested ? 'Row excluded. The projection now leaves this row out of the average. Save to keep it.' : 'Row included again in the average. Save to keep the change.');
+        } catch { openExclusion = row.activityId; error.textContent = 'The change could not be made. Reload the page data and try again.'; }
       });
       item.append(form);
       focusLater(input);

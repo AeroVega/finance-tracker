@@ -162,7 +162,7 @@
         <section class="provider-import-panel" aria-label="CSV import">
           <div id="provider-import-workflow"></div>
         </section>
-        <p class="page-note">Importing never creates accounts or saves by itself. After staging, check <a href="#review">Needs review</a> in Activity for flagged rows, then choose Save.</p>
+        <p class="page-note">Importing never creates accounts or saves by itself. After importing, check <a href="#review">Needs review</a> in Activity for flagged rows, then choose Save.</p>
       </section>
 
       <section class="workspace-page" id="transactions" hidden aria-labelledby="transactions-heading">
@@ -227,14 +227,14 @@
               <div id="component-rows"></div>
               <button id="add-component" type="button" class="secondary-button" disabled>Add statement component</button>
             </div>
-            <button id="stage-reconciliation" type="button" class="secondary-button" disabled>Stage reconciliation evidence</button>
+            <button id="stage-reconciliation" type="button" class="secondary-button" disabled>Record statement check</button>
             <p id="reconciliation-form-status" class="status-message" tabindex="-1"></p>
           </form>
       </section>
 
       <section class="workspace-page" id="categories" hidden aria-labelledby="categories-page-heading">
         <h2 id="categories-page-heading" class="visually-hidden">Categories</h2>
-        <p class="lede">A subcategory counts toward its parent in Home and Planning. Deleting a category sends its transactions back to Needs review. Changes stay staged until you save.</p>
+        <p class="lede">A subcategory counts toward its parent in Home and Planning. Deleting a category sends its transactions back to Needs review. Changes stay unsaved until you save.</p>
         <form id="category-add-form" class="category-add" novalidate>
           <h3>Add a category</h3>
           <label for="category-add-name">Name<input id="category-add-name" type="text" autocomplete="off" maxlength="60" disabled></label>
@@ -291,7 +291,7 @@
         <div class="detail-overview"><h2 id="detail-title" tabindex="-1">Inspect transaction</h2><p id="detail-amount" class="detail-amount"></p><p id="detail-description"></p></div>
         <div class="detail-grid">
           <form id="correction-form" class="correction-form" aria-labelledby="correction-heading" aria-describedby="correction-help">
-            <div><h3 id="correction-heading">Correct this transaction</h3><p id="correction-help">The source stays unchanged. Explain the change, stage it, then save when ready.</p></div>
+            <div><h3 id="correction-heading">Correct this transaction</h3><p id="correction-help">The original row from the bank stays unchanged. Apply your change, then save when ready.</p></div>
             <label for="correction-type">What needs changing?<select id="correction-type"><option value="classification">Classification</option><option id="correction-type-category" value="category-correction">Category</option><option value="bank-correction">Amount</option><option value="posting-status-correction">Posting status</option></select></label>
             <label id="classification-field" for="classification">Classification<select id="classification"><option value="spending">Spending</option><option value="income">Income</option><option value="transfer">Transfer</option><option value="unclassified">Unclassified</option></select><span class="field-help">Card payments are transfers.</span></label>
             <label id="transfer-account-field" for="transfer-account" hidden>Other account<select id="transfer-account"></select><span class="field-help">The account the money went to or came from. A transfer is neither income nor spending.</span></label>
@@ -302,8 +302,8 @@
             <label id="posting-status-field" for="posting-status" hidden>Confirmed posting status<select id="posting-status" aria-describedby="posting-status-help"><option value="unknown">Unknown</option><option value="pending">Pending</option><option value="posted">Posted</option></select><span id="posting-status-help" class="field-help">Confirm from evidence, not just to clear the review list. Posted activities can enter totals; pending and unknown activities stay excluded.</span></label>
             <label id="posting-date-field" for="posting-date" hidden>Confirmed posting date<input id="posting-date" type="date" aria-describedby="posting-date-help"><span id="posting-date-help" class="field-help">Required for Posted. Original source dates stay unchanged. Refunds use this posting date.</span></label>
             <label for="correction-rationale">Why are you changing it?<textarea id="correction-rationale" rows="3" placeholder="A short explanation for the audit history" aria-describedby="rationale-help" required></textarea><span id="rationale-help" class="field-help">Filled in from your change. Edit it to add your own reason.</span></label>
-            <button id="stage-correction" class="primary-button" type="button" disabled>Stage correction</button>
-            <p class="field-help correction-note">Staging does not save. Your draft stays in this tab until you choose Save.</p>
+            <button id="stage-correction" class="primary-button" type="button" disabled>Apply correction</button>
+            <p class="field-help correction-note">Nothing is saved until you choose Save. Your changes stay in this tab until then.</p>
           </form>
           <div class="detail-evidence"><section aria-labelledby="source-heading"><h3 id="source-heading">Original source</h3><div id="detail-source" class="detail-source"></div></section><section aria-labelledby="history-heading"><h3 id="history-heading">Correction history</h3><div id="detail-history" class="detail-history"></div></section><section id="transfer-link-panel" aria-labelledby="transfer-link-heading" hidden><h3 id="transfer-link-heading">Transfer path</h3><p id="transfer-link-status" class="field-help">Link the outgoing and incoming sides of the same transfer.</p><label for="transfer-counterparty">Matching incoming activity<select id="transfer-counterparty"></select></label><label for="transfer-link-rationale">Why are these the same transfer?<input id="transfer-link-rationale" type="text" maxlength="300" placeholder="e.g. Matching bank transfer reference"></label><button id="link-transfer" class="secondary-button" type="button" disabled>Link transfer activities</button></section></div>
         </div>
@@ -329,7 +329,7 @@
                 <label for="new-account-institution">Institution<select id="new-account-institution" disabled><option value="wells-fargo">Wells Fargo</option><option value="sofi">SoFi</option><option value="fidelity">Fidelity</option></select></label>
                 <label for="new-account-type">Account type<select id="new-account-type" disabled><option value="checking">Checking</option><option value="savings">Savings</option><option value="credit-card">Credit card</option><option value="brokerage">Personal investments</option><option value="retirement">Retirement</option><option value="mortgage">Mortgage</option><option value="auto-loan">Auto loan</option><option value="other">Other / unknown scope</option></select></label>
                 <label for="new-account-currency">Three-letter currency<input id="new-account-currency" type="text" maxlength="3" placeholder="USD" disabled></label>
-                <button id="stage-account" type="button" class="secondary-button" disabled>Stage account</button>
+                <button id="stage-account" type="button" class="secondary-button" disabled>Add account</button>
                 <p id="account-form-status" class="status-message" tabindex="-1"></p>
               </form>
             </details>
@@ -396,7 +396,7 @@
                   <label for="holdings-source">Statement evidence reference<input id="holdings-source" type="text" maxlength="300" disabled></label>
                   <div id="holdings-rows" class="position-editor-rows"></div>
                   <button id="add-holding" type="button" class="secondary-button" disabled>Add holding row</button>
-                  <button id="stage-holdings" type="button" class="secondary-button" disabled>Stage dated holdings</button>
+                  <button id="stage-holdings" type="button" class="secondary-button" disabled>Add holdings</button>
                   <p id="holdings-form-status" class="status-message" tabindex="-1"></p>
                 </form>
               </details>
@@ -405,7 +405,7 @@
                   <p>A closure needs a selected zero balance on the closure date. The account and its history are kept. Later contradictory evidence prevents a complete closure claim.</p>
                   <label for="closure-anchor">Zero-balance evidence<select id="closure-anchor" disabled></select></label>
                   <label for="closure-source">Closure evidence reference<input type="text" id="closure-source" maxlength="300" disabled></label>
-                  <button id="stage-closure" type="button" class="secondary-button" disabled>Stage account closure</button>
+                  <button id="stage-closure" type="button" class="secondary-button" disabled>Record closure</button>
                   <p id="closure-form-status" class="status-message" tabindex="-1"></p>
                 </form>
               </details>
@@ -432,8 +432,8 @@
           <p class="field-help">Nothing saves automatically. Keep this tab open until a save is verified; switching pages keeps your draft.</p>
           <div class="action-list">
             <div class="action-option" id="save-preview-option"><button id="save-preview" class="primary-button" type="button" disabled aria-describedby="save-preview-help">Save this preview to a new folder</button><p id="save-preview-help" class="action-help">Unavailable until the workspace is ready.</p></div>
-            <div class="action-option" id="undo-last-change-option"><button id="undo-last-change" class="secondary-button" type="button" disabled aria-describedby="undo-last-change-help">Undo last staged change</button><p id="undo-last-change-help" class="action-help">Unavailable until the workspace is ready.</p></div>
-            <div class="action-option" id="revert-all-changes-option"><button id="revert-all-changes" class="secondary-button" type="button" disabled aria-describedby="revert-all-changes-help">Revert all staged changes</button><p id="revert-all-changes-help" class="action-help">Unavailable until the workspace is ready.</p></div>
+            <div class="action-option" id="undo-last-change-option"><button id="undo-last-change" class="secondary-button" type="button" disabled aria-describedby="undo-last-change-help">Undo last change</button><p id="undo-last-change-help" class="action-help">Unavailable until the workspace is ready.</p></div>
+            <div class="action-option" id="revert-all-changes-option"><button id="revert-all-changes" class="secondary-button" type="button" disabled aria-describedby="revert-all-changes-help">Discard all unsaved changes</button><p id="revert-all-changes-help" class="action-help">Unavailable until the workspace is ready.</p></div>
             <div class="action-option" id="reopen-ledger-option"><button id="reopen-ledger" class="secondary-button" type="button" disabled aria-describedby="reopen-ledger-help">Reopen saved</button><p id="reopen-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
             <div class="action-option" id="release-ledger-option"><button id="release-ledger" class="secondary-button" type="button" disabled aria-describedby="release-ledger-help">Release session</button><p id="release-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
           </div>
@@ -448,7 +448,7 @@
         <details class="disclosure more-section" id="backup-tools"><summary>Backup and restore</summary>
           <div class="disclosure-body backup-panel">
             <p class="field-help">Download the last verified saved copy, not old revisions. Backup controls never upload a file. Keep backups somewhere safe.</p>
-            <p id="backup-draft-warning" class="notice" hidden>Staged changes are not in the saved copy. Save first, or explicitly leave them out of this backup. Your draft stays in this tab.</p>
+            <p id="backup-draft-warning" class="notice" hidden>Unsaved changes are not in the saved copy. Save first, or explicitly leave them out of this backup. Your draft stays in this tab.</p>
             <label class="checkbox-field" for="backup-encrypt"><input id="backup-encrypt" type="checkbox"><span>Encrypt backup with a password</span></label>
             <label for="backup-password">Backup password<input id="backup-password" type="password" autocomplete="new-password" spellcheck="false" disabled aria-describedby="backup-password-help"></label>
             <label for="backup-password-confirm">Confirm backup password<input id="backup-password-confirm" type="password" autocomplete="new-password" spellcheck="false" disabled aria-describedby="backup-password-help"></label>
@@ -461,9 +461,9 @@
             <h3>Restore</h3>
             <label for="backup-file">Local backup file<input id="backup-file" type="file" accept="application/json,.json" aria-describedby="restore-help"></label>
             <label for="restore-password">Restore password (encrypted backups only)<input id="restore-password" type="password" autocomplete="off" spellcheck="false"></label>
-            <p id="restore-help" class="field-help">Release any active session first. The file is checked on this device before you choose a folder. Staging replaces only this tab’s preview. Restoring creates a new copy in a new empty folder and verifies it; it never overwrites an existing folder.</p>
+            <p id="restore-help" class="field-help">Release any active session first. The file is checked on this device before you choose a folder. Opening a backup preview replaces only this tab’s preview. Restoring creates a new copy in a new empty folder and verifies it; it never overwrites an existing folder.</p>
             <div class="action-list">
-              <div class="action-option"><button id="stage-backup" class="secondary-button" type="button" disabled aria-describedby="stage-backup-help">Validate and stage backup preview</button><p id="stage-backup-help" class="action-help">Unavailable until the workspace is ready.</p></div>
+              <div class="action-option"><button id="stage-backup" class="secondary-button" type="button" disabled aria-describedby="stage-backup-help">Check and open backup preview</button><p id="stage-backup-help" class="action-help">Unavailable until the workspace is ready.</p></div>
               <div class="action-option"><button id="restore-backup" class="secondary-button" type="button" disabled aria-describedby="restore-backup-help">Restore backup to new empty folder</button><p id="restore-backup-help" class="action-help">Unavailable until the workspace is ready.</p></div>
             </div>
           </div>
@@ -512,7 +512,7 @@
 
       <div id="draft-bar" class="draft-bar" role="region" aria-label="Save status">
         <a class="draft-indicator" id="draft-status-link" href="#storage"><span class="save-status-mark icon-swap" aria-hidden="true"><svg data-icon="dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg><svg data-icon="busy" viewBox="0 0 24 24" fill="none"><circle class="mark-track" cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg><svg data-icon="alert" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg></span><span id="draft-summary" aria-live="polite">Changes stay in this tab</span><span id="operation-timing" aria-live="off"></span></a>
-        <button id="draft-undo" class="text-button draft-undo" type="button" aria-label="Undo last staged change" hidden disabled><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 14 4.5 9.5 9 5"/><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3"/></svg>Undo</button>
+        <button id="draft-undo" class="text-button draft-undo" type="button" aria-label="Undo last change" hidden disabled><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 14 4.5 9.5 9 5"/><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3"/></svg>Undo</button>
         <div class="action-option" id="save-ledger-option"><button id="save-ledger" class="primary-button" type="button" disabled aria-describedby="save-ledger-help">Save changes</button><p id="save-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
         <div class="action-option" id="draft-storage-option"><button id="draft-storage-link" class="primary-button" type="button" disabled aria-describedby="draft-storage-link-help">Save preview…</button><p id="draft-storage-link-help" class="action-help">Unavailable until the workspace is ready.</p></div>
       </div>

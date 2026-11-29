@@ -34,7 +34,7 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
     // Deleting is undoable, so it asks nothing; Undo in the save bar reverses it.
     remove.addEventListener('click', () => {
       if (remove.disabled) return;
-      return run('Staging the deletion locally.', () => {
+      return run('Deleting the category.', () => {
         const budgets = session.ledger.planningEvents?.length ?? 0;
         session.manageCategories({type:'delete', categoryId:item.id}, currentMonth());
         const budgetEnded = (session.ledger.planningEvents?.length ?? 0) > budgets;
@@ -71,7 +71,7 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
     cancel.addEventListener('click', () => { editing = null; render(); });
     save.addEventListener('click', () => {
       if (save.disabled) return;
-      return run('Staging the category change locally.', () => {
+      return run('Changing the category.', () => {
         session.manageCategories({type:'define', categoryId:item.id, label:name.value, direction:direction.value, parentId:parent.value || null}, currentMonth());
         editing = null; render();
         announce(`${catalog().path(item.id)} updated. Save changes to keep it.`, 'success');
@@ -85,7 +85,7 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
   }
 
   $('category-add-form').addEventListener('submit', event => event.preventDefault());
-  action('category-add', 'Staging the new category locally.', async () => {
+  action('category-add', 'Adding the category.', async () => {
     session.manageCategories({type:'define', label:$('category-add-name').value, direction:$('category-add-direction').value, parentId:$('category-add-parent').value || null}, currentMonth());
     const created = catalog().get(session.ledger.categoryEvents.at(-1).categoryId);
     $('category-add-name').value = '';
