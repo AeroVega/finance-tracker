@@ -13,8 +13,8 @@ const fixture = () => ({
   version: 1,
   controlPaths: [".github/", "tests/helpers/"],
   areas: {
-    save: { name: "Save", paths: ["js/save.mjs"], tests: ["save"], manual: "Verify synthetic save." },
-    backup: { name: "Backup", paths: ["js/backup.mjs"], tests: ["backup"], manual: "Verify synthetic restore." },
+    save: { name: "Save", paths: ["js/save.mjs"], tests: ["save"] },
+    backup: { name: "Backup", paths: ["js/backup.mjs"], tests: ["backup"] },
   },
 });
 
@@ -48,7 +48,7 @@ test("unchanged and converter-only files leave the regular checks unchanged", ()
   }
 });
 
-test("real guarded files map to focused suites and an independent manual checklist", () => {
+test("real guarded files map to focused suites without per-PR manual checks", () => {
   const cases = [
     ["js/google-config.js", ["google-boundary"], "privacy-account"],
     ["js/drive-request-metrics.mjs", ["verified-storage"], "drive-request-metrics"],
@@ -61,7 +61,8 @@ test("real guarded files map to focused suites and an independent manual checkli
     const result = classify([path], policy);
     assert.deepEqual(result.areas.map(value => value.id), areaIds);
     assert.equal(result.tests.includes(testName), true);
-    assert.ok(result.areas.every(area => area.manual));
+    assert.ok(result.areas.every(area => !Object.hasOwn(area, "manual")));
+    assert.deepEqual(Object.keys(result.areas[0]).sort(), ["id", "name", "paths"]);
   }
   for (const test of new Set(Object.values(policy.areas).flatMap(area => area.tests))) {
     assert.ok(existsSync(new URL(`./${test}.test.mjs`, import.meta.url)), test);
@@ -99,7 +100,7 @@ test("base policy survives candidate removal and added groups are also scheduled
 
   const proposed = fixture();
   delete proposed.areas.save;
-  proposed.areas.oauth = { name: "OAuth", paths: ["js/oauth.mjs"], tests: ["oauth"], manual: "Verify synthetic sign-in." };
+  proposed.areas.oauth = { name: "OAuth", paths: ["js/oauth.mjs"], tests: ["oauth"] };
   r.write(policyPath, JSON.stringify(proposed));
   r.write("js/oauth.mjs");
   const weakened = r.commit();

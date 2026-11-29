@@ -80,6 +80,8 @@ Each item below has Node or simulator evidence only. Record each on a named comm
 
 Run the 3-month encrypted backup and restore cadence from [Current state](CURRENT_STATE.md#acceptance-and-verification) once before the tag.
 
+Before each versioned minor release, complete the [manual safeguards checklist](RELEASE_VERIFICATION.md) on its release candidate. Do not repeat that full checklist for each PR.
+
 ## Acceptance boundaries
 
 - **Full-snapshot v1** is the only supported format. Do not migrate, overwrite, revive or delete older layouts.

@@ -22,8 +22,7 @@
         "full-snapshot-google-ui-scenarios",
         "full-snapshot-seeding-ui",
         "production-app-flow"
-      ],
-      "manual": "With a dedicated synthetic account and folder, verify allowed sign-in and reopen, canceled sign-in and folder selection, wrong-account or wrong-folder refusal, and expiry followed by explicit reauthorization. Confirm refusal causes no ledger write."
+      ]
     },
     "session-privacy": {
       "name": "Session ownership and financial-data privacy",
@@ -58,8 +57,7 @@
         "session-write-guard-race",
         "app-diagnostics",
         "error-reporting"
-      ],
-      "manual": "In two tabs, verify that the non-owner cannot write. Cancel release and confirm staged work stays. Complete release and confirm financial displays and unfinished forms clear. Inspect exported diagnostics for financial data. Use supported Safari devices when browser behavior is affected."
+      ]
     },
     "verified-storage": {
       "name": "Database open, verified save, recovery and storage limits",
@@ -105,8 +103,7 @@
         "transaction-protocol",
         "canonical-workspace-session",
         "session-coordination"
-      ],
-      "manual": "Use an invented database. Verify open and save, interrupt a save, follow recheck or recovery without blindly retrying, and independently reopen the committed result. For limit or cost changes, record workload size, requests, rejection and recovery at admitted limits, and current provider quota assumptions."
+      ]
     },
     "backup-restore": {
       "name": "Encrypted backup and restore to a new database",
@@ -136,14 +133,14 @@
         "production-app-flow",
         "full-snapshot-backup-session",
         "full-snapshot-backup-ui"
-      ],
-      "manual": "Export an encrypted synthetic backup, verify wrong-passphrase and nonempty-destination refusal, restore to a different empty synthetic folder, and reopen independently. Compare records and confirm the source did not change. Do not publish backup contents or passphrases."
+      ]
     }
   },
   "controlPaths": [
     ".github/",
     "AGENTS.md",
     "docs/GUARDED_CODE.md",
+    "docs/RELEASE_VERIFICATION.md",
     "docs/SECURITY.md",
     "scripts/check-guarded-code.mjs",
     "tests/guarded-code.test.mjs"

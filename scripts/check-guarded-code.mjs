@@ -38,7 +38,7 @@ function validatePolicy(policy) {
   }
   for (const [key, area] of Object.entries(policy.areas)) {
     if (!/^[a-z0-9-]+$/.test(key) || !isRecord(area) || typeof area.name !== "string" || !area.name.trim() ||
-        !pathsAreValid(area.paths) || typeof area.manual !== "string" || !area.manual.trim() ||
+        !pathsAreValid(area.paths) ||
         !Array.isArray(area.tests) || !area.tests.length ||
         !area.tests.every(test => typeof test === "string" && /^[a-z0-9-]+$/.test(test))) {
       throw new Error("Invalid guarded-code area.");
@@ -60,7 +60,7 @@ export function classify(changedPaths, policy) {
     const testFiles = area.tests.map(test => `tests/${test}.test.mjs`);
     const paths = changedPaths.filter(path => contains([...area.paths, ...testFiles], path));
     if (paths.length || controlPaths.length) {
-      areas.push({ id, name: area.name, paths, manual: area.manual });
+      areas.push({ id, name: area.name, paths });
       area.tests.forEach(test => tests.add(test));
     }
   }
@@ -119,9 +119,8 @@ function summarize(result, testedCommit) {
     lines.push("Guard, shared fixtures, or CI changed. Inspect this change against the trusted base and rerun all selected groups.", "");
   }
   lines.push("The selected automated suites run separately from the full PR suite.", "");
-  lines.push("### Manual evidence (not verified by this check)", "");
-  for (const area of result.areas) lines.push(`- **${area.name}:** ${area.manual}`);
-  lines.push("", "Record results against the exact PR head and obtain independent review before merging. This check does not grant real-data approval.");
+  lines.push("The owner runs the manual safeguards checklist before each versioned minor release, not for each PR. See [Release verification](docs/RELEASE_VERIFICATION.md).", "");
+  lines.push("The selected automated suites provide evidence for this PR. This check does not grant real-data approval.");
   return lines.join("\n") + "\n";
 }
 
