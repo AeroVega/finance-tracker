@@ -5,6 +5,7 @@ import { isCalendarDate } from './import-reconciliation.mjs';
 import { fail } from './app-error.mjs';
 import { mountImportCoverageSelector } from '../components/import-coverage-selector.mjs';
 import { INSTITUTIONS } from './accounts-view.mjs';
+import { coverageIntervals } from './balance-check.mjs';
 
 const element = (document, tag, attributes = {}, text = '') => {
   const node = document.createElement(tag);
@@ -32,7 +33,7 @@ const safeError = error => ({
   'coverage-confirmation-required': 'Confirm the declared inclusive coverage for every mapped account.',
   'coverage-dates-required': 'Enter both declared coverage dates for every mapped account.',
   'coverage-order-invalid': 'The coverage end date must be on or after its start date.',
-  'account-mapping-required': 'Map every source account to an existing account at the same institution.',
+  'account-mapping-required': 'Choose which of your accounts this file belongs to.',
   'explicit-account-mapping-required': 'Explicitly map every source account before staging.',
   'empty-export-confirmation-required': 'Confirm that this recognized header-only export intentionally contains zero transaction rows.',
   'reconnect-required': 'The active ledger changed. Discard this file and select it again to review against the current ledger.',
@@ -57,7 +58,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
   emptyConfirmation.append(emptyCheck, element(document, 'span', {}, 'I confirm this recognized export intentionally contains zero transaction rows.'));
   emptyConfirmation.hidden = true;
   const discrepancy = element(document, 'p', { className: 'status-message', role: 'status', 'aria-live': 'polite' });
-  const stage = element(document, 'button', { type: 'button', className: 'primary-button', disabled: '' }, 'Stage import for review');
+  const stage = element(document, 'button', { type: 'button', className: 'primary-button', disabled: '' }, 'Import transactions');
   const reset = element(document, 'button', { type: 'button', className: 'text-button', disabled: '' }, 'Discard selected file');
   const actions = element(document, 'div', { className: 'storage-actions' });
   actions.append(stage, reset);
@@ -103,7 +104,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     const ledger = getLedger();
     return ledger?.accounts?.filter(account => account.institutionId === institutionId) ?? [];
   }
-  function buildMapping(sourceKey, institutionId, records, manual = false) {
+  function buildMapping(sourceKey, institutionId, records, manual = false, preselect = false) {
     const ledger = getLedger();
     const options = accountOptions(institutionId);
     const wrap = element(document, 'fieldset', { className: 'provider-import-account' });
@@ -117,11 +118,12 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       select.append(element(document, 'option', { value: account.accountId }, account.displayName + ' · ' + account.accountType));
     }
     if (!ledger || !options.length) select.disabled = true;
+    // One file account and one possible ledger account: show that choice already made. It stays editable.
+    else if (preselect && options.length === 1) select.value = options[0].accountId;
     accountLabel.append(select);
     const observed = dateRange(records);
-    const rangeNote = element(document, 'p', { className: 'field-help' }, observed
-      ? 'Dates seen in the file: ' + observed.start + ' through ' + observed.end + '.'
-      : 'No usable transaction dates were observed. Enter the coverage from the statement/export evidence.');
+    // With dates in the file, the coverage fields show them; a note is needed only without them.
+    const rangeNote = observed ? null : element(document, 'p', { className: 'field-help' }, 'The file has no usable transaction dates. Enter the dates the export covered.');
     const coverageRoot = element(document, 'div', { className: 'provider-import-coverage' });
     const context = { sourceKey, institutionId, select, observed, records, manual, accepted: null, selector: null };
     state.mappings.set(sourceKey, context);
@@ -135,7 +137,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       if (records.length > 20) list.append(element(document, 'li', {}, '… and ' + (records.length - 20) + ' more rows.'));
       wrap.append(list);
     }
-    wrap.append(accountLabel, rangeNote, coverageRoot);
+    wrap.append(accountLabel, ...(rangeNote ? [rangeNote] : []), coverageRoot);
     const changed = () => {
       context.accepted = null;
       state.validated = false;
@@ -146,14 +148,16 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     const coverageContext = () => ({
       observedDates: records.map(row => ({ date: row.effectiveDate, rowReference: row.rowOrdinal })),
       sourceCoverage: state.parsed?.sourceCoverage ?? null,
-      priorConfirmedCoverageEnd: ledger?.imports?.filter(run => run.accountId === select.value)
-        .map(run => run.declaredCoverage?.end).filter(isCalendarDate).sort().at(-1) ?? null,
+      // Declared coverage includes quiet periods, so "your last import" means the last covered day.
+      priorConfirmedCoverageEnd: select.value && ledger ? coverageIntervals(ledger, select.value).at(-1)?.end ?? null : null,
       contextKey: state.parsed?.fileFingerprint + ':' + select.value,
       reviewedEmptyExport: records.length === 0 && state.parsed?.records.length === 0 && emptyCheck.checked
     });
     context.selector = mountImportCoverageSelector({
       container: coverageRoot, ...coverageContext(),
-      onConfirm: result => { context.accepted = result; state.validated = false; refreshEligibility(); },
+      confirmButton: false,
+      // The selector confirms valid dates while it mounts; the workflow checks eligibility once every mapping exists.
+      onConfirm: result => { context.accepted = result; state.validated = false; if (context.selector) refreshEligibility(); },
       onInvalidate: changed
     });
     context.updateCoverageContext = () => { changed(); context.selector.updateContext(coverageContext()); };
@@ -193,12 +197,13 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       mappings.append(add);
       return;
     }
+    const unidentified = parsed.records.filter(row => row.sourceAccountKey === null);
+    const single = keys.length + (unidentified.length ? 1 : 0) === 1;
     for (const key of keys) {
       const rows = parsed.records.filter(row => row.sourceAccountKey === key);
-      mappings.append(buildMapping(key, parsed.institutionId, rows));
+      mappings.append(buildMapping(key, parsed.institutionId, rows, false, single));
     }
-    const unidentified = parsed.records.filter(row => row.sourceAccountKey === null);
-    if (unidentified.length) mappings.append(buildMapping(null, parsed.institutionId, unidentified));
+    if (unidentified.length) mappings.append(buildMapping(null, parsed.institutionId, unidentified, false, single));
   }
   async function readFile(selected) {
     resetState();

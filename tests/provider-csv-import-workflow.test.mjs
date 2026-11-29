@@ -33,7 +33,7 @@ function setup(initial) {
       for(const [field,value] of [['start',start],['end',end]])await container.emit('change',{target:{dataset:{field},value}});
       await container.emit('click',{target:{dataset:{action:'confirm'},closest(){return this;}}});return container;
     },
-    stage:()=>one(n=>n.textContent==='Stage import for review'),
+    stage:()=>one(n=>n.textContent==='Import transactions'),
     status:()=>one(n=>n.className==='status-message').textContent
   };
 }
@@ -63,10 +63,24 @@ test('malformed rows with usable outlying dates remain visible and block coverag
   const h=setup(recipe.ledger);await h.load(valid+'03/02/2026,INVENTED BAD AMOUNT,bad,,Posted\n');await h.map(recipe.accounts.checking);const c=await h.coverage();
   assert.match(c.innerHTML,/2026-03-02 \(row 3\)/);assert.equal(h.stage().disabled,true);
 });
-test('changing date or account invalidates accepted coverage before staging',async()=>{
+test('Import uses exactly the dates shown, and dates that exclude a transaction disable it',async()=>{
   const h=setup(recipe.ledger);await h.load(valid);await h.map(recipe.accounts.checking);let c=await h.coverage();assert.equal(h.stage().disabled,false);
-  await c.emit('change',{target:{dataset:{field:'end'},value:'2026-01-30'}});assert.equal(h.stage().disabled,true);
-  await h.coverage();await h.map(recipe.accounts.checking);assert.equal(h.stage().disabled,true);
+  await c.emit('change',{target:{dataset:{field:'end'},value:'2026-01-10'}});assert.equal(h.stage().disabled,true,'the January 15 row falls outside');
+  await c.emit('change',{target:{dataset:{field:'end'},value:'2026-01-30'}});assert.equal(h.stage().disabled,false);
+  await h.stage().emit('click');
+  const coverage=h.staged().imports.at(-1).declaredCoverage;
+  assert.deepEqual([coverage.start,coverage.end],['2026-01-01','2026-01-30']);
+});
+test('the file dates are suggested, and the day after the last import is one tap away',async()=>{
+  const h=setup(recipe.ledger);await h.load(valid);await h.map(recipe.accounts.checking);
+  const c=h.one(n=>n.className==='provider-import-coverage');
+  assert.match(c.innerHTML,/data-field='start' value='2026-01-15'/);assert.match(c.innerHTML,/data-field='end' value='2026-01-15'/);
+  assert.match(c.innerHTML,/Days inside it with no transactions count as covered/);
+  const after=/Start on (\d{4}-\d{2}-\d{2}), the day after your last import/.exec(c.innerHTML);
+  assert.ok(after,'the synthetic year ends before January 15, so the earlier start is offered');
+  await c.emit('click',{target:{dataset:{action:'after-prior'},closest(){return this;}}});
+  assert.match(c.innerHTML,new RegExp("data-field='start' value='"+after[1]+"'"));
+  assert.equal(h.stage().disabled,false);
 });
 test('late failure from replaced file cannot invalidate the current file',async()=>{
   const h=setup(recipe.ledger);let reject;
@@ -175,4 +189,14 @@ test('verified CSV save, cold reopen, backup and restore retain provenance witho
     await target.storage.lifecycle.release();
   }
   await storage.lifecycle.release();
+});
+test('a file for an institution with exactly one account shows that account already chosen',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  // The invented year has one SoFi account and two Wells Fargo accounts.
+  const sofi=setup(recipe.ledger);await sofi.load(await readFile(new URL('../fixtures/sofi.csv',import.meta.url),'utf8'));
+  assert.equal(sofi.one(n=>n.tag==='select').value,recipe.accounts.savings);
+  assert.equal(sofi.stage().disabled,false,'the file dates and the only account are enough to import');
+  const wells=setup(recipe.ledger);await wells.load(valid);
+  assert.equal(wells.one(n=>n.tag==='select').value,'');
+  assert.equal(wells.stage().disabled,true);
 });
