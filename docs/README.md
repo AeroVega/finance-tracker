@@ -23,6 +23,7 @@ When documents disagree, resolve it at the source instead of adding another summ
 | [Open product decisions](PRODUCT_OPEN_DECISIONS.md) | Unresolved owner and product choices |
 | [Architecture decisions](ARCHITECTURE_DECISIONS.md) | Technical decision record and rationale |
 | [Data sources](DATA_SOURCES.md) | Research on financial data sources and import strategy |
+| [Onboarding review, 2026-11-29](ONBOARDING_REVIEW_2026-11-29.md) | Why the daily workflow feels heavy, and the simplification plan behind goal 6 in Next steps |
 
 ## Financial behavior
 

@@ -4,6 +4,7 @@ import { prepareCanonicalImport, ledgerDataClass } from './canonical-import.mjs'
 import { isCalendarDate } from './import-reconciliation.mjs';
 import { fail } from './app-error.mjs';
 import { mountImportCoverageSelector } from '../components/import-coverage-selector.mjs';
+import { INSTITUTIONS } from './accounts-view.mjs';
 
 const element = (document, tag, attributes = {}, text = '') => {
   const node = document.createElement(tag);
@@ -46,7 +47,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
   const state = { parsed: null, context: 0, mappings: new Map(), baseLedger: null, contextInvalidated: true, staged: false, validated: false, finishedMessage: '', noOp: false };
   root.replaceChildren();
   const heading = element(document, 'h4', {}, 'Import a supported CSV');
-  const intro = element(document, "p", { className: "panel-copy" }, "Choose a Wells Fargo, SoFi or Fidelity export. The file is read locally. Nothing is uploaded or saved until you stage the reviewed import, then use the workspace explicit save action.");
+  const intro = element(document, "p", { className: "panel-copy" }, "Choose a Wells Fargo, SoFi or Fidelity export. The file is read on this device. Nothing is saved until you choose Save.");
   const file = element(document, 'input', { id: 'provider-import-file', type: 'file', accept: '.csv,text/csv', 'aria-label': 'Choose a CSV file' });
   const summary = element(document, 'p', { className: 'field-help', role: 'status', 'aria-live': 'polite' }, 'No file selected.');
   const previewSummary = element(document, 'p', { className: 'provider-import-preview', role: 'status', 'aria-live': 'polite' });
@@ -109,7 +110,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     const legend = element(document, 'legend', {}, manual ? 'Header-only source account' :
       sourceKey === null ? 'Rows missing account identity · assign explicitly' :
       institutionId === 'fidelity' ? 'Fidelity source account · ending ' + String(sourceKey).slice(-4) : 'Bank account in file');
-    const accountLabel = element(document, 'label', {}, 'Map to an existing ledger account');
+    const accountLabel = element(document, 'label', {}, 'Which account is this?');
     const select = element(document, 'select');
     select.append(element(document, 'option', { value: '' }, 'Choose an account'));
     for (const account of options) {
@@ -234,9 +235,10 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       state.baseLedger = baseLedger;
       state.contextInvalidated = false;
       const parsed = state.parsed;
-      summary.textContent = parsed.sourceFormat + ' · ' + parsed.records.length + ' transaction rows · ' +
-        parsed.records.filter(row => row.valid).length + ' parser-valid · ' +
-        parsed.records.filter(row => !row.valid).length + ' requiring review. All source rows remain represented.';
+      const flagged = parsed.records.filter(row => !row.valid).length;
+      const plural = (count, word) => count + ' ' + word + (count === 1 ? '' : 's');
+      summary.textContent = (INSTITUTIONS[parsed.institutionId] ?? parsed.institutionId) + ' export · ' + plural(parsed.records.length, 'transaction') + ' · ' +
+        (flagged ? plural(flagged, 'row') + ' to review after import.' : 'every row read cleanly.');
       emptyConfirmation.hidden = parsed.records.length !== 0;
       renderMappings();
       reset.disabled = false;

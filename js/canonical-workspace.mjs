@@ -1387,6 +1387,7 @@ function renderRules() {
   const visibleRules = rules.filter(rule => ruleMatchesFilters(rule));
   $('rule-list').replaceChildren(...visibleRules.map(rule => ruleItem(rule, rules)));
   $('rule-empty').hidden = rules.length > 0;
+  $('rule-filters').hidden = rules.length === 0;
   $('rule-filter-empty').hidden = rules.length === 0 || visibleRules.length > 0;
   $('legacy-rules').hidden = !legacy.length;
   $('legacy-rule-list').replaceChildren(...legacy.map(legacyRuleItem));

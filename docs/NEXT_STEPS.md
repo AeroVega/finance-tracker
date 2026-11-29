@@ -1,6 +1,6 @@
 # Next steps
 
-**Updated:** 2026-11-28
+**Updated:** 2026-11-29
 **Release target:** v1.0.0 on 2027-01-01, conditional on all release gates. Defer the date rather than weaken a gate.
 
 This is the active priority queue. It grants no permission to merge, deploy or change production configuration. [Current state](CURRENT_STATE.md) owns authorization. The [product definition](PRODUCT_DEFINITION.md) owns the v1.0.0 scope.
@@ -20,7 +20,7 @@ The [v1.0.0 scope table](PRODUCT_DEFINITION.md#minimum-coherent-v100-scope-owner
 - **No-directory start screen and folder-title data class.** Until a Drive directory is open, the app offers only: open an existing directory, create a new empty directory, restore from a backup, and app settings (owner, 2026-11-27). Remove the data-class selector and the separate invented-data preview. Choose the class from the Picker folder title after the metadata read and before any folder-content read: a title containing "synthetic" opens or creates a synthetic folder (creation seeds the invented 2025 year), and any other title is a production folder. The header check keeps refusing a class mismatch, so a real ledger in a folder titled "synthetic", or the reverse, is refused (`data-class-mismatch`). A title never authorizes a folder. This changes the session class selection, so the PR is guarded code. Update [Persistence data class](PERSISTENCE_DATA_CLASS.md), which says the class is chosen before connection. Settle which app settings show before a directory opens (Q5).
 - **Finding and ordering rules** (owner request, 2026-11-27). The owner expects hundreds of rules. The Rules page in `js/canonical-workspace.mjs` lists every rule in run order with only **Move up** and **Move down**. The owner compared the goal to Microsoft Outlook's rules list and settled these details on 2026-11-27:
   - Build it as its own PR after PR 76. It changes no storage or session module, so the regular full Node suite applies without the guarded owner merge step.
-  - **Find.** A search box over the description text, category name, and account names. Filters for category, type, account, and status. Status means turned off, category deleted, or matching nothing that needs review now.
+  - **Find.** Merged in [PR 86](https://github.com/AeroVega/finance-tracker/pull/86): a search box over the description text, category name, and account names, and filters for category, type, account, and status. The items below are still open.
   - **No sorting.** The list always shows the run order with position numbers. A filter hides rules and never reorders the rest.
   - **Reorder.** Keep **Move up** and **Move down**. Add **Move to top**, **Move to bottom**, and drag to reorder. A move in a filtered list still moves the rule within the full run order. Each move stays one `rule-order` record.
   - **Old correction rules.** A filter that lists only the rules under **Rules from earlier corrections**, with each one's category and whether that category was deleted. The owner will use it to replace every old rule with a new rule.
@@ -66,7 +66,19 @@ Each item below has Node or simulator evidence only. Record each on a named comm
 - Stamp the build as 1.0.0, add a short user guide for the weekly check-in and import, and write release notes with the known limitations.
 - Documentation pass. [ROADMAP.md](ROADMAP.md) was last reconciled 2026-11-14. [PROJECT_STATUS.md](PROJECT_STATUS.md) predates the Home, Accounts and Planning merges. [PRODUCT_DEFINITION.md](PRODUCT_DEFINITION.md) is 56 KB and repeats decisions that also sit in the open-decisions file. Keep one statement of each.
 
-### 6. Release gate
+### 6. Simplify the daily workflow (agents, before the feature freeze)
+
+The [onboarding review](ONBOARDING_REVIEW_2026-11-29.md) explains each item. None changes a financial rule, and only the deletion in item 7 is guarded.
+
+1. Split `js/canonical-workspace.mjs` into page modules, one PR each, with no behavior change. Start with Rules and Categories.
+2. Reconcile from the statement in account detail: the statement end date and ending balance, with the opening balance taken from the last reconciled month. Replace the three balance forms with one.
+3. Replace "stage" in user-facing text with action names, and show the number of unsaved changes in the save bar.
+4. Import: preselect the account when the institution has exactly one, and merge **Confirm coverage** into the import button.
+5. Import coverage suggestion from the first and last transaction dates. This needs an owner decision first, because it changes what a coverage declaration means.
+6. Planning follows the shared period bar.
+7. Delete the first-generation app: `js/app.js`, `js/workspace-navigation.js`, `styles.css`, `prototype/local-preview.html`, and the tests and guard entries that cover only them. This is guarded code.
+
+### 7. Release gate
 
 | Date | Milestone |
 | --- | --- |

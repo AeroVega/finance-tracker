@@ -270,7 +270,7 @@
         <h2 id="rules-page-heading" class="visually-hidden">Rules</h2>
         <p class="lede">A rule files transactions that need review. The first rule that matches wins. Saving a rule changes nothing until you apply it, and a transaction you already filed is never changed.</p>
         <div class="rules-toolbar"><button id="rule-new" class="secondary-button" type="button" disabled>New rule</button><button id="rules-apply-all" class="primary-button" type="button" disabled>Apply all rules</button></div>
-        <div class="rule-filters" aria-label="Find rules">
+        <div id="rule-filters" class="rule-filters" aria-label="Find rules" hidden>
           <label for="rules-search">Search<input id="rules-search" type="search" autocomplete="off" placeholder="Description, category, or account"></label>
           <label for="rules-category-filter">Category<select id="rules-category-filter"><option value="">All categories</option></select></label>
           <label for="rules-type-filter">Type<select id="rules-type-filter"><option value="">All types</option></select></label>
@@ -474,30 +474,32 @@
 
         <details id="recovery-tools" class="disclosure more-section"><summary>Recovery and diagnostics<span id="recent-problems-count"></span></summary>
           <div class="disclosure-body">
-            <p class="field-help">Open saved data can recover a conclusively expired session. Use these only when a save or session needs recovery.</p>
-            <div class="action-list">
+            <p class="recovery-intro field-help">Open saved data can recover a conclusively expired session. Use these only when a save or session needs recovery.</p>
+            <p class="recovery-idle field-help">Nothing needs recovery right now. A recovery action appears here when a save or session needs one.</p>
+            <div class="action-list recovery-actions">
               <div class="action-option"><button id="verify-save-outcome" class="secondary-button" type="button" disabled aria-describedby="verify-save-outcome-help">Verify save outcome</button><p id="verify-save-outcome-help" class="action-help">Unavailable until the workspace is ready.</p></div>
               <div class="action-option"><button id="retry-save" class="secondary-button" type="button" disabled aria-describedby="retry-save-help">Retry verified unsaved draft</button><p id="retry-save-help" class="action-help">Unavailable until the workspace is ready.</p></div>
               <div class="action-option"><button id="recover-ledger" class="secondary-button" type="button" disabled aria-describedby="recover-ledger-help">Recover interrupted operation</button><p id="recover-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
               <div class="action-option"><button id="recover-stale" class="secondary-button" type="button" disabled aria-describedby="recover-stale-help">Confirm stopped session and recover</button><p id="recover-stale-help" class="action-help">Unavailable until the workspace is ready.</p></div>
             </div>
             <p class="field-help">Use one device or tab at a time. Release for an immediate handoff, or close the tab and wait for its heartbeat to expire before opening the same folder. Session coordination is best-effort.</p>
-            <h3>Storage format</h3>
-            <p id="storage-format" class="field-help">No saved copy loaded. New copies use full-snapshot v1.</p>
-            <p class="field-help">This build stores one complete canonical ledger snapshot and a small commit envelope for each save. Use a fresh empty folder. Old-format folders are unsupported and are never silently converted.</p>
-            <p class="field-help">Snapshots are limited to 8 MiB. Opening and recovery verify retained history; ordinary saves verify current data and the new transition, so corruption limited to historical snapshots may be discovered later. This is not bounded-memory loading. Keep this tab open during writes and use recovery after an interrupted save.</p>
             <section class="diagnostic-history" aria-labelledby="recent-problems-heading">
               <h3 id="recent-problems-heading">Recent problems</h3>
               <p class="field-help">Reports stay in this tab only. Nothing is sent automatically.</p>
               <ol id="recent-problems"></ol>
               <button id="diagnostic-self-test" type="button" class="text-button">Test error reporting</button>
               <p id="diagnostic-test-status" role="status"></p>
+            </section>
+            <details class="disclosure technical-details"><summary>Storage details</summary>
+              <h3>Storage format</h3>
+              <p id="storage-format" class="field-help">No saved copy loaded. New copies use full-snapshot v1.</p>
+              <p class="field-help">This build stores one complete canonical ledger snapshot and a small commit envelope for each save. Use a fresh empty folder. Old-format folders are unsupported and are never silently converted.</p>
+              <p class="field-help">Snapshots are limited to 8 MiB. Opening and recovery verify retained history; ordinary saves verify current data and the new transition, so corruption limited to historical snapshots may be discovered later. This is not bounded-memory loading. Keep this tab open during writes and use recovery after an interrupted save.</p>
               <h3>Last successful storage action</h3>
               <p class="field-help">Counts and timing only, kept in this tab until cleared or reloaded. Request totals cover the storage lifecycle only, excluding the folder picker and connection preflight. Totals are unavailable if the connection was created or replaced during the action. Manifest PATCH attempts exclude session heartbeats. Purpose counts include retries and listing pages, not unique objects. Header durations overlap and exclude body reading; their sum is not action time. HTTP 404 counts do not imply expected absences.</p>
               <pre id="success-metrics">No successful action recorded in this tab.</pre>
               <button id="clear-success-metrics" type="button" class="text-button">Clear timing summary</button>
-            </section>
-            <a class="row-link" href="prototype/local-preview.html"><span>Local CSV preview<small>Separate raw-file diagnostic, not this ledger</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+            </details>
           </div>
         </details>
 

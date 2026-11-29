@@ -51,7 +51,8 @@ test('specialist diagnostics remain reachable without crowding the main checklis
   const workspace=read('index.html');
   // The retired acceptance tooling is neither linked nor shown as a dead placeholder in the app.
   assert.doesNotMatch(workspace, /href="prototype\/acceptance.html"|Legacy acceptance tooling/);
-  assert.match(workspace, /href="prototype\/local-preview.html"/, 'the live CSV diagnostic stays reachable from More');
+  // The app links no prototype page. The supported import replaced the raw-file preview.
+  assert.doesNotMatch(workspace, /href="prototype\//);
 });
 
 test('superseded runtime is removed while historical design remains', () => {

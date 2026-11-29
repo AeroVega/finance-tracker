@@ -212,6 +212,13 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .action-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--s4) var(--s5); margin-top: var(--s4); }
 .action-option { display: grid; align-content: start; gap: 6px; min-width: 0; }
 .action-option > button { justify-self: start; }
+/* Recovery actions show only when one can act. Without :has() support every button stays visible. */
+.recovery-idle { display: none; }
+.recovery-actions .action-option:has(> button:disabled) { display: none; }
+.recovery-actions:not(:has(button:enabled)) { display: none; }
+#recovery-tools .disclosure-body:not(:has(.recovery-actions button:enabled)) > .recovery-idle { display: block; }
+#recovery-tools .disclosure-body:not(:has(.recovery-actions button:enabled)) > .recovery-intro { display: none; }
+.technical-details { margin-top: var(--s4); }
 .action-help { color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
 
 /* Disclosure rows: one level, never nested in another disclosure. */
@@ -1020,9 +1027,19 @@ body[data-drawer="open"] .sidebar { z-index: 42; }
   .metric-value { grid-column: 2; grid-row: 1 / 3; font-size: var(--fs-xl); text-align: right; }
   .metric-note { grid-column: 1; grid-row: 2; }
   .trend-column { grid-template-rows: 104px auto; }
-  .period-bar, .period-kinds, .period-step { flex: 1 1 100%; }
+  /* Two rows on a phone: the period length, then the period stepper beside the account chip. */
+  .scope-bar { gap: var(--s2); margin-bottom: var(--s4); }
+  .period-bar { display: contents; }
+  .period-kinds { flex: 1 1 100%; }
+  .period-step { flex: 1 0 auto; }
+  .scope-bar > .scope-panel { flex: 1 1 6.5rem; min-width: 0; }
+  .scope-bar > .scope-panel[open] { flex-basis: 100%; }
+  .scope-panel > summary { min-height: 44px; gap: var(--s2); padding: 0 var(--s3); }
+  .scope-panel > summary > .icon { display: none; }
+  .scope-panel > summary > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .scope-panel:not([open]) .scope-edit { display: none; }
   .period-kinds button { flex: 1 1 0; }
-  .period-title { min-width: 0; flex: 1 1 auto; }
+  .period-title { min-width: 0; flex: 1 1 auto; white-space: nowrap; }
   .breakdown { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   .breakdown > .category-legend { justify-self: stretch; }
   .donut { width: 156px; }
