@@ -73,7 +73,8 @@ function replay(ledger, ids = new Set(), commands = new Map()) {
       !UUID.test(e.eventId) || seenIds.has(e.eventId) || typeof e.commandId !== 'string' || !e.commandId.trim() ||
       e.commandId.length > 200 || seenCommands.has(e.commandId) || e.appendOnly !== true ||
       typeof e.recordedAt !== 'string' || !Number.isFinite(Date.parse(e.recordedAt)) ||
-      typeof e.categoryId !== 'string' || e.categoryId.length > 200 || !CATEGORY_ID.test(e.categoryId) ||
+      typeof e.categoryId !== 'string' || e.categoryId.length > 200 ||
+      (!CATEGORY_ID.test(e.categoryId) && !defs.has(e.categoryId) && !retired.has(e.categoryId)) ||
       typeof e.label !== 'string' || !e.label.trim() || e.label !== e.label.trim() || e.label.length > LABEL_MAX ||
       !DIRECTIONS.includes(e.direction) || typeof e.deleted !== 'boolean' ||
       (e.parentId !== null && typeof e.parentId !== 'string')) fail('invalid-category-event');
