@@ -3,6 +3,7 @@ import { fail } from './app-error.mjs';
 import {successfulActionSummary} from './success-metrics.mjs';
 import { createWorkspacePages } from './workspace-pages.mjs';
 import { createSyntheticFinancialPosition } from './synthetic-financial-position.mjs';
+import { planCashBalanceBackfill } from './financial-position.mjs';
 import { createWorkspacePersistenceController } from './workspace-persistence-controller.mjs';
 import { createWorkspaceViewReader, getWorkspaceActivity, transferCandidates } from './canonical-workspace-model.mjs';
 import { categoryCatalog } from './category-catalog.mjs';
@@ -25,6 +26,7 @@ import { INSTITUTIONS, ACCOUNT_TYPES, COVERAGE_STATES, COVERAGE_REASONS, POSITIO
 
 const $ = id => document.getElementById(id);
 let providerImportWorkflow = null, historicalSummaryWorkflow = null, planningPage = null;
+let balanceBackfillPreview = null;
 let sourceReviewPage = 0, sourceReviewScope = null;
 const sourceReviewUpdates = [];
 // Accounts selection state. Declared before the router because a #holdings link can
@@ -230,7 +232,7 @@ const confirmDiscardDetail = () => !hasUnfinishedDetail() || window.confirm('Dis
 const postingLabel = row => row.lifecycleStatus === 'posted' ? '' : row.lifecycleStatus === 'pending' ? 'Pending · excluded' : 'Unknown status · excluded';
 const positionButtons = [];
 let renderedPositionDate = null, positionRender = null, activeFormStatus = null;
-const positionInputs = ['balance-account', 'balance-date', 'balance-amount', 'balance-basis', 'balance-source', 'reconcile-account', 'reconcile-opening', 'reconcile-closing', 'reconcile-source', 'closure-anchor', 'closure-source', 'holdings-account', 'holdings-date', 'holdings-scope', 'holdings-source', 'statement-full-month', 'new-account-name', 'new-account-institution', 'new-account-type', 'new-account-currency'];
+const positionInputs = ['balance-account', 'balance-date', 'balance-amount', 'balance-basis', 'balance-source', 'reconcile-account', 'reconcile-opening', 'reconcile-closing', 'reconcile-source', 'backfill-anchor', 'closure-anchor', 'closure-source', 'holdings-account', 'holdings-date', 'holdings-scope', 'holdings-source', 'statement-full-month', 'new-account-name', 'new-account-institution', 'new-account-type', 'new-account-currency'];
 const holdingRows = [], componentRows = [];
 const editorAccounts = new Map();
 let editorSequence = 0;
@@ -315,6 +317,10 @@ function announce(text, kind = 'info') {
   }
 }
 function refresh() {
+  if (balanceBackfillPreview && balanceBackfillPreview.ledger !== session.ledger) {
+    balanceBackfillPreview = null;
+    $('balance-backfill-preview').replaceChildren(node('p', 'The draft changed. Preview the backfill again.'));
+  }
   providerImportWorkflow?.refresh();
   historicalSummaryWorkflow?.refresh();
   refreshDiagnosticHistory();
@@ -351,6 +357,8 @@ function refresh() {
   $('stage-closure').disabled = !editable || !$('closure-anchor').value || !$('closure-source').value.trim();
   $('stage-balance').disabled = !editable || !$('balance-account').value || !$('balance-date').value || !$('balance-amount').value.trim() || !$('balance-source').value.trim();
   $('stage-reconciliation').disabled = !editable || !isMonthPeriod($('month-filter').value) || !$('reconcile-opening').value || !$('reconcile-closing').value || !$('reconcile-source').value.trim();
+  $('preview-balance-backfill').disabled = !editable || !$('reconcile-account').value || !$('backfill-anchor').value;
+  $('stage-balance-backfill').disabled = !editable || !balanceBackfillPreview?.commands.length || balanceBackfillPreview.ledger!==session.ledger || balanceBackfillPreview.accountId!==$('reconcile-account').value || balanceBackfillPreview.anchorEventId!==$('backfill-anchor').value;
   $('preview-year').disabled = busy || Boolean(lifecycle) || privateClass;
   $('save-preview').disabled = busy || !configured || navigator.onLine === false || session.mode !== 'preview' || !session.ledger || Boolean(lifecycle) || session.backupPreview || session.unverified;
   $('save-preview').textContent = session.mode === 'preview' ? 'Save this preview to a new folder' : 'Save this preview to a new folder';
@@ -543,8 +551,9 @@ function clearLoadedWorkspace() {
   reviewButtons.clear(); homeButtons.clear(); editorAccounts.clear();
   sourceReviewUpdates.length = 0; sourceReviewPage = 0; sourceReviewScope = null;
   positionButtons.length = 0; holdingRows.length = 0; componentRows.length = 0;
-  for (const id of ['summary-cards','recent-activities','transaction-rows','review-queue','position-totals','position-accounts','holdings-accounts','position-coverage','detail-source','detail-history','component-rows','holdings-rows',
-    'account-filter','month-filter','transfer-counterparty','balance-account','reconcile-account','reconcile-opening','reconcile-closing','closure-anchor','holdings-account']) $(id).replaceChildren();
+  for (const id of ['summary-cards','recent-activities','transaction-rows','review-queue','position-totals','position-accounts','holdings-accounts','position-coverage','detail-source','detail-history','component-rows','holdings-rows','balance-backfill-preview',
+    'account-filter','month-filter','transfer-counterparty','balance-account','reconcile-account','reconcile-opening','reconcile-closing','backfill-anchor','closure-anchor','holdings-account']) $(id).replaceChildren();
+  balanceBackfillPreview = null;
   for (const id of ['summary-scope','qualification','attention-count','transaction-count','filter-count','page-status','overview-review-title','review-summary','scope-period-title','scope-position-title','position-scope','position-warning','position-coverage-help','detail-title','detail-description','detail-amount','transfer-link-status', ...Object.values(formStatuses)]) $(id).textContent = '';
   for (const id of [...detailEditorFields, ...positionInputs, 'transaction-search','account-filter','month-filter','rules-search','rules-category-filter','rules-type-filter','rules-account-filter','rules-status-filter','backup-password','backup-password-confirm','restore-password','backup-file','position-date']) $(id).value = '';
   resetActivityFilters(); closeFacetPanels(); closeFilterSheet();
@@ -715,6 +724,7 @@ function populateAnchors() {
   const openings = options(opening), closings = options(closing);
   addOptions($('reconcile-opening'), openings, $('reconcile-opening').value, 'Choose opening anchor');
   addOptions($('reconcile-closing'), closings, $('reconcile-closing').value, 'Choose closing anchor');
+  addOptions($('backfill-anchor'), events.filter(event=>event.basis!=='derived').map(event=>[event.eventId,`${event.effectiveDate} · ${event.currency} ${event.amountText} · ${event.source?.reference||'No reference'}`]),$('backfill-anchor').value,'Choose dated balance');
   $('reconcile-anchor-help').textContent = !month ? 'Select an activity month above to choose balance evidence.'
     : !$('reconcile-account').value ? 'Choose an account to see its month-end balance evidence.'
     : `Required balance dates: opening ${opening}; closing ${closing}. ${!openings.length || !closings.length ? `Add dated balance evidence for the missing ${!openings.length ? 'opening' : ''}${!openings.length && !closings.length ? ' and ' : ''}${!closings.length ? 'closing' : ''} anchor before reconciling.` : 'Inspect source references before choosing. Conflicting evidence still requires a separate resolution.'}`;
@@ -915,7 +925,7 @@ function renderCoverageGap(account, cells, observations) {
   for (const note of [...new Set(notes)]) list.append(node('li', note));
   box.append(list);
   const inMonth = observations.filter(item => item.date.startsWith(cell.month));
-  for (const item of inMonth) box.append(node('p', `Balance on ${dayLabel(item.date)}: ${item.conflict ? 'conflicting evidence, no value' : `${money(item.amountText, account.currency)} · ${item.basis === 'statement' ? 'statement' : 'manual entry'}`}`, 'gap-observation'));
+  for (const item of inMonth) box.append(node('p', `Balance on ${dayLabel(item.date)}: ${item.conflict ? 'conflicting evidence, no value' : `${money(item.amountText, account.currency)} · ${item.basis === 'statement' ? 'statement' : item.basis === 'derived' ? 'backfilled estimate' : 'manual entry'}`}`, 'gap-observation'));
   if (cell.state === 'reconciled') return;
   // Next steps, most fundamental first: settle conflicting evidence, bring in the
   // month's activity (cash accounts import it), add the balance anchors, then
@@ -976,7 +986,7 @@ function renderBalanceConflict(account) {
   for (const event of balanceEvents(account.accountId).filter(event => account.candidateEventIds.includes(event.eventId))) {
     const reference = event.source?.reference || 'No reference', amount = money(event.amountText, account.currency);
     const row = node('li', undefined, 'conflict-candidate'), copy = node('span', undefined, 'conflict-candidate-copy');
-    copy.append(node('strong', amount), node('small', `${event.basis === 'statement' ? 'Statement' : 'Manual entry'} · ${reference}`));
+    copy.append(node('strong', amount), node('small', `${event.basis === 'statement' ? 'Statement' : event.basis === 'derived' ? 'Backfilled estimate' : 'Manual entry'} · ${reference}`));
     const button = node('button', 'Use this balance', 'secondary-button'); button.type = 'button'; positionButtons.push(button);
     button.setAttribute('aria-label', `Use ${amount} from ${reference}`);
     row.append(copy, button, evidenceDetails('Inspect source', () => event));
@@ -1867,6 +1877,45 @@ action('stage-balance', 'Validating dated balance evidence locally.', async () =
   $('balance-editor').open = false;
   render(); announce('Dated balance staged. Source evidence is preserved; resolve any same-date conflict before using it. Save changes to persist.', 'success');
 });
+const backfillMessages={
+  'unsupported-backfill-account':'Backfill supports checking, savings, and credit card accounts.',
+  'backfill-anchor-required':'Choose a non-derived dated balance as the starting anchor.',
+  'backfill-anchor-conflict':'Resolve the starting balance conflict before backfilling.',
+  'backfill-coverage-does-not-reach-anchor':'Declared CSV coverage does not reach the selected balance date.',
+  'backfill-unknown-source-date':'An activity or source row has an unknown date.',
+  'backfill-unresolved-source':'Resolve source rows before backfilling.',
+  'backfill-pending-activity':'Pending activity prevents a reliable backfill.',
+  'backfill-unresolved-activity':'Unresolved activity prevents a reliable backfill.',
+  'backfill-refund-posting-date-required':'A refund needs its posting date before backfilling.',
+  'backfill-unknown-activity-amount':'Activity has an unknown amount or currency.',
+  'backfill-negative-liability':'The calculated credit card balance would be negative, which this account model does not support.',
+  'backfill-existing-balance-conflict':'Resolve the existing month end balance conflict before backfilling.',
+  'backfill-stale-existing-estimate':'An existing estimate is stale. Review the current activity before backfilling again.',
+  'backfill-existing-balance-differs':'The calculated balance differs from existing balance evidence. Backfill stopped at that month end.',
+  'backfill-no-covered-months':'No full covered month ends before the selected balance date.',
+  'backfill-no-new-estimates':'The covered months already have matching balance evidence.'
+};
+action('preview-balance-backfill','Calculating provisional month end balances locally.',async()=>{
+  const accountId=$('reconcile-account').value,anchorEventId=$('backfill-anchor').value;
+  const result=planCashBalanceBackfill(session.ledger,{accountId,anchorEventId});
+  balanceBackfillPreview={ledger:session.ledger,accountId,anchorEventId,...result};
+  const root=$('balance-backfill-preview');root.replaceChildren();
+  if(!result.commands.length)root.append(node('p',backfillMessages[result.reason]||'No estimates are available.'));
+  else {
+    root.append(node('p',`${result.snapshots.length} provisional month end balances can be staged. They will not mark months reconciled.`));
+    const list=node('ul',undefined,'gap-reasons');
+    for(const snapshot of result.snapshots)list.append(node('li',`${snapshot.effectiveDate}: ${money(snapshot.amountText,snapshot.currency)} calculated through ${snapshot.movementEnd} from ${snapshot.activityCount} posted activities${snapshot.refreshed?'; prior estimate retained in history':''}`));
+    root.append(list);
+    if(result.reason!=='backfill-ready'&&backfillMessages[result.reason])root.append(node('p',backfillMessages[result.reason]));
+  }
+  refresh();
+});
+action('stage-balance-backfill','Staging provisional balance estimates locally.',async()=>{
+  const preview=balanceBackfillPreview;
+  if(!preview||preview.ledger!==session.ledger||preview.accountId!==$('reconcile-account').value||preview.anchorEventId!==$('backfill-anchor').value) { balanceBackfillPreview=null;refresh();announce('The draft or selection changed. Preview the backfill again.','error');return; }
+  const count=preview.snapshots.length;session.recordPositions(preview.commands);balanceBackfillPreview=null;
+  render();announce(`${count} provisional balance estimates staged. Review coverage, then save changes to persist them. These estimates do not count as reconciled months.`,'success');
+});
 action('stage-closure', 'Checking closure evidence locally.', async () => {
   const anchor = session.ledger.positionEvents.find(event => event.eventId === $('closure-anchor').value);
   session.recordPosition({type:'account-closure', accountId:anchor.accountId, effectiveDate:anchor.effectiveDate, balanceEventId:anchor.eventId, source:{kind:'manual', reference:$('closure-source').value.trim()}});
@@ -1934,9 +1983,11 @@ function changeReconciliationScope(control, prior) {
 }
 $('reconcile-account').addEventListener('change', () => {
   if (!changeReconciliationScope('reconcile-account', editorAccounts.get('reconcile-account'))) return;
+  balanceBackfillPreview = null;
   editorAccounts.set('reconcile-account', $('reconcile-account').value);
   populateAnchors(); updateStatementEditor(); refresh();
 });
+$('backfill-anchor').addEventListener('change', () => { balanceBackfillPreview = null; $('balance-backfill-preview').replaceChildren(); refresh(); });
 $('month-filter').addEventListener('change', () => {
   if (!changeReconciliationScope('month-filter', view?.scope.month || '')) return;
   updateStatementEditor();

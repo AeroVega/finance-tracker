@@ -3,7 +3,7 @@ import {webcrypto} from 'node:crypto';
 import {FullSnapshotApplication} from '../js/full-snapshot-application.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
 import {createWorkspacePages} from '../js/workspace-pages.mjs';
-import {buildFinancialPosition, buildAccountMonthCoverage} from '../js/financial-position.mjs';
+import {applyPositionEvent, buildFinancialPosition, buildAccountMonthCoverage, planCashBalanceBackfill} from '../js/financial-position.mjs';
 import {createSyntheticFinancialPosition} from '../js/synthetic-financial-position.mjs';
 import {currentMonth} from '../js/home-period-report.mjs';
 import test from 'node:test';
@@ -107,7 +107,7 @@ async function workspacePage({ledger = recipe.ledger} = {}) {
         if (options.pageSize === 4) state.homeReads = (state.homeReads || 0) + 1;
         return reader.view(options);
       }};
-    },getWorkspaceActivity,getEffectiveActivities,exactSignedDecimal,isCalendarDate,buildFinancialPosition,buildAccountMonthCoverage,createSyntheticFinancialPosition,createSyntheticFinancialYear,googleStartupMessage,TypeError},
+    },getWorkspaceActivity,getEffectiveActivities,exactSignedDecimal,isCalendarDate,buildFinancialPosition,buildAccountMonthCoverage,planCashBalanceBackfill,createSyntheticFinancialPosition,createSyntheticFinancialYear,googleStartupMessage,TypeError},
   {htmlPath:'index.html',scriptPath:'js/canonical-workspace.mjs',timers});
   browserNavigator = page.navigator;
   return {...page,state,get manifest(){return lifecycle.engine.verifiedManifest;},storage,get lifecycle(){return lifecycle;},modelSession:session,timeouts,flushSearch,
@@ -840,6 +840,24 @@ test('reconciliation offers only required month-end anchors and explains missing
   await h.choose('reconcile-account', fixture.accounts.mortgage);
   assert.match(h.get('reconcile-anchor-help').textContent,/Add.*opening/);
   assert.equal(h.get('stage-reconciliation').disabled,true);
+});
+
+test('backfill preview stages provisional estimates as one local change',async()=>{
+  const fixture=await createSyntheticFinancialPosition(),accountId=fixture.accounts.checking;
+  const institutionId=fixture.ledger.accounts.find(account=>account.accountId===accountId).institutionId;
+  let ledger=prepareCanonicalImport(fixture.ledger,{syntheticOnly:true,parsed:{sourceFormat:'sofi-csv-v1',institutionId,fileFingerprint:'INVENTED-BACKFILL-COVERAGE',rowsSeen:0,ignoredCount:0,sourceAccountKeys:['INVENTED-EMPTY-ACCOUNT'],records:[]},accountMappings:{'INVENTED-EMPTY-ACCOUNT':accountId},coverageByAccount:{[accountId]:{start:'2025-01-01',end:'2025-04-15',provenance:'user-confirmed'}}}).ledger;
+  ledger=applyPositionEvent(ledger,{type:'balance-snapshot',commandId:'INVENTED-BACKFILL-ANCHOR',accountId,effectiveDate:'2025-04-15',amountText:'2200.00',basis:'manual',source:{kind:'manual',reference:'INVENTED current balance'}});
+  const h=await workspacePage({ledger});await h.click('open-ledger');
+  await h.choose('reconcile-account',accountId);await h.choose('backfill-anchor',ledger.positionEvents.at(-1).eventId);
+  await h.click('preview-balance-backfill');
+  assert.match(text(h.get('balance-backfill-preview')),/provisional month end balances/);
+  assert.match(text(h.get('balance-backfill-preview')),/2025-03-31/);
+  await h.click('stage-balance-backfill');
+  const estimates=h.modelSession.ledger.positionEvents.filter(event=>event.eventType==='balance-snapshot'&&event.basis==='derived');
+  assert.deepEqual(estimates.map(event=>event.effectiveDate),['2025-03-31','2025-02-28']);
+  assert.equal(h.modelSession.ledger.positionEvents.filter(event=>event.eventType==='reconciliation').length,fixture.ledger.positionEvents.filter(event=>event.eventType==='reconciliation').length);
+  assert.equal(h.modelSession.dirty,true);assert.equal(h.state.writes,0);assert.equal(h.modelSession.canUndo(),true);
+  await h.click('undo-last-change');assert.equal(h.modelSession.ledger.positionEvents.some(event=>event.basis==='derived'),false);
 });
 
 test('holding row add and removal keep keyboard focus in the editor', async () => {

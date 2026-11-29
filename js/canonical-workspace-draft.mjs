@@ -265,8 +265,15 @@ export const workspaceDraftMethods = {
   },
 
   recordPosition(command) {
+    return this.recordPositions([command]);
+  },
+
+  recordPositions(commands) {
     if (!this.canEdit()) fail('reopen-before-editing');
-    const next = applyPositionEvent(this.ledger, { ...command, commandId: crypto.randomUUID() });
+    if (!Array.isArray(commands) || !commands.length) fail('invalid-position-command');
+    let next = this.ledger;
+    for (const command of commands) next = applyPositionEvent(next, { ...command, commandId: command.commandId ?? crypto.randomUUID() });
+    this.validateLedger(next);
     this.stageCheckpoint();
     this.ledger = next;
     this.updateDirty();
@@ -353,6 +360,6 @@ export const workspaceDraftMethods = {
 export const workspaceDraftCommands = Object.freeze([
 	'preview', 'correct', 'quickClassify', 'linkTransfer', 'reviewSource', 'reverseSourceReview',
 	'stageCanonicalImport', 'stageHistoricalSummaries', 'stageHistoricalReconciliation',
-	'addAccount', 'recordPosition', 'manageCategories', 'manageRules', 'applyRules', 'recordPlanning',
+	'addAccount', 'recordPosition', 'recordPositions', 'manageCategories', 'manageRules', 'applyRules', 'recordPlanning',
 	'undoLastStagedChange', 'revertAllStagedChanges'
 ]);

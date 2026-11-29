@@ -219,6 +219,14 @@
             <p>Checking, savings and credit cards use posted cash movement. Investments and loans use statement components: enter every change that explains closing balance minus opening balance, including signs. A debt reduction is negative. A complete statement declaration is evidence, not automatic reconciliation. Recording a review never silently marks a month complete.</p>
             <label for="reconcile-account">Account<select id="reconcile-account" disabled></select></label>
             <p id="reconcile-anchor-help">Select an account and activity month to choose balance evidence.</p>
+            <details class="disclosure" id="balance-backfill">
+              <summary>Backfill provisional month end balances</summary>
+              <p>Choose a dated checking, savings, or credit card balance. The app calculates earlier month end estimates from posted activity and continuous CSV coverage. Estimates remain provisional and do not mark months reconciled. Investments and loans need statement evidence.</p>
+              <label for="backfill-anchor">Starting balance evidence<select id="backfill-anchor" disabled></select></label>
+              <button id="preview-balance-backfill" type="button" class="secondary-button" disabled>Preview backfill</button>
+              <div id="balance-backfill-preview" aria-live="polite"></div>
+              <button id="stage-balance-backfill" type="button" class="secondary-button" disabled>Stage estimates</button>
+            </details>
             <label for="reconcile-opening">Opening balance evidence<select id="reconcile-opening" aria-describedby="reconcile-anchor-help" disabled></select></label>
             <label for="reconcile-closing">Closing balance evidence<select id="reconcile-closing" aria-describedby="reconcile-anchor-help" disabled></select></label>
             <label for="reconcile-source">Reconciliation evidence reference<input type="text" id="reconcile-source" maxlength="300" disabled></label>
@@ -324,7 +332,7 @@
               </div>
             </details>
             <div id="position-accounts" class="account-groups"></div>
-            <p class="coverage-key" aria-hidden="true"><span><i data-state="reconciled"></i>Reconciled</span><span><i data-state="imported"></i>Imported</span><span><i data-state="declared"></i>Declared only</span><span><i data-state="none"></i>No data</span><span><i data-state="needs-fix"></i>Needs a fix</span></p>
+            <p class="coverage-key" aria-hidden="true"><span><i data-state="reconciled"></i>Reconciled</span><span><i data-state="imported"></i>Imported</span><span><i data-state="provisional"></i>Backfilled estimate</span><span><i data-state="declared"></i>Declared only</span><span><i data-state="none"></i>No data</span><span><i data-state="needs-fix"></i>Needs a fix</span></p>
             <details class="disclosure manage-accounts"><summary>Add an account</summary>
               <form id="account-form" class="position-form">
                 <p>Do not enter account numbers. This adds an account without connecting to an institution. Invented account names only in synthetic copies.</p>
@@ -355,7 +363,7 @@
               <div class="account-block-head"><h3 id="coverage-heading">Coverage</h3><p id="coverage-summary-line" class="block-meta"></p></div>
               <div id="account-coverage" class="coverage-strip coverage-strip-large" role="group" aria-labelledby="coverage-heading"></div>
               <div id="coverage-months" class="strip-labels" aria-hidden="true"></div>
-              <p class="coverage-key coverage-key-detail" aria-hidden="true"><span><i data-state="reconciled"></i>Reconciled</span><span><i data-state="imported"></i>Imported</span><span><i data-state="declared"></i>Declared only</span><span><i data-state="none"></i>No data</span><span><i data-state="needs-fix"></i>Needs a fix</span></p>
+              <p class="coverage-key coverage-key-detail" aria-hidden="true"><span><i data-state="reconciled"></i>Reconciled</span><span><i data-state="imported"></i>Imported</span><span><i data-state="provisional"></i>Backfilled estimate</span><span><i data-state="declared"></i>Declared only</span><span><i data-state="none"></i>No data</span><span><i data-state="needs-fix"></i>Needs a fix</span></p>
               <div id="account-gap" class="account-gap" aria-live="polite"></div>
             </section>
             <div id="account-conflict" class="account-conflict"></div>

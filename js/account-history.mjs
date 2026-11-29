@@ -34,6 +34,7 @@ export function coverageMonths(asOf, count = COVERAGE_MONTH_COUNT) {
  */
 export function coverageState(item) {
   if (item.complete) return 'reconciled';
+  if (item.state === 'provisional') return 'provisional';
   if (item.reasons.some(reason => !PROCEDURAL.has(reason))) return 'needs-fix';
   if (item.observed) return 'imported';
   if (item.declared) return 'declared';
