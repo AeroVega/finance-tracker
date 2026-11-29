@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const read = path => readFileSync(resolve(root, path), 'utf8');
 const prototypes = readdirSync(resolve(root, 'prototype')).filter(name => name.endsWith('.html')).map(name => 'prototype/' + name);
 const pagePaths = ['index.html', ...prototypes];
-const retained = ['local-preview.html', 'session-coordination-test.html'];
+const retained = ['session-coordination-test.html'];
 
 function localTarget(owner, link) {
   if (/^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(link)) return null;
@@ -51,7 +51,8 @@ test('specialist diagnostics remain reachable without crowding the main checklis
   const workspace=read('index.html');
   // The retired acceptance tooling is neither linked nor shown as a dead placeholder in the app.
   assert.doesNotMatch(workspace, /href="prototype\/acceptance.html"|Legacy acceptance tooling/);
-  assert.match(workspace, /href="prototype\/local-preview.html"/, 'the live CSV diagnostic stays reachable from More');
+  // The supported import replaced the first-generation raw CSV preview; the app links no prototype page.
+  assert.doesNotMatch(workspace, /href="prototype\//);
 });
 
 test('superseded runtime is removed while historical design remains', () => {

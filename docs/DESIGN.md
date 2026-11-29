@@ -97,7 +97,7 @@ Home answers "how much came in and went out, and what needs me?" for one period 
 
 ## Tokens
 
-Defined once on `.canonical-workspace` in `canonical-workspace.css`; the app no longer loads `styles.css`.
+Defined once on `.canonical-workspace` in `canonical-workspace.css`; `styles.css` was removed with the first-generation app.
 
 ## Colors
 

@@ -2,7 +2,7 @@
  * origin/base can contribute a filename; raw messages and URLs never render. */
 (() => {
   'use strict';
-  const known = new Set(["js/build-info.js", "js/canonical-workspace.mjs", "js/workspace-chrome.mjs", "js/workspace-navigation.js"]);
+  const known = new Set(["js/build-info.js", "js/canonical-workspace.mjs", "js/workspace-chrome.mjs"]);
   let base;
   try { base = new URL('../', document.currentScript.src); } catch { return; }
   const events = [];

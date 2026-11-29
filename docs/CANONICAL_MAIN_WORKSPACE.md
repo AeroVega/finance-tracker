@@ -42,7 +42,7 @@ If the owner has not seeded a copy, **More → Sample data → Load an invented 
 - Cash movement is the engine's checking/savings subtotal excluding transfers. It is not a balance, total bank movement, net worth or financial-position report.
 - Declared coverage, import dates and row counts do not prove complete history. Reports remain incomplete. Balance/snapshot records, reconciliation completeness, holdings, valuations, monthly-history migration from January 2023 and production authorization belong to later work.
 - This main flow does not ingest user files. The old import workbench was retired; retained parsers and financial import semantics are not an available full-snapshot file-ingestion workflow. The main page preserves unresolved source observations; full-snapshot file ingestion remains outstanding.
-- The old raw-CSV/sample page remains a clearly separate [local preview diagnostic](../prototype/local-preview.html), with its existing regression tests. It is no longer the main financial workspace or a source for canonical totals.
+- The first-generation raw-CSV page (`prototype/local-preview.html` with `js/app.js`) was removed on 2026-11-29. The supported import replaced it, and `tests/dashboard-clear-race.test.mjs` keeps it from returning.
 - Browsing, filtering and staging do not call Drive. Open, save, reopen, recovery and release retain existing verification and history costs. Elapsed time is feedback, not a performance guarantee. Whole-graph validation/reconstruction and large-device memory limits remain.
 - Original-file-retention maintenance is disabled for this workspace. It neither uploads originals nor deletes retained originals. Existing source-row evidence and durable history are preserved.
 
