@@ -12,7 +12,7 @@ import {currentMonth, shiftMonth, signOf, negateExact, subtractExact, shareOf} f
 
 const pad = value => String(value).padStart(2, '0');
 export const localToday = (now = new Date()) => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-const STATE_TEXT = {reconciled:'Reconciled', imported:'Imported, not reconciled', declared:'Declared, no activity', 'needs-fix':'Needs a fix', none:'No data'};
+const STATE_TEXT = {reconciled:'Checked', imported:'Imported, not checked', declared:'Covered, no transactions', 'needs-fix':'Needs a fix', none:'No data'};
 const EXCLUDE_REASON = 'One-off, not expected to repeat.';
 const INCLUDE_REASON = 'Expected to repeat after all.';
 const MONTHS_BACK = 24;
@@ -250,7 +250,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     if (result.status === 'blocked') {
       if (result.blocker === 'no-cash-accounts') { projectionBody.append(el('p', 'Add a checking or savings account to project a cash balance.', 'quiet-placeholder')); return; }
       if (result.blocker === 'mixed-currency') { projectionBody.append(el('p', 'Checking and savings accounts use different currencies, which are never combined. No projection is shown.', 'quiet-placeholder')); return; }
-      projectionBody.append(el('p', `A baseline needs every checking and savings account reconciled for ${range}. These months are missing, so nothing is projected:`, 'projection-intro'));
+      projectionBody.append(el('p', `A baseline needs every checking and savings account checked against bank balances for ${range}. These months are not checked, so nothing is projected:`, 'projection-intro'));
       const list = el('ul', undefined, 'gap-list', {'aria-label':'Months that need reconciling'});
       for (const item of result.missing) {
         const row = el('li');
@@ -259,18 +259,18 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
         open.addEventListener('click', () => onOpenAccount(item.accountId, item.month));
         row.append(open); list.append(row);
       }
-      projectionBody.append(list, el('p', 'Select a month to open it in Accounts. Reconcile it in Activity, on the Reconcile view, with its opening and closing balances.', 'field-help'));
+      projectionBody.append(list, el('p', 'Select a month to open its account. Add bank balances before and after it in the balance check.', 'field-help'));
       return;
     }
     const {currency} = result;
-    projectionBody.append(el('p', `Baseline estimate, not a forecast of certain outcomes. It starts from the reconciled balances on ${dateLabel(result.startDate)} and applies the flat three-month average from ${range}. It does not account for annual or seasonal bills. This month's activity so far is not used.`, 'projection-intro'));
+    projectionBody.append(el('p', `Baseline estimate, not a forecast of certain outcomes. It starts from the checked balances on ${dateLabel(result.startDate)} and applies the flat three-month average from ${range}. It does not account for annual or seasonal bills. This month's activity so far is not used.`, 'projection-intro'));
     const table = el('table', undefined, 'projection-table');
     const head = el('thead'), headRow = el('tr');
     for (const text of ['Month-end', 'Balance', 'Change']) headRow.append(el('th', text, undefined, {scope:'col'}));
     head.append(headRow);
     const body = el('tbody');
     const startRow = el('tr', undefined, 'projection-start');
-    startRow.append(el('th', `${dateLabel(result.startDate)} · reconciled`, undefined, {scope:'row'}), el('td', money(result.startBalance, currency), 'amount'), el('td', '', 'amount'));
+    startRow.append(el('th', `${dateLabel(result.startDate)} · checked`, undefined, {scope:'row'}), el('td', money(result.startBalance, currency), 'amount'), el('td', '', 'amount'));
     body.append(startRow);
     let previous = result.startBalance;
     for (const point of result.projection) {

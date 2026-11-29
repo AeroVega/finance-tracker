@@ -9,6 +9,7 @@ import { createWorkspaceViewReader, getWorkspaceActivity, transferCandidates } f
 import { categoryCatalog } from './category-catalog.mjs';
 import { mountRulesPage } from './rules-page.mjs';
 import { mountCategoriesPage } from './categories-page.mjs';
+import { mountBalanceCheckPage } from './balance-check-page.mjs';
 import { getEffectiveActivities, createLedger } from './canonical-import.mjs';
 import { RELEASE_PROFILE } from './release-profile.mjs';
 import { exactSignedDecimal, isCalendarDate } from './import-reconciliation.mjs';
@@ -37,6 +38,8 @@ let pendingAccountIntent = null;
 const accountRows = new Map();
 const narrowAccounts = () => window.matchMedia?.('(max-width: 999px)')?.matches === true;
 const INVESTMENT = ['brokerage', 'retirement'];
+const STATEMENT_TYPES = [...INVESTMENT, 'mortgage', 'auto-loan'];
+const CASH_TYPES = ['checking', 'savings', 'credit-card'];
 const firstInvestment = report => report?.accounts.find(account => INVESTMENT.includes(account.accountType)) ?? null;
 const pages = createWorkspacePages({document, window, onAlias: name => {
   // #holdings opens the first investment account in scope, where holdings now live.
@@ -141,7 +144,7 @@ const activityFilters = {types:new Set(), categories:new Set()};
 let listLimit = PAGE_ROWS, quickOpen = null, quickFocus = null, facetsInSheet = false, openFacet = null;
 const quickDrafts = new Map(), decideButtons = new Map();
 // The Categories and Rules pages own their state; they mount once the actions below exist.
-let categoriesPage = null, rulesPage = null;
+let categoriesPage = null, rulesPage = null, balanceCheckPage = null;
 const INLINE_REASONS = new Set(['unclassified-activity', 'classification-amount-conflict', 'unmatched-refund', 'deleted-category', 'transfer-account-missing', 'transfer-unmatched']);
 // A transfer names the account on its other side: money out goes to it, money in comes from it.
 const accountName = id => session.ledger.accounts.find(account => account.accountId === id)?.displayName ?? 'Unknown account';
@@ -228,7 +231,7 @@ const confirmDiscardDetail = () => !hasUnfinishedDetail() || window.confirm('Dis
 const postingLabel = row => row.lifecycleStatus === 'posted' ? '' : row.lifecycleStatus === 'pending' ? 'Pending · excluded' : 'Unknown status · excluded';
 const positionButtons = [];
 let renderedPositionDate = null, positionRender = null, activeFormStatus = null;
-const positionInputs = ['balance-account', 'balance-date', 'balance-amount', 'balance-basis', 'balance-source', 'reconcile-account', 'reconcile-opening', 'reconcile-closing', 'reconcile-source', 'backfill-anchor', 'backfill-seed-date', 'backfill-seed-amount', 'backfill-seed-basis', 'backfill-seed-source', 'closure-anchor', 'closure-source', 'holdings-account', 'holdings-date', 'holdings-scope', 'holdings-source', 'statement-full-month', 'new-account-name', 'new-account-institution', 'new-account-type', 'new-account-currency'];
+const positionInputs = ['balance-account', 'balance-date', 'balance-amount', 'balance-basis', 'balance-source', 'reconcile-account', 'reconcile-opening', 'reconcile-closing', 'reconcile-source', 'backfill-anchor', 'closure-anchor', 'closure-source', 'holdings-account', 'holdings-date', 'holdings-scope', 'holdings-source', 'statement-full-month', 'new-account-name', 'new-account-institution', 'new-account-type', 'new-account-currency'];
 const holdingRows = [], componentRows = [];
 const editorAccounts = new Map();
 let editorSequence = 0;
@@ -351,11 +354,11 @@ function refresh() {
   $('stage-account').disabled = !editable || !$('new-account-name').value.trim() || !/^[A-Z]{3}$/.test($('new-account-currency').value.trim());
   $('stage-holdings').disabled = !editable || !$('holdings-account').value || !$('holdings-date').value || !$('holdings-source').value.trim();
   $('stage-closure').disabled = !editable || !$('closure-anchor').value || !$('closure-source').value.trim();
-  $('stage-balance').disabled = !editable || !$('balance-account').value || !$('balance-date').value || !$('balance-amount').value.trim() || !$('balance-source').value.trim();
-  $('stage-backfill-seed').disabled = !editable || !$('reconcile-account').value || !$('backfill-seed-date').value || !$('backfill-seed-amount').value.trim() || !$('backfill-seed-source').value.trim();
+  $('stage-balance').disabled = !editable || !$('balance-account').value || !$('balance-date').value || !$('balance-amount').value.trim();
   $('stage-reconciliation').disabled = !editable || !isMonthPeriod($('month-filter').value) || !$('reconcile-opening').value || !$('reconcile-closing').value || !$('reconcile-source').value.trim();
-  $('preview-balance-backfill').disabled = !editable || !$('reconcile-account').value || !$('backfill-anchor').value;
-  $('stage-balance-backfill').disabled = !editable || !balanceBackfillPreview?.commands.length || balanceBackfillPreview.ledger!==session.ledger || balanceBackfillPreview.accountId!==$('reconcile-account').value || balanceBackfillPreview.anchorEventId!==$('backfill-anchor').value;
+  $('preview-balance-backfill').disabled = !editable || !selectedAccountId || !$('backfill-anchor').value;
+  $('stage-balance-backfill').disabled = !editable || !balanceBackfillPreview?.commands.length || balanceBackfillPreview.ledger!==session.ledger || balanceBackfillPreview.accountId!==selectedAccountId || balanceBackfillPreview.anchorEventId!==$('backfill-anchor').value;
+  balanceCheckPage?.refresh(editable);
   $('preview-year').disabled = busy || Boolean(lifecycle) || privateClass;
   $('save-preview').disabled = busy || !configured || navigator.onLine === false || session.mode !== 'preview' || !session.ledger || Boolean(lifecycle) || session.backupPreview || session.unverified;
   $('save-preview').textContent = session.mode === 'preview' ? 'Save this preview to a new folder' : 'Save this preview to a new folder';
@@ -520,9 +523,11 @@ const pageContext = {$, node, document, session, run, action, render, refresh, a
   typeLabels:TYPE_LABELS, directionFor, fillParentSelect, undoOrSave:UNDO_OR_SAVE, currentMonth, getEffectiveActivities, exactSignedDecimal};
 categoriesPage = mountCategoriesPage(pageContext);
 rulesPage = mountRulesPage({...pageContext, showRulesPage:() => pages.go('rules')});
+balanceCheckPage = mountBalanceCheckPage({...pageContext, dateLabel, openBalanceEditor:date => openBalanceEditor(date),
+  openReview:(accountId, month) => openMonthInActivity(accountId, month, 'transactions'), openImport:() => pages.go('import')});
 function hasUnfinishedEvidence() {
   return historicalSummaryWorkflow?.hasUnfinishedReview() || planningPage?.hasUnfinishedWork() || holdingRows.length > 0 || componentRows.length > 0 || $('statement-full-month').checked ||
-    ['balance-date','balance-amount','balance-source','backfill-seed-date','backfill-seed-amount','backfill-seed-source','holdings-date','holdings-source','reconcile-source','closure-source','new-account-name'].some(id => $(id).value.trim());
+    ['balance-date','balance-amount','balance-source','holdings-date','holdings-source','reconcile-source','closure-source','new-account-name'].some(id => $(id).value.trim());
 }
 function confirmReplace(message = 'Replace your local draft with verified saved records? Unsaved corrections will be discarded only after the saved records open successfully. An unverified save may already be on Drive.') {
   if ((!session.dirty && !hasUnfinishedDetail() && !hasUnfinishedEvidence()) || window.confirm(message)) return true;
@@ -547,16 +552,16 @@ function clearLoadedWorkspace() {
   reviewButtons.clear(); homeButtons.clear(); editorAccounts.clear();
   sourceReviewUpdates.length = 0; sourceReviewPage = 0; sourceReviewScope = null;
   positionButtons.length = 0; holdingRows.length = 0; componentRows.length = 0;
-  for (const id of ['summary-cards','recent-activities','transaction-rows','review-queue','position-totals','position-accounts','holdings-accounts','position-coverage','detail-source','detail-history','component-rows','holdings-rows','balance-backfill-preview',
+  for (const id of ['summary-cards','recent-activities','transaction-rows','review-queue','position-totals','position-accounts','holdings-accounts','detail-source','detail-history','component-rows','holdings-rows','balance-backfill-preview',
     'account-filter','month-filter','transfer-counterparty','balance-account','reconcile-account','reconcile-opening','reconcile-closing','backfill-anchor','closure-anchor','holdings-account']) $(id).replaceChildren();
   balanceBackfillPreview = null;
-  for (const id of ['summary-scope','qualification','attention-count','transaction-count','filter-count','page-status','overview-review-title','review-summary','scope-period-title','scope-position-title','position-scope','position-warning','position-coverage-help','detail-title','detail-description','detail-amount','transfer-link-status','backfill-seed-status', ...Object.values(formStatuses)]) $(id).textContent = '';
+  for (const id of ['summary-scope','qualification','attention-count','transaction-count','filter-count','page-status','overview-review-title','review-summary','scope-period-title','scope-position-title','position-scope','position-warning','detail-title','detail-description','detail-amount','transfer-link-status', ...Object.values(formStatuses)]) $(id).textContent = '';
   for (const id of [...detailEditorFields, ...positionInputs, 'transaction-search','account-filter','month-filter','backup-password','backup-password-confirm','restore-password','backup-file','position-date']) $(id).value = '';
   resetActivityFilters(); closeFacetPanels(); closeFilterSheet();
   for (const id of ['type-options', 'category-options', 'active-filter-chips']) $(id).replaceChildren();
   // An open inline decision belongs to the released ledger; its refresh must not outlive it.
   quickControls.length = 0;
-  categoriesPage.clear(); rulesPage.clear();
+  categoriesPage.clear(); rulesPage.clear(); balanceCheckPage.clear();
   // Facet labels can name a category or count records; they go with the ledger.
   for (const id of ['type-facet-summary', 'category-facet-summary', 'review-facet-count', 'pending-facet-count', 'filter-badge']) $(id).textContent = '';
   $('apply-filter-sheet').textContent = 'Show results';
@@ -580,8 +585,7 @@ function render({ reset = false } = {}) {
     for (const id of Object.values(formStatuses)) $(id).textContent = '';
     $('statement-full-month').checked = false; componentRows.length = 0; holdingRows.length = 0;
     $('component-rows').replaceChildren(); $('holdings-rows').replaceChildren();
-    for (const id of ['holdings-source','holdings-date','reconcile-source','balance-source','balance-date','balance-amount','backfill-seed-date','backfill-seed-amount','backfill-seed-source','closure-source','new-account-name']) $(id).value = '';
-    $('backfill-seed-status').textContent='';
+    for (const id of ['holdings-source','holdings-date','reconcile-source','balance-source','balance-date','balance-amount','closure-source','new-account-name']) $(id).value = '';
     page = 0; selectedActivity = null; detailEditorBaseline = null; detailActivity = null; $('transaction-search').value = ''; resetActivityFilters(); $('account-filter').value = '';
     // Home opens on the current calendar month, even before it has data.
     lastMonth = currentMonth(); ensurePeriodOption(lastMonth); $('month-filter').value = lastMonth;
@@ -637,8 +641,8 @@ function render({ reset = false } = {}) {
   $('review-section').hidden = !$('review-only').checked || (view.review.sourceCount === 0 && reviewCount > 0);
   if (!reviewCount) {
     const empty = node('article', undefined, 'review-empty');
-    const link = node('a', 'Check account-month coverage →', 'inline-action'); link.href = '#reconciliation';
-    empty.append(node('h3', 'No decisions waiting'), node('p', 'Nothing is unresolved in this account and period. Reconciliation shows whether history is missing.'), link);
+    const link = node('a', 'Check balances against your bank →', 'inline-action'); link.href = '#position';
+    empty.append(node('h3', 'No decisions waiting'), node('p', 'Nothing is unresolved in this account and period. A balance check shows whether any transaction is missing.'), link);
     $('review-queue').append(empty);
   }
   renderPosition();
@@ -717,7 +721,6 @@ function populateAnchors() {
   const openings = options(opening), closings = options(closing);
   addOptions($('reconcile-opening'), openings, $('reconcile-opening').value, 'Choose opening anchor');
   addOptions($('reconcile-closing'), closings, $('reconcile-closing').value, 'Choose closing anchor');
-  addOptions($('backfill-anchor'), events.filter(event=>event.basis!=='derived').map(event=>[event.eventId,`${event.effectiveDate} · ${event.currency} ${event.amountText} · ${event.source?.reference||'No reference'}`]),$('backfill-anchor').value,'Choose dated balance');
   $('reconcile-anchor-help').textContent = !month ? 'Select an activity month above to choose balance evidence.'
     : !$('reconcile-account').value ? 'Choose an account to see its month-end balance evidence.'
     : `Required balance dates: opening ${opening}; closing ${closing}. ${!openings.length || !closings.length ? `Add dated balance evidence for the missing ${!openings.length ? 'opening' : ''}${!openings.length && !closings.length ? ' and ' : ''}${!closings.length ? 'closing' : ''} anchor before reconciling.` : 'Inspect source references before choosing. Conflicting evidence still requires a separate resolution.'}`;
@@ -788,7 +791,7 @@ function renderPosition() {
       copy.append(node('strong', account.displayName), qualifier);
       const balance = node('span', money(account.balance, account.currency) + (account.role === 'liability' && account.balance !== null ? ' owed' : ''), 'account-row-balance');
       if (account.balance === null) balance.dataset.state = 'unavailable';
-      row.append(copy, miniStrip(cells, node), balance, node('span', `Coverage: ${counts.reconciled} of ${counts.total} months reconciled${counts.fix ? `, ${counts.fix} need a fix` : ''}.`, 'visually-hidden'));
+      row.append(copy, miniStrip(cells, node), balance, node('span', `Coverage: ${counts.reconciled} of ${counts.total} months checked${counts.fix ? `, ${counts.fix} need a fix` : ''}.`, 'visually-hidden'));
       row.addEventListener('click', () => selectAccount(account.accountId, {navigate:true}));
       accountRows.set(account.accountId, row); item.append(row); list.append(item);
     }
@@ -807,20 +810,10 @@ function renderPosition() {
   pages.setAccountAvailable(selectedAccountId !== null);
   const options = session.ledger.accounts.map(account => [account.accountId, account.displayName]);
   addOptions($('balance-account'), options, $('balance-account').value || selectedAccountId || '', 'Choose account');
-  addOptions($('reconcile-account'), options, $('reconcile-account').value, 'Choose account');
+  addOptions($('reconcile-account'), session.ledger.accounts.filter(account => STATEMENT_TYPES.includes(account.accountType)).map(account => [account.accountId, account.displayName]), $('reconcile-account').value, 'Choose account');
   addOptions($('holdings-account'), session.ledger.accounts.filter(account => INVESTMENT.includes(account.accountType)).map(account => [account.accountId, account.displayName]), $('holdings-account').value, 'Choose investment account');
   for (const id of ['balance-account', 'holdings-account', 'reconcile-account']) editorAccounts.set(id, $(id).value);
   populateAnchors(); updateStatementEditor();
-  $('position-coverage').replaceChildren();
-  if (isMonthPeriod(view.scope.month)) {
-    const coverage = viewReader.coverage({month:view.scope.month, accountId:view.scope.accountId});
-    $('position-coverage-help').textContent = `${view.scope.month}: ${coverage.complete ? 'Reconciled complete for selected scope.' : 'Not reconciled complete for selected scope.'} Declared imports alone are insufficient.`;
-    for (const item of coverage.accounts) {
-      const card = node('article', undefined, 'review-item');
-      card.append(node('h4', session.ledger.accounts.find(account => account.accountId === item.accountId)?.displayName || item.accountId), node('p', `${label(item.state)} · Declared: ${item.declared ? 'yes' : 'no'} · Observed: ${item.observed ? 'yes' : 'no'}`), node('p', `Opening balance: ${item.openingBalanceEventId ? 'selected' : 'missing'} · Closing balance: ${item.closingBalanceEventId ? 'selected' : 'missing'} · Difference: ${item.discrepancy ?? 'unavailable'}`), node('p', item.reasons.map(label).join('; ')), evidenceDetails('Inspect reconciliation evidence', () => item));
-      $('position-coverage').append(card);
-    }
-  } else $('position-coverage-help').textContent = 'Choose a single month in the period bar to inspect account-month coverage. Declared imports alone do not prove completeness.';
   renderAccountPane();
 }
 // Unfinished evidence belongs to the account it was typed for.
@@ -876,9 +869,15 @@ function renderAccountPane() {
   stripLabels($('observation-months'), history.months, node);
   coverageStrip($('account-coverage'), cells, {node, selected:selectedCoverageMonth, onSelect:month => selectCoverageMonth(month)});
   stripLabels($('coverage-months'), history.months, node);
-  $('coverage-summary-line').textContent = `${counts.reconciled} of ${counts.total} reconciled${counts.fix ? ` · ${counts.fix} need${counts.fix === 1 ? 's' : ''} a fix` : ''}`;
+  $('coverage-summary-line').textContent = `${counts.reconciled} of ${counts.total} checked${counts.fix ? ` · ${counts.fix} need${counts.fix === 1 ? 's' : ''} a fix` : ''}`;
   renderCoverageGap(account, cells, observations);
   if (account.status === 'conflict') renderBalanceConflict(account);
+  balanceCheckPage.render(ledgerAccount);
+  const cashAccount = CASH_TYPES.includes(account.accountType);
+  $('balance-backfill').hidden = !cashAccount;
+  if (balanceBackfillPreview?.accountId !== account.accountId) { balanceBackfillPreview = null; $('balance-backfill-preview').replaceChildren(); }
+  addOptions($('backfill-anchor'), cashAccount ? balanceEvents(account.accountId).filter(event => event.basis !== 'derived')
+    .map(event => [event.eventId, `${dateLabel(event.effectiveDate)} · ${money(event.amountText, event.currency)}`]) : [], $('backfill-anchor').value, 'Choose a bank balance');
   const investment = INVESTMENT.includes(account.accountType);
   $('account-holdings').hidden = !investment; $('holdings-editor').hidden = !investment;
   if (investment) renderAccountHoldings(account);
@@ -908,7 +907,7 @@ function renderCoverageGap(account, cells, observations) {
   const end = monthEnd(cell.month), before = new Date(cell.month + '-01T00:00:00Z'); before.setUTCDate(0);
   const opening = before.toISOString().slice(0, 10);
   box.append(node('h4', `${monthLong(cell.month)} · ${COVERAGE_STATES[cell.state]}${cell.partial ? ' so far' : ''}`));
-  const notes = cell.state === 'reconciled' ? ['Activity reconciles to the opening and closing balances.']
+  const notes = cell.state === 'reconciled' ? [CASH_TYPES.includes(account.accountType) ? 'Your imports add up exactly to the change in the bank’s balances around this month.' : 'The statement reconciles this month.']
     : cell.state === 'none' ? [observations.some(item => item.date.startsWith(cell.month))
       ? 'No import covers this month’s activity. The dated balance below is its only evidence; missing activity stays unknown, not zero.'
       : 'No import or balance covers this month. Missing months stay unknown, not zero.']
@@ -918,24 +917,31 @@ function renderCoverageGap(account, cells, observations) {
   for (const note of [...new Set(notes)]) list.append(node('li', note));
   box.append(list);
   const inMonth = observations.filter(item => item.date.startsWith(cell.month));
-  for (const item of inMonth) box.append(node('p', `Balance on ${dayLabel(item.date)}: ${item.conflict ? 'conflicting evidence, no value' : `${money(item.amountText, account.currency)} · ${item.basis === 'statement' ? 'statement' : item.basis === 'derived' ? 'backfilled estimate' : 'manual entry'}`}`, 'gap-observation'));
+  for (const item of inMonth) box.append(node('p', `Balance on ${dayLabel(item.date)}: ${item.conflict ? 'conflicting evidence, no value' : `${money(item.amountText, account.currency)} · ${item.basis === 'statement' ? 'statement' : item.basis === 'derived' ? 'estimate' : 'bank app or manual'}`}`, 'gap-observation'));
   if (cell.state === 'reconciled') return;
   // Next steps, most fundamental first: settle conflicting evidence, bring in the
-  // month's activity (cash accounts import it), add the balance anchors, then
-  // review or reconcile in Activity. Investments and loans reconcile from statements.
+  // month's activity (cash accounts import it), add bank balances on both sides
+  // of the month, then review in Activity. Investments and loans use statements.
   const steps = [], dated = balanceEvents(account.accountId);
   const has = date => dated.some(event => event.effectiveDate === date);
-  const cash = ['checking', 'savings', 'credit-card'].includes(account.accountType);
+  const cash = CASH_TYPES.includes(account.accountType);
+  const independent = dated.filter(event => event.basis !== 'derived').map(event => event.effectiveDate);
   const needsImport = cash && cell.reasons.includes('missing-declared-coverage') && !cell.observed;
   if (account.status === 'conflict' && observations.some(item => item.conflict && item.date.startsWith(cell.month)))
     steps.push(['Choose the supported balance', () => $('account-conflict').querySelector?.('input')?.focus()]);
   if (needsImport) steps.push(['Import a CSV', () => pages.go('import')]);
-  if (!cell.partial && !has(end)) steps.push([`Add ${dayLabel(end)} closing balance`, () => openBalanceEditor(end)]);
-  if (!has(opening)) steps.push([`Add ${dayLabel(opening)} opening balance`, () => openBalanceEditor(opening)]);
+  if (cash) {
+    if (!independent.some(date => date <= opening)) steps.push([`Add the ${dayLabel(opening)} balance`, () => openBalanceEditor(opening)]);
+    if (!cell.partial && !independent.some(date => date >= end)) steps.push([`Add the ${dayLabel(end)} balance`, () => openBalanceEditor(end)]);
+    else if (!cell.partial && independent.some(date => date <= opening)) steps.push(['See the balance check', () => $('balance-check-heading').scrollIntoView?.({block:'start'})]);
+  } else {
+    if (!cell.partial && !has(end)) steps.push([`Add ${dayLabel(end)} closing balance`, () => openBalanceEditor(end)]);
+    if (!has(opening)) steps.push([`Add ${dayLabel(opening)} opening balance`, () => openBalanceEditor(opening)]);
+  }
   if (cell.reasons.some(reason => ['unresolved-source-observation','pending-activity','unresolved-activity-lifecycle','unknown-activity-amount','missing-refund-posted-date','unknown-source-date'].includes(reason)))
     steps.push([`Review ${monthShortName(cell.month)} in Activity`, () => openMonthInActivity(account.accountId, cell.month, 'transactions')]);
-  if (!cell.partial && !needsImport && has(end) && has(opening) && (cell.reasons.includes('reconciliation-required') || cell.reasons.some(reason => ['balance-discrepancy','superseded-balance-anchors','conflicting-balance-anchors'].includes(reason))))
-    steps.push([`Reconcile ${monthShortName(cell.month)}`, () => openMonthInActivity(account.accountId, cell.month, 'reconciliation')]);
+  if (!cash && !cell.partial && has(end) && has(opening) && (cell.reasons.includes('reconciliation-required') || cell.reasons.some(reason => ['balance-discrepancy','superseded-balance-anchors','conflicting-balance-anchors'].includes(reason))))
+    steps.push([`Check the ${monthShortName(cell.month)} statement`, () => openMonthInActivity(account.accountId, cell.month, 'reconciliation')]);
   steps.splice(3);
   if (!steps.length) return;
   const actions = node('div', undefined, 'gap-actions');
@@ -979,7 +985,7 @@ function renderBalanceConflict(account) {
   for (const event of balanceEvents(account.accountId).filter(event => account.candidateEventIds.includes(event.eventId))) {
     const reference = event.source?.reference || 'No reference', amount = money(event.amountText, account.currency);
     const row = node('li', undefined, 'conflict-candidate'), copy = node('span', undefined, 'conflict-candidate-copy');
-    copy.append(node('strong', amount), node('small', `${event.basis === 'statement' ? 'Statement' : event.basis === 'derived' ? 'Backfilled estimate' : 'Manual entry'} · ${reference}`));
+    copy.append(node('strong', amount), node('small', `${event.basis === 'statement' ? 'Statement' : event.basis === 'derived' ? 'Estimate' : 'Bank app or manual'} · ${reference}`));
     const button = node('button', 'Use this balance', 'secondary-button'); button.type = 'button'; positionButtons.push(button);
     button.setAttribute('aria-label', `Use ${amount} from ${reference}`);
     row.append(copy, button, evidenceDetails('Inspect source', () => event));
@@ -1581,19 +1587,10 @@ async function previewPosition(destination) {
 }
 action('preview-position', 'Preparing invented balances and reconciliation evidence locally.', () => previewPosition('position'));
 action('start-preview', 'Preparing your invented workspace locally.', () => previewPosition('overview'));
-action('stage-backfill-seed','Recording a dated balance as local evidence.',async()=>{
-  const accountId=$('reconcile-account').value;
-  const ledger=session.recordPosition({type:'balance-snapshot',accountId,effectiveDate:$('backfill-seed-date').value,amountText:$('backfill-seed-amount').value.trim(),basis:$('backfill-seed-basis').value,source:{kind:$('backfill-seed-basis').value,reference:$('backfill-seed-source').value.trim()}});
-  const anchor=ledger.positionEvents.at(-1);
-  for(const id of ['backfill-seed-date','backfill-seed-amount','backfill-seed-source'])$(id).value='';
-  $('backfill-seed-status').textContent='Known balance staged. It is selected as the backfill anchor. Preview month end estimates, then save changes to persist.';
-  balanceBackfillPreview=null;$('balance-backfill-preview').replaceChildren();$('backfill-anchor').value=anchor.eventId;
-  render();renderBalanceBackfillPreview(accountId,anchor.eventId);announce('Known balance staged. Review the calculated estimates, then stage them and save.','success');
-});
 action('stage-balance', 'Validating dated balance evidence locally.', async () => {
   const basis = $('balance-basis').value;
   selectStagedAccount($('balance-account').value);
-  session.recordPosition({type:'balance-snapshot', accountId:$('balance-account').value, effectiveDate:$('balance-date').value, amountText:$('balance-amount').value.trim(), basis, source:{kind:basis === 'statement' ? 'statement' : 'manual', reference:$('balance-source').value.trim()}});
+  session.recordPosition({type:'balance-snapshot', accountId:$('balance-account').value, effectiveDate:$('balance-date').value, amountText:$('balance-amount').value.trim(), basis, source:{kind:basis === 'statement' ? 'statement' : 'manual', reference:$('balance-source').value.trim() || (basis === 'statement' ? 'Statement balance' : 'Balance shown by the bank')}});
   // The staged record is now evidence; the form is ready for the next one.
   for (const id of ['balance-date','balance-amount','balance-source']) $(id).value = '';
   $('balance-editor').open = false;
@@ -1623,7 +1620,7 @@ function renderBalanceBackfillPreview(accountId,anchorEventId) {
   const root=$('balance-backfill-preview');root.replaceChildren();
   if(!result.commands.length)root.append(node('p',backfillMessages[result.reason]||'No estimates are available.'));
   else {
-    root.append(node('p',`${result.snapshots.length} provisional month end balances can be staged. They will not mark months reconciled.`));
+    root.append(node('p',`${result.snapshots.length} month-end estimates can be added. Estimates never check a month.`));
     const list=node('ul',undefined,'gap-reasons');
     for(const snapshot of result.snapshots)list.append(node('li',`${snapshot.effectiveDate}: ${money(snapshot.amountText,snapshot.currency)} calculated through ${snapshot.movementEnd} from ${snapshot.activityCount} posted activities${snapshot.refreshed?'; prior estimate retained in history':''}`));
     root.append(list);
@@ -1631,10 +1628,10 @@ function renderBalanceBackfillPreview(accountId,anchorEventId) {
   }
   refresh();
 }
-action('preview-balance-backfill','Calculating provisional month end balances locally.',async()=>renderBalanceBackfillPreview($('reconcile-account').value,$('backfill-anchor').value));
+action('preview-balance-backfill','Calculating month-end estimates locally.',async()=>renderBalanceBackfillPreview(selectedAccountId,$('backfill-anchor').value));
 action('stage-balance-backfill','Staging provisional balance estimates locally.',async()=>{
   const preview=balanceBackfillPreview;
-  if(!preview||preview.ledger!==session.ledger||preview.accountId!==$('reconcile-account').value||preview.anchorEventId!==$('backfill-anchor').value) { balanceBackfillPreview=null;refresh();announce('The draft or selection changed. Preview the backfill again.','error');return; }
+  if(!preview||preview.ledger!==session.ledger||preview.accountId!==selectedAccountId||preview.anchorEventId!==$('backfill-anchor').value) { balanceBackfillPreview=null;refresh();announce('The draft or selection changed. Preview the backfill again.','error');return; }
   const count=preview.snapshots.length;session.recordPositions(preview.commands);balanceBackfillPreview=null;
   render();announce(`${count} provisional balance estimates staged. Review coverage, then save changes to persist them. These estimates do not count as reconciled months.`,'success');
 });
@@ -1704,14 +1701,7 @@ function changeReconciliationScope(control, prior) {
   return true;
 }
 $('reconcile-account').addEventListener('change', () => {
-  const priorAccount=editorAccounts.get('reconcile-account');
-  if(priorAccount&&priorAccount!==$('reconcile-account').value&&[$('backfill-seed-date').value,$('backfill-seed-amount').value,$('backfill-seed-source').value].some(value=>value.trim())) {
-    if(!window.confirm('Change account and clear this unfinished known balance? Staged changes will remain unchanged.')) { $('reconcile-account').value=priorAccount;refresh();return; }
-    for(const id of ['backfill-seed-date','backfill-seed-amount','backfill-seed-source'])$(id).value='';
-    $('backfill-seed-status').textContent='';
-  }
   if (!changeReconciliationScope('reconcile-account', editorAccounts.get('reconcile-account'))) return;
-  balanceBackfillPreview = null;
   editorAccounts.set('reconcile-account', $('reconcile-account').value);
   populateAnchors(); updateStatementEditor(); refresh();
 });

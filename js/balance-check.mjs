@@ -141,3 +141,28 @@ export function checkedThrough(checks, start, end) {
   const matching = checks.filter(check => check.status === 'matches').map(check => ({start:check.start, end:check.end}));
   return uncoveredRanges(matching, start, end).length === 0;
 }
+
+/**
+ * The exact balance at the end of `date`: a bank balance on that date, or one
+ * calculated inside a matching check from its first balance plus posted movement.
+ * Inside a matching check the calculation is exact, because the imports explain
+ * the whole stretch. Null anywhere else; a balance is never rolled forward
+ * outside a check.
+ */
+export function balanceOnDate(ledger, accountId, date) {
+  const {balances, checks} = buildBalanceChecks(ledger, accountId);
+  const exact = balances.find(balance => balance.date === date);
+  if (exact) return exact.conflict ? null : exact.amountText;
+  const check = checks.find(item => item.status === 'matches' && item.from.date < date && date < item.to.date);
+  if (!check) return null;
+  const account = ledger.accounts.find(item => item.accountId === accountId);
+  let amount = check.from.amountText;
+  for (const activity of getEffectiveActivities(ledger)) {
+    if (activity.accountId !== accountId || !activity.active || !['posted', 'corrected'].includes(activity.lifecycleStatus)) continue;
+    const moved = movementDate(activity);
+    if (!isCalendarDate(moved) || moved < check.start || moved > date) continue;
+    const value = exactSignedDecimal(activity);
+    amount = addExact(amount, account.accountType === 'credit-card' ? negateExact(value) : value);
+  }
+  return amount;
+}

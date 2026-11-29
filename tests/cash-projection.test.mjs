@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyPlanningEvent} from '../js/planning.mjs';
+import {applyPositionEvent} from '../js/financial-position.mjs';
 import {buildCashProjection, qualifyingMonths} from '../js/cash-projection.mjs';
 import {planningLedger} from './helpers/planning-fixture.mjs';
 
@@ -80,4 +81,18 @@ test('an unchecked month blocks the projection and says which account and month'
 test('without checking or savings accounts there is nothing to project', () => {
   const {ledger} = planningLedger({accounts:[{key:'card', type:'credit-card'}], coverage:{}, rows:[]});
   assert.deepEqual([buildCashProjection({ledger, today:TODAY}).status, buildCashProjection({ledger, today:TODAY}).blocker], ['blocked', 'no-cash-accounts']);
+});
+
+test('two bank balances around the window start the projection without month-end statements', () => {
+  const {ledger, ids} = fixture({reconcileSavings:[]});
+  let next = ledger, k = 0;
+  const add = command => { next = applyPositionEvent(next, {commandId:`bank-${++k}`, accountId:ids.savings, ...command},
+    {now:'2026-11-20T12:00:00.000Z', idFactory:() => `00000000-0000-4000-a000-${String(k).padStart(12, '0')}`}); };
+  add({type:'balance-snapshot', effectiveDate:'2026-07-31', amountText:'5000.00', basis:'statement', source:{kind:'statement', reference:'Invented July statement'}});
+  add({type:'balance-snapshot', effectiveDate:'2026-11-15', amountText:'6500.00', basis:'manual', source:{kind:'manual', reference:'Invented app balance'}});
+  // Nothing happened in savings between the October file and the app balance.
+  add({type:'quiet-period', start:'2026-11-01', end:'2026-11-15', source:{kind:'manual', reference:'No transactions on these days'}});
+  const projection = buildCashProjection({ledger:next, today:TODAY});
+  assert.equal(projection.status, 'ready');
+  assert.equal(projection.startBalance, '7300.00');
 });

@@ -28,13 +28,37 @@ For each account/month the model checks declared coverage, unresolved observatio
 
 Bank and credit-card reconciliation uses the effective canonical amounts, including transfers and card payments. Movement uses a known posting date, falling back to the source effective date for other posted activity; refunds require their posting date. This prevents a January pending item or refund that posts in February from entering January movement. It does not use the spending report subtotal. Card activity signs invert when checking the amount owed. Manual corrections affect the rollforward while preserving original source evidence.
 
+### Balance check for checking, savings and credit cards
+
+The owner chose this rule on 2026-11-29. Its code is `js/balance-check.mjs`.
+
+A balance check runs between each pair of consecutive independent balances for one account. Independent means statement, provider or manual basis. A derived estimate is never one end of a check. A same-date conflict blocks the checks on both sides until a resolution selects one balance.
+
+A check from balance A on date `a` to balance B on date `b` covers the days after `a` through `b`. It matches when all of these hold:
+
+- Declared coverage reaches every day in that stretch. Declared coverage is the union of import runs and quiet periods.
+- No source row with a date in the stretch waits for a decision, and no source row for the account has an unreadable date.
+- No activity in the stretch has an unknown or reversed status or an unknown amount, and no refund for the account lacks its posting date.
+- No active quiet period that overlaps the stretch contains an activity.
+- A plus the posted movement in the stretch equals B exactly. Credit card movement uses the amount-owed sign.
+
+Pending activity stays out of the movement, as it does in a bank's posted balance. It still keeps its own month from completing.
+
+A calendar month of one of these accounts is complete when matching checks cover every day of it, and no month-level reason above applies. A month-end reconciliation event still completes a month. Two balances months apart therefore check every month between them. A missing transaction and a duplicate of the same amount in one stretch cancel out; more balances narrow that risk, and a mismatch names the stretch to look at.
+
+Inside a matching check, the balance at the end of any day is exact: the first balance plus the posted movement through that day. The cash projection uses it as its starting balance when no month-end statement exists. A balance is never calculated outside a matching check.
+
+### Quiet periods
+
+A `quiet-period` position record states that an account had no transactions from `start` through `end`. It needs a source with kind `manual` or `statement`. It counts as declared coverage, like an import run, for checks, month coverage, backfill and the import start suggestion. A `quiet-period-withdrawal` names one quiet period and a reason, and removes it; a quiet period can be withdrawn once. A transaction inside an active quiet period blocks every check that overlaps it.
+
 ### Provisional cash balance backfill
 
-On Activity > Reconcile, **Seed a balance and backfill month ends** lets you record a dated checking, savings, or credit card balance and select it as the calculation anchor. The balance date must fall inside declared CSV coverage. The planner calculates estimates for every fully covered month end before and after the anchor inside the same continuous declared coverage window. It stops at coverage gaps and leaves partial months without month-end estimates.
+In an account's detail, **Estimate month-end balances** starts from one of the account's bank balances, the calculation anchor. The balance date must fall inside declared CSV coverage. The planner calculates estimates for every fully covered month end before and after the anchor inside the same continuous declared coverage window. It stops at coverage gaps and leaves partial months without month-end estimates.
 
 For month ends before the anchor, the calculation subtracts posted movement after the month end through the anchor date. For later month ends, it adds posted movement after the anchor date through the month end. Credit card movement uses the liability sign convention. The preview refuses unknown dates or amounts, unresolved source rows, pending or unresolved activity, refunds without a posting date, and conflicts or differences with existing month-end balance evidence. It stages estimates as append-only balance snapshots with the starting balance, activity IDs, date range and exact movement recorded as derivation evidence. A later import or activity correction makes any estimate that no longer matches current activity stale. You can refresh a stale estimate from the same independent balance. The app keeps the earlier estimate and records a balance resolution that selects the refreshed estimate.
 
-Backfilled balances appear in position views as estimates. Account-month coverage uses the **Backfilled estimate** state when estimates are the only missing evidence. A month that uses a derived opening or closing balance stays incomplete even when the arithmetic difference is zero. The backfill never writes reconciliation events. A statement or other independent balance record is still required for reconciled-complete coverage. Investment and loan accounts stay on statement-based reconciliation because transaction activity does not establish their historical value.
+Estimates appear in position views as estimates. Account-month coverage uses the **Estimated balance** state when estimates are the only missing evidence. A month that uses a derived opening or closing balance stays incomplete even when the arithmetic difference is zero, and an estimate never ends a balance check. The backfill never writes reconciliation events. A statement or other independent balance record is still required for reconciled-complete coverage. Investment and loan accounts stay on statement-based reconciliation because transaction activity does not establish their historical value.
 
 The workspace supports manual account creation, dated holdings entry, holdings-conflict selection, cash/card reconciliation and investment/loan statement components. These are explicit synthetic inputs, not provider file importers. Complete and partial holdings sets remain distinct. Same-date holdings conflicts require an append-only holdings-resolution with a reason and the exact candidate set.
 
@@ -56,7 +80,7 @@ The [PR36 review](archive/PR36_ADVERSARIAL_REVIEW.md) records reproduced financi
 
 ## Page layout
 
-**Accounts** lists balances by institution, each account with 12 months of calculated account-month coverage. An account's detail holds its dated balance observations, coverage gaps, holdings (investment accounts) and the balance, holdings and closure editors; see [Design § Accounts](DESIGN.md#accounts). Month reconciliation stays on **Activity → Reconcile**. Setup, undo/revert, reopening and release are on **Storage**. The compact draft bar offers explicit saving when needed. Page changes preserve the mounted editors and staged ledger.
+**Accounts** lists balances by institution, each account with 12 months of calculated account-month coverage. An account's detail holds its balance check (checking, savings and credit cards), the balance form, dated balance observations, coverage gaps, holdings (investment accounts) and the holdings and closure editors; see [Design § Accounts](DESIGN.md#accounts). Investment and loan statements are checked on the **Statement check** page, opened from a month in the account's coverage. Setup, undo/revert, reopening and release are on **Storage**. The compact draft bar offers explicit saving when needed. Page changes preserve the mounted editors and staged ledger.
 
 ## Invented scenario and acceptance
 
