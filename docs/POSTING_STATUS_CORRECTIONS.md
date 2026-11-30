@@ -27,6 +27,21 @@ their effective transaction month. Refund reporting uses the confirmed posting
 date, so changing that date can move the refund between monthly reports. Choosing
 Pending or Unknown clears the effective posting date, not the retained source.
 
+## Inline confirmation in Needs review
+
+**Owner request, 2026-11-29.** A row whose posting status is unknown gets **Decide** in the Activity list. The panel offers **Confirm as posted** and a **Posting date**, with a button that copies the transaction date into the field. The app does not fill the date unless the Fidelity rule below applies. The confirmation is the same `posting-status-correction` event, with the decision's note as its rationale, staged in the same undoable step as any type or category change from the panel. Pending, Unknown, and changing an already confirmed date stay in the full correction form.
+
+## Fidelity Run Date rule
+
+**Owner direction, 2026-11-29.** A Fidelity Accounts History export has no status column, so every Fidelity row arrives with an unknown posting status. For a Fidelity row, the owner treats the Fidelity transaction date, the **Run Date**, as the confirmed posting date.
+
+- **When it applies.** Only to an activity whose every source row came from an import run with `sourceFormat` `fidelity-accounts-history-csv-v1`. The parser picks that format from the file's exact 18-column header. A description, account name, institution or amount never counts as evidence. `fidelityActivityIds` in `js/canonical-workspace-model.mjs` makes the check.
+- **At import.** When a Fidelity import is staged, each new Fidelity activity whose status is unknown and whose Run Date is a calendar date gets a `posting-status-correction` to `posted` on that date, in the same undoable step as the import (`fidelityPostingCommands`). Its rationale is "Fidelity rule: a Fidelity export has no posting status, so its Run Date is the confirmed posting date." The import message says how many rows it confirmed.
+- **Earlier Fidelity rows.** Rows imported before this rule keep their unknown status until someone decides. Their inline panel starts with **Confirm as posted** ticked and the Run Date filled in, and the note names the Fidelity Run Date.
+- **Provenance.** The activity and observation records still hold the file's values: `lifecycleStatus: "unknown"` and `postedDate: null`. The effective posting date comes only from the event, and the transaction date (`effectiveDate`) and settlement date are unchanged.
+- **Re-imports.** A row from an overlapping Fidelity export matches the existing activity as before and gets no second confirmation. The source status stays unknown, which never conflicts with a manual confirmation.
+- **Other providers.** Wells Fargo and SoFi rows keep their source status and dates. A SoFi row without a status stays unknown even when its description names Fidelity.
+
 ## Event contract
 
 `posting-status-correction` uses the existing immutable event metadata and

@@ -81,7 +81,8 @@ function decimalParts(value) {
   return { negative: negative && /[1-9]/.test(digits), digits: BigInt(digits || "0"), scale: fraction.length };
 }
 
-function compareAbsoluteDecimals(a, b) {
+/** Compares two exact decimals by size, ignoring sign: -1, 0 or 1, or null when either is not a decimal. */
+export function compareAbsoluteDecimals(a, b) {
   const left = decimalParts(a);
   const right = decimalParts(b);
   if (!left || !right) return null;

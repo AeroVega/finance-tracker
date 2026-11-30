@@ -11,10 +11,27 @@ This contract covers rules that file transactions: their records, their order, h
 
 A rule has one condition and one action:
 
-- **Condition.** The transaction's source description or normalized description contains `descriptionContains`, ignoring case. When `accountIds` is not empty, the transaction must also be in one of those accounts.
+- **Condition.** The transaction's source description or normalized description contains `descriptionContains`, ignoring case. When `accountIds` is not empty, the transaction must also be in one of those accounts. When the rule has an `amountCondition`, the transaction's amount must also meet it, as [Amount conditions](#amount-conditions) describes.
 - **Action.** Set the type to `activityKind`, which is `spending`, `income`, `transfer`, or `refund`. When `categoryId` is set, also set the category. It may be any category ID a correction can hold: a non-empty string of at most 200 characters, including free-text IDs that older corrections stored before category records existed. A transfer rule may also name the other account in `counterpartyAccountId`. The rule editor offers no category for a transfer rule.
 
 Rules run in order, and the first usable rule that matches wins. A rule is usable when it is turned on and its category, if it has one, has not been deleted. A rule matches only where its type fits the amount: spending needs money out, and income and refunds need money in. Transfers fit either.
+
+## Amount conditions
+
+An amount condition has a `comparison`, a `currency`, an `amount`, and a `maxAmount`:
+
+| `comparison` | Matches when the size of the transaction's amount is |
+| --- | --- |
+| `exactly` | equal to `amount` |
+| `more-than` | greater than `amount` |
+| `less-than` | less than `amount` |
+| `between` | at least `amount` and at most `maxAmount`. Both ends are included. |
+
+- **Size, not sign.** The comparison uses the amount without its sign. The rule's type already sets the direction: spending is money out, income and refunds are money in. "More than 50" on a spending rule matches a purchase of 50.01.
+- **One currency.** A transaction matches only when its currency equals the condition's `currency`. Nothing is converted, and a transaction in another currency never matches, even with the same number.
+- **Exact decimals.** Amounts are exact decimal strings without a sign, of up to 15 whole digits and 8 decimal places. They compare as decimals, never as floating point, so `25`, `25.0` and `25.00` are the same amount. A transaction with an unknown amount never matches.
+- **No existing convention.** Before this change the app had no amount range. `between` includes both ends because a person typing "between 20 and 50" expects 20.00 and 50.00 to match.
+- **Editor.** **Amount** offers Any amount, Exactly, More than, Less than and Between. Typed amounts may carry a dollar sign, thousands commas and spaces, which the editor drops. A minus sign is refused. The currency choice appears only when the ledger has accounts in more than one currency; otherwise the condition uses the ledger's one currency.
 
 ## What a rule may change
 
@@ -29,7 +46,7 @@ Only a transfer rule may change a transfer, and a rule never names the transacti
 
 A rule never changes a transaction you filed yourself or one that another rule already filed.
 
-Filing appends ordinary activity events. A type change is a `classification` event that carries the rule's category. A category change alone is a `category-correction` event with `createRule: false`. A transfer rule's account is a `transfer-account` event. The evidence holds the rationale `Filed by rule: description contains "<text>".` and the `ruleId`.
+Filing appends ordinary activity events. A type change is a `classification` event that carries the rule's category. A category change alone is a `category-correction` event with `createRule: false`. A transfer rule's account is a `transfer-account` event. The evidence holds the rationale `Filed by rule: description contains "<text>".` and the `ruleId`. A rule with an amount condition adds it, as in `Filed by rule: description contains "<text>" and the amount is more than 50 USD.`
 
 ## When rules apply
 
@@ -43,7 +60,7 @@ Rule records are an optional, append-only `ruleEvents` collection in the canonic
 
 | `eventType` | Fields | Meaning |
 | --- | --- | --- |
-| `rule-definition` | `ruleId`, `descriptionContains`, `accountIds`, `activityKind`, `categoryId`, `counterpartyAccountId`, `enabled`, `deleted` | Creates a rule, or replaces one. With `deleted: true` it restates the rule and removes it. |
+| `rule-definition` | `ruleId`, `descriptionContains`, `accountIds`, `activityKind`, `categoryId`, `counterpartyAccountId`, `enabled`, `deleted`, and `amountCondition` only when the rule has one | Creates a rule, or replaces one. With `deleted: true` it restates the rule, including its amount condition, and removes it. |
 | `rule-order` | `ruleIds` | Sets the order. It lists every current rule exactly once. |
 | `legacy-rule-retirement` | `ruleEventId`, `activityBoundary` | Stops a correction rule for activities appended after `activityBoundary`. |
 
@@ -53,11 +70,22 @@ Validation refuses these records:
 - An unknown account, or the same account listed twice.
 - An `activityKind` outside the four types, or a `categoryId` that is not a category slug.
 - A `counterpartyAccountId` on a rule that is not a transfer, or one that names an unknown account.
+- An `amountCondition` that is present but is not an object with exactly the four fields above, a known `comparison`, a three-letter `currency`, and unsigned amounts. `maxAmount` is `null` except for `between`, where it is required and not less than `amount`. The field is omitted for a rule without a condition, so records written before amount conditions keep their exact shape (`invalid-rule-amount`).
 - Any record for a deleted `ruleId`. A deleted rule never returns.
 - A `rule-order` that does not list every current rule exactly once.
 - A retirement of an event that is not an enabled correction rule, or that is already retired. Its `activityBoundary` must be an integer from 0 to the current activity count.
 
 New rules go after the existing ones until a `rule-order` record moves them.
+
+An app from before amount conditions refuses a ledger that holds a rule with an `amountCondition`, because the record has a field it does not know. Use the updated app after saving such a rule.
+
+## Run order on the Rules page
+
+The list always shows the run order with position numbers. Search and filters hide rules and never sort or renumber the rest.
+
+- **Moves.** Each rule has **Move to top**, **Move up**, **Move down** and **Move to bottom**, and a drag handle. The handle also moves the rule from the keyboard: the up and down arrows, Home and End.
+- **Filtered moves.** A move always works on the full run order (`movedRuleOrder` in `js/rule-catalog.mjs`). With a filter on, **Move up** passes the hidden rule above, if any, and **Move to top** goes to position 1. Dropping a dragged rule before or after a visible rule places it next to that rule in the full order.
+- **One record per move.** Each move appends one `rule-order` record that lists every rule. A move that would change nothing appends nothing. Undo reverses one move.
 
 ## Correction rules
 

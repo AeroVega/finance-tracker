@@ -14,10 +14,12 @@ import {createWorkspacePersistenceController} from '../js/workspace-persistence-
 import {createWorkspaceViewReader, getWorkspaceActivity} from '../js/canonical-workspace-model.mjs';
 import {createSyntheticFinancialYear} from '../js/synthetic-financial-year.mjs';
 import {googleStartupMessage} from '../js/google-startup-diagnostics.mjs';
+import {recentReports} from '../js/error-reporting.mjs';
 import {registerAccount, prepareCanonicalImport, applyReviewDecision, getEffectiveActivities} from '../js/canonical-import.mjs';
 import {exactSignedDecimal, isCalendarDate} from '../js/import-reconciliation.mjs';
 import {replayFixture, replayInput, replayRow} from './helpers/ledger-replay-fixtures.mjs';
 import {pageController, deferred} from './helpers/page-controller.mjs';
+import {ruleCatalog} from '../js/rule-catalog.mjs';
 const records = page => page.get('transaction-rows').children.filter(row => row.className === 'transaction-record');
 
 const recipe = await createSyntheticFinancialYear();
@@ -117,6 +119,9 @@ async function workspacePage({ledger = recipe.ledger} = {}) {
     async detail(description = 'INVENTED UTILITY') {
       await page.navigate('#transactions');
       await page.choose('month-filter', '2025-01');
+      // Text search looks through every date, so a date search keeps it to January.
+      await page.choose('date-filter-mode', 'between');
+      page.get('date-filter-from').value = '2025-01-01'; page.get('date-filter-to').value = '2025-01-31'; await page.get('date-filter-to').emit('change');
       page.get('transaction-search').value = description; await page.get('transaction-search').emit('input'); await flushSearch();
       const row = records(page)[0]; assert.ok(row, 'Expected an activity row');
       await row.children.at(-1).children[0].click();
@@ -463,15 +468,49 @@ test('typing coalesces into one search and respects composition without changing
   assert.equal(h.summary(), summary);
 });
 
+test('Activity date and amount search look through every date, show as chips, and clear with the other filters', async () => {
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#transactions'); await h.choose('month-filter', '2025-01');
+  const januaryRows = records(h).length;
+  assert.equal(h.get('amount-filter-value-field').hidden, true, 'Any amount needs no amount field');
+  await h.choose('amount-filter-comparison', 'between');
+  assert.equal(h.get('amount-filter-max-field').hidden, false);
+  assert.equal(h.get('amount-filter-currency-field').hidden, true, 'one currency needs no currency choice');
+  h.get('amount-filter-value').value = '$400'; await h.get('amount-filter-value').emit('input');
+  assert.match(h.get('amount-filter-help').textContent, /Enter amounts/, 'an incomplete range says what it needs and filters nothing yet');
+  h.get('amount-filter-max').value = '400.00'; await h.get('amount-filter-max').emit('input');
+  assert.ok(records(h).length > 0);
+  assert.ok(records(h).every(row => /\$400\.00/.test(text(row))), 'Between includes both ends');
+  assert.ok(records(h).some(row => !/2025-01-/.test(text(row))), 'an amount search is not limited to the chosen month');
+  assert.match(h.get('filter-count').textContent, /across every date/);
+  assert.equal(h.get('amount-facet-summary').textContent, '$400.00 to $400.00');
+  await h.choose('date-filter-mode', 'on');
+  const day = records(h).map(row => text(row).match(/2025-\d\d-\d\d/)[0])[0];
+  h.get('date-filter-from').value = day; await h.get('date-filter-from').emit('change');
+  assert.ok(records(h).length > 0 && records(h).every(row => text(row).includes(day)), 'date and amount combine');
+  const chips = h.get('active-filter-chips').children.map(item => item.dataset.kind);
+  assert.deepEqual(chips, ['date', 'amount']);
+  assert.equal(h.get('filter-badge').textContent, '2');
+  // Removing the date chip keeps the amount search.
+  await h.get('active-filter-chips').children[0].children[0].click();
+  assert.equal(h.get('date-filter-mode').value, '');
+  assert.deepEqual(h.get('active-filter-chips').children.map(item => item.dataset.kind), ['amount']);
+  await h.click('clear-activity-filters');
+  assert.equal(h.get('amount-filter-comparison').value, '');
+  assert.equal(records(h).length, januaryRows, 'with no search, the list is the chosen period again');
+  assert.match(h.get('filter-count').textContent, /in this account and period/);
+  assert.equal(h.state.writes, 0);
+});
+
 test('account and period selections consume the latest pending search without a delayed stale render', async () => {
   const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', '');
   h.get('transaction-search').value = 'utility'; await h.get('transaction-search').emit('input');
   await h.choose('month-filter', '2025-01');
   assert.equal(h.timeouts.size, 0);
-  assert.equal(records(h).length, 1);
-  assert.match(h.summary(), /\$2,471\.25/);
+  assert.equal(records(h).length, 12, 'a text search looks through every date, not only the chosen month');
+  assert.match(h.get('filter-count').textContent, /across every date/);
+  assert.match(h.summary(), /\$2,471\.25/, 'Home keeps the chosen month');
   await h.flushSearch();
-  assert.equal(records(h).length, 1);
+  assert.equal(records(h).length, 12);
   await h.choose('account-filter', recipe.accounts.investment);
   assert.equal(records(h).length, 0);
   assert.equal(h.get('summary-empty').hidden, false);
@@ -1885,7 +1924,10 @@ test('inline decision stages type and category without leaving the list, then mo
   assert.equal(h.location.hash, '#transactions');
   assert.equal(h.observed.focused, h.get('quick-type'));
   assert.deepEqual(h.get('quick-type').children.map(option => option.value), ['spending', 'transfer'], 'money out offers only compatible types');
-  assert.match(h.get('quick-help').textContent, /Still needs the full view: posting status unknown/);
+  // The invented brokerage fee comes from a Fidelity export, so its Run Date is offered as the confirmed posting date.
+  assert.doesNotMatch(h.get('quick-help').textContent, /Still needs the full view/);
+  assert.equal(h.get('quick-posted').checked, true);
+  assert.equal(h.get('quick-posted-date').value, '2025-12-26');
   h.get('quick-category').value = '__new'; await h.get('quick-category').emit('change');
   const stage = findText(h.get('quick-review'), node => node.textContent === 'Apply decision');
   assert.equal(stage.disabled, true, 'a new category needs a name');
@@ -1897,18 +1939,18 @@ test('inline decision stages type and category without leaving the list, then mo
   const fee = getEffectiveActivities(h.modelSession.ledger).find(activity => activity.sourceDescription === 'INVENTED BROKERAGE FEE' && activity.effectiveDate === '2025-12-26');
   assert.equal(fee.activityKind, 'spending');
   assert.equal(fee.categoryId, 'brokerage-costs');
+  assert.deepEqual([fee.lifecycleStatus, fee.postedDate], ['posted', '2025-12-26'], 'the same step confirms the posting date');
+  assert.equal(h.modelSession.stagedHistory.length, 1, 'one undoable step');
   assert.equal(h.modelSession.dirty, true);
   assert.equal(h.state.writes, 0, 'staging never saves');
   assert.match(h.get('action-status').textContent, /Decision applied/);
   const secondDescription = text(second.children[1]);
   const nextRow = records(h).find(item => text(item.children[1]) === secondDescription);
   assert.equal(h.observed.focused, findText(nextRow, node => node.className === 'decide-button'));
-  // Posting status is still unknown, so the row stays in Needs review without an inline action.
+  // Classified and posted, the fee leaves Needs review.
   const unclassified = h.get('type-options').children.find(item => item.children[0].value === 'unclassified').children[0];
   unclassified.checked = false; await unclassified.emit('change');
-  const row = records(h).find(item => /INVENTED BROKERAGE FEE/.test(text(item)));
-  assert.match(text(row), /Posting status unknown/);
-  assert.equal(findText(row, node => node.className === 'decide-button'), null);
+  assert.equal(records(h).some(item => /INVENTED BROKERAGE FEE/.test(text(item)) && /2025-12-26/.test(text(item))), false);
 });
 
 test('Cancel closes an inline decision and discards its draft', async () => {
@@ -1948,7 +1990,9 @@ test('inline notes follow the change until edited, and Make a rule opens the rul
   const note = findText(panel, node => node.tagName === 'LABEL' && node.textContent === 'Note for the history').children[0];
   const ruleField = findText(panel, node => /quick-rule/.test(node.className || ''));
   const rule = ruleField.children[0];
-  assert.equal(note.value, 'Reviewed in Activity: classified as spending (was unclassified).');
+  assert.equal(note.value, 'Reviewed in Activity: classified as spending (was unclassified); confirmed as posted on 2025-12-26 (the Fidelity Run Date).');
+  await h.choose('quick-posted', false);
+  assert.equal(note.value, 'Reviewed in Activity: classified as spending (was unclassified).', 'the note follows the posting choice too');
   assert.equal(ruleField.hidden, false, 'a decision can become a rule');
   assert.equal(rule.checked, false, 'rules are opt-in');
   h.get('quick-category').value = 'fees-and-interest'; await h.get('quick-category').emit('change');
@@ -2252,6 +2296,54 @@ test('Categories renames in place and deletes in one tap, sending its transactio
   assert.ok(categoryRow(h, 'spending', 'Eating out'));
 });
 
+test('Categories hide and show subcategories, search names, lists, colors and rule text, and save a chosen color', async () => {
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#categories');
+  h.get('category-add-name').value = 'Invented pets'; await h.get('category-add-name').emit('input');
+  await h.choose('category-add-parent', 'household');
+  await h.click('category-add');
+  const toggle = () => categoryRow(h, 'spending', 'Household').children[0];
+  assert.equal(toggle().getAttribute?.('aria-expanded') ?? toggle().attributes['aria-expanded'], 'true', 'subcategories start shown');
+  assert.equal(toggle().attributes['aria-label'], 'Hide the 1 subcategory of Household');
+  await toggle().click();
+  assert.equal(categoryRow(h, 'spending', 'Invented pets'), undefined, 'hidden under its parent');
+  assert.equal(toggle().attributes['aria-expanded'], 'false');
+  assert.equal(h.observed.focused, toggle(), 'focus stays on the toggle');
+  // Search finds a hidden subcategory by its parent's name, and brings the parent along.
+  h.get('category-search').value = 'household'; await h.get('category-search').emit('input');
+  assert.ok(categoryRow(h, 'spending', 'Invented pets'));
+  assert.equal(categoryRow(h, 'spending', 'Household').children[0].className.includes('category-toggle'), false, 'search shows every match, so no toggle');
+  assert.equal(h.get('category-section-income').hidden, true, 'a list with no match is hidden');
+  h.get('category-search').value = 'income'; await h.get('category-search').emit('input');
+  assert.ok(categoryRow(h, 'income', 'Paycheck'), 'the list name is searchable');
+  assert.equal(h.get('category-section-spending').hidden, true);
+  // A rule's description text finds the category it files into.
+  await h.navigate('#rules');
+  await h.click('rule-new');
+  h.get('rule-contains').value = 'invented kibble'; await h.get('rule-contains').emit('input');
+  await h.choose('rule-category', 'invented-pets');
+  await h.click('rule-save');
+  await h.navigate('#categories');
+  h.get('category-search').value = 'kibble'; await h.get('category-search').emit('input');
+  assert.match(text(categoryRow(h, 'spending', 'Invented pets')), /Rule text: "invented kibble"/);
+  assert.equal(h.get('category-search-count').textContent, '1 category match.');
+  h.get('category-search').value = 'no such invented text'; await h.get('category-search').emit('input');
+  assert.equal(h.get('category-search-empty').hidden, false);
+  h.get('category-search').value = ''; await h.get('category-search').emit('input');
+  assert.equal(categoryRow(h, 'spending', 'Invented pets'), undefined, 'clearing the search keeps the parent hidden');
+  await toggle().click();
+  // A chosen color is saved with the category and shown beside its name.
+  await button(categoryRow(h, 'spending', 'Invented pets'), 'Edit').click();
+  const color = findText(h.get('category-list-spending'), node => node.tagName === 'SELECT' && node.children.some(option => option.value === 'violet'));
+  assert.match(color.children[0].textContent, /^Automatic \(/, 'automatic names the color it gives');
+  color.value = 'violet'; await color.emit('change');
+  await button(h.get('category-list-spending'), 'Save').click();
+  assert.equal(h.modelSession.ledger.categoryEvents.at(-1).color, 'violet');
+  const swatch = findText(categoryRow(h, 'spending', 'Invented pets'), node => node.className === 'category-swatch');
+  assert.equal(swatch.dataset.color, 'violet');
+  assert.equal(swatch.attributes['aria-hidden'], 'true', 'the name carries the meaning; the color is decoration');
+  assert.match(text(categoryRow(h, 'spending', 'Invented pets')), /Violet/, 'the color is also named in words');
+});
+
 test('the full correction form picks from the list or creates a category in the same step', async () => {
   const h = await workspacePage(); await h.click('open-ledger');
   await h.detail('GROCER 1');
@@ -2373,7 +2465,7 @@ test('Rules can be searched and filtered without changing run order or positions
   assert.match(text(h.get('rule-list').children[0]), /2\. Description contains "Invented books"/);
   await h.choose('rules-account-filter', '');
 
-  const off = h.get('rule-list').children[0].children[1].children.find(button => button.textContent === 'Turn off');
+  const off = button(h.get('rule-list').children[0], 'Turn off');
   await off.click();
   await h.navigate('#categories');
   await button(categoryRow(h, 'spending', 'Rule filter category'), 'Delete').click();
@@ -2389,6 +2481,67 @@ test('Rules can be searched and filtered without changing run order or positions
   assert.equal(h.get('rule-list').children.length, 1);
   assert.match(text(h.get('rule-list').children[0]), /2\. Description contains "Invented books".*No transaction that needs review matches/);
   assert.equal(h.get('rule-filter-empty').hidden, true);
+});
+
+test('Rules move to the top or bottom of the full run order, even while a filter hides rules', async () => {
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#rules');
+  for (const contains of ['Invented alpha', 'Invented beta', 'Invented gamma', 'Invented delta']) {
+    await h.click('rule-new');
+    h.get('rule-contains').value = contains; await h.get('rule-contains').emit('input');
+    await h.click('rule-save');
+    if (!h.get('rule-preview').hidden) await h.click('rule-preview-cancel');
+  }
+  const order = () => ruleCatalog(h.modelSession.ledger).rules.map(rule => rule.descriptionContains);
+  const orders = () => h.modelSession.ledger.ruleEvents.filter(event => event.eventType === 'rule-order').length;
+  assert.equal(button(ruleRow(h, 1), 'Move to top').disabled, true, 'the first rule cannot move up');
+  assert.equal(button(ruleRow(h, 4), 'Move to bottom').disabled, true);
+  h.get('rules-search').value = 'gamma'; await h.get('rules-search').emit('input');
+  assert.equal(h.get('rule-list').children.length, 1);
+  assert.equal(button(ruleRow(h, 1), 'Move up').disabled, false, 'a filtered rule still moves past rules the filter hides');
+  await button(ruleRow(h, 1), 'Move to top').click();
+  assert.deepEqual(order(), ['Invented gamma', 'Invented alpha', 'Invented beta', 'Invented delta']);
+  assert.equal(orders(), 1, 'one move is one rule-order record');
+  assert.match(text(ruleRow(h, 1)).trim(), /^1\. Description contains "Invented gamma"/, 'the list keeps showing run positions');
+  assert.match(h.get('rule-form-status').textContent, /^Rule moved to position 1 of 4\./);
+  await button(ruleRow(h, 1), 'Move down').click();
+  assert.deepEqual(order(), ['Invented alpha', 'Invented gamma', 'Invented beta', 'Invented delta']);
+  // The handle moves from the keyboard too: End sends the rule to the bottom.
+  const grip = ruleRow(h, 1).children[0];
+  assert.equal(grip.className, 'rule-grip');
+  await grip.emit('keydown', {key:'End'});
+  assert.deepEqual(order(), ['Invented alpha', 'Invented beta', 'Invented delta', 'Invented gamma']);
+  assert.equal(orders(), 3);
+  assert.equal(h.observed.focused, h.get('rule-list').children[0].children[0], 'focus stays on the moved rule');
+  h.get('rules-search').value = ''; await h.get('rules-search').emit('input');
+  assert.deepEqual(h.get('rule-list').children.map(item => text(item).trim().match(/^\d+\. Description contains "([^"]+)"/)[1]), order(), 'unfiltered, the list is the run order');
+  await h.click('draft-undo');
+  assert.deepEqual(order(), ['Invented alpha', 'Invented gamma', 'Invented beta', 'Invented delta'], 'Undo reverses one move');
+});
+
+test('a rule with an amount condition shows it, and the editor needs a valid amount before saving', async () => {
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#rules');
+  await h.click('rule-new');
+  h.get('rule-contains').value = 'brokerage fee'; await h.get('rule-contains').emit('input');
+  assert.equal(h.get('rule-amount-field').hidden, true, 'any amount needs no amount field');
+  await h.choose('rule-amount-comparison', 'between');
+  assert.equal(h.get('rule-amount-max-field').hidden, false);
+  assert.equal(h.get('rule-amount-currency-field').hidden, true, 'one currency needs no currency choice');
+  assert.equal(h.get('rule-save').disabled, true, 'Between needs both amounts');
+  h.get('rule-amount').value = '$50'; await h.get('rule-amount').emit('input');
+  h.get('rule-amount-max').value = '5'; await h.get('rule-amount-max').emit('input');
+  assert.equal(h.get('rule-save').disabled, true, 'the first amount must not be more than the second');
+  assert.match(h.get('rule-editor-matches').textContent, /first amount must not be more than the second/);
+  h.get('rule-amount').value = '0'; await h.get('rule-amount').emit('input');
+  h.get('rule-amount-max').value = '1,000'; await h.get('rule-amount-max').emit('input');
+  assert.match(h.get('rule-editor-matches').textContent, /^Matches 12 transactions/);
+  await h.click('rule-save');
+  const [rule] = ruleCatalog(h.modelSession.ledger).rules;
+  assert.deepEqual(rule.amountCondition, {comparison:'between', currency:'USD', amount:'0', maxAmount:'1000'});
+  assert.match(text(ruleRow(h, 1)), /Description contains "brokerage fee", amount between \$0\.00 and \$1,000\.00/);
+  await button(ruleRow(h, 1), 'Turn off').click();
+  assert.deepEqual(ruleCatalog(h.modelSession.ledger).rules[0].amountCondition, rule.amountCondition, 'turning a rule off keeps its amount');
+  h.get('rules-search').value = 'between'; await h.get('rules-search').emit('input');
+  assert.equal(h.get('rule-list').children.length, 1, 'search includes the amount condition');
 });
 
 test('an inline transfer decision names the other account and links the matching row', async () => {
@@ -2420,6 +2573,82 @@ test('an inline transfer decision names the other account and links the matching
   await linked.children.at(-1).children[0].click();
   assert.equal(h.get('correction-type-category').disabled, true);
   assert.notEqual(h.get('correction-type').value, 'category-correction');
+});
+
+test('Match transfers opens from Needs review, previews Link all, and links every pair as one undoable step', async () => {
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#transactions');
+  assert.equal(h.get('transfer-match-open').hidden, true, 'the button belongs to the Needs review list');
+  await h.choose('review-only', true);
+  assert.equal(h.get('transfer-match-open').hidden, false);
+  assert.equal(h.get('transfer-match-count').textContent, '36');
+  assert.equal(h.get('transfer-match-open').attributes['aria-label'], 'Match transfers: 36 suggested pairs');
+  await h.navigate('#transfers');
+  assert.equal(h.get('transfers').hidden, false);
+  assert.equal(h.get('transfer-pairs').children.length, 36);
+  const first = h.get('transfer-pairs').children[0];
+  assert.match(text(first), /INVENTED SAVINGS TRANSFER OUT.*Out of Invented .*2025-01-16.*-\$.*INVENTED SAVINGS TRANSFER IN.*Into Invented /, 'both sides of the pair are shown');
+  assert.equal(h.get('transfer-choices-section').hidden, true);
+  assert.equal(h.get('transfer-link-all').textContent, 'Link all (36)');
+  await h.click('transfer-link-all');
+  assert.equal(h.get('transfer-link-preview').hidden, false, 'Link all previews first');
+  assert.equal(h.get('transfer-preview-list').children.length, 36);
+  assert.equal(h.modelSession.stagedHistory.length, 0, 'the preview changes nothing');
+  await h.click('transfer-link-cancel');
+  assert.equal(h.get('transfer-link-preview').hidden, true);
+  await h.click('transfer-link-all');
+  assert.equal(h.get('transfer-link-confirm').textContent, 'Link 36 pairs');
+  await h.click('transfer-link-confirm');
+  assert.equal(h.modelSession.stagedHistory.length, 1, 'one undoable step');
+  assert.match(h.get('transfer-form-status').textContent, /^36 transfer pairs linked\. Choose Undo/);
+  assert.equal(h.get('transfer-pairs').children.length, 0);
+  assert.equal(h.get('transfer-empty').hidden, false);
+  assert.equal(h.state.writes, 0, 'saving stays separate');
+  await h.click('draft-undo');
+  assert.equal(h.get('transfer-pairs').children.length, 36, 'Undo brings every pair back');
+  // One pair links by itself.
+  await findText(h.get('transfer-pairs').children[0], node => node.tagName === 'BUTTON' && node.textContent === 'Link').click();
+  assert.equal(h.get('transfer-pairs').children.length, 35);
+  assert.equal(h.modelSession.stagedHistory.length, 1);
+});
+
+test('a failed Match transfers action records the existing diagnostic action ID', async () => {
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#transfers');
+  const before = new Set(recentReports().map(report => report.id));
+  h.modelSession.linkTransfers = () => { throw Object.assign(new Error('Invented transfer failure'), {code:'transfer-pair-unavailable'}); };
+  await findText(h.get('transfer-pairs').children[0], node => node.tagName === 'BUTTON' && node.textContent === 'Link').click();
+  const diagnostic = recentReports().find(report => !before.has(report.id) && report.code === 'transfer-pair-unavailable');
+  assert.ok(diagnostic, 'a rejected link records a diagnostic');
+  assert.equal(JSON.parse(diagnostic.report).where.actionId, 'link-transfer');
+  assert.equal(h.state.writes, 0);
+});
+
+test('Workbook history lists migrated months apart from imported transactions, without changing either', async () => {
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#transactions'); await h.choose('month-filter', '');
+  assert.equal(h.get('sub-history').hidden, true, 'no workbook months, no Workbook view');
+  const transactions = h.modelSession.ledger.activities.length, rows = h.get('filter-count').textContent;
+  const fixture = JSON.parse(await readFile(new URL('../fixtures/historical-monthly-summary.synthetic.json', import.meta.url), 'utf8'));
+  h.modelSession.stageHistoricalSummaries({expectedLedger:h.modelSession.ledger, input:fixture,
+    decisions:fixture.records.map((_, recordIndex) => ({recordIndex, action:'accept', reason:'Invented review'}))});
+  await h.choose('month-filter', '2025-01'); await h.choose('month-filter', '');
+  assert.equal(h.get('sub-history').hidden, false);
+  assert.equal(h.modelSession.ledger.activities.length, transactions, 'migrated months add no transactions');
+  assert.equal(h.get('filter-count').textContent, rows, 'the Activity list is unchanged');
+  assert.equal(records(h).some(row => /Invented living|Invented contract work/.test(text(row))), false);
+  await h.navigate('#history');
+  assert.equal(h.get('activity-navigation').hidden, false, 'Workbook history is an Activity view');
+  await h.until(() => h.get('workbook-history-years').children.length > 0);
+  assert.equal(h.get('workbook-history-summary').textContent, '2 months from the old workbook, January 2023 to March 2023.');
+  const january = findText(h.get('workbook-history-years'), node => node.tagName === 'LI' && /January 2023/.test(text(node)));
+  assert.match(text(january), /In \$1,000\.00 · Out \$600\.00/);
+  assert.match(text(january), /Workbook totals/);
+  assert.match(text(january), /Money out by category .*Invented living .*\$600\.00/);
+  assert.match(text(january), /Net worth at the end of the month: \$25,000\.00/);
+  assert.match(text(january), /Reviewed from a history file/);
+  assert.equal(h.get('workbook-history-empty').hidden, true);
+  assert.equal(h.state.writes, 0);
+  await h.click('draft-undo');
+  await h.navigate('#transactions');
+  assert.equal(h.get('sub-history').hidden, true, 'undo removes the months and the view');
 });
 
 test('release with an inline decision open clears it without a failure', async () => {

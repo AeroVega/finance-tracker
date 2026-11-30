@@ -1,15 +1,17 @@
 /* Rules page: the ordered rules, an editor with a live match count, and a
    preview that must come before Apply. A rule never changes what you filed.
+   Moves (buttons, the arrow keys on a rule's handle, or dragging the handle)
+   always work on the full run order and record one `rule-order` each.
    The workspace controller owns the session, rendering and actions; this module
    owns the page's own state: the open editor's draft and the pending preview. */
-import { ruleCatalog } from './rule-catalog.mjs';
+import { ruleCatalog, movedRuleOrder, amountInput, validAmountCondition } from './rule-catalog.mjs';
 import { ruleTargets } from './rule-records.mjs';
 
 const RULE_STATUS_FILTERS = [['off', 'Off'], ['category-deleted', 'Category deleted'], ['no-matches', 'No current matches']];
 
-export function mountRulesPage({$, node, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName,
+export function mountRulesPage({$, node, document, window, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName,
   plural, money, typeLabels, directionFor, undoOrSave, showRulesPage, getEffectiveActivities, exactSignedDecimal}) {
-  let draft = null, preview = null, targetCache = {ledger:null, targets:new Map()};
+  let draft = null, preview = null, targetCache = {ledger:null, targets:new Map()}, drag = null, focusAfterMove = null;
   const controls = [];
 
   const button = (text, accessibleName, className = 'text-button') => {
@@ -21,6 +23,10 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
     return targetCache.targets;
   }
   const accountNames = ids => ids.length ? ids.map(id => session.ledger.accounts.find(account => account.accountId === id)?.displayName ?? 'Unknown account').join(', ') : 'All accounts';
+  const amountPhrase = condition => !condition ? '' : condition.comparison === 'between'
+    ? `amount between ${money(condition.amount, condition.currency)} and ${money(condition.maxAmount, condition.currency)}`
+    : `amount ${{exactly:'exactly', 'more-than':'more than', 'less-than':'less than'}[condition.comparison]} ${money(condition.amount, condition.currency)}`;
+  const conditionText = rule => `Description contains "${rule.descriptionContains}"` + (rule.amountCondition ? `, ${amountPhrase(rule.amountCondition)}` : '');
   const ruleAction = rule => typeLabels[rule.activityKind] + (rule.counterpartyAccountId ? ` with ${accountName(rule.counterpartyAccountId)}` : '') + (rule.categoryId ? ` › ${categoryLabel(rule.categoryId)}` : '');
   function filterStatus(rule) {
     if (!rule.enabled) return 'off';
@@ -58,32 +64,47 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
     const accountFilter = $('rules-account-filter').value, statusFilter = $('rules-status-filter').value;
     const names = [...rule.accountIds, ...(rule.counterpartyAccountId ? [rule.counterpartyAccountId] : [])].map(id =>
       session.ledger.accounts.find(item => item.accountId === id)?.displayName ?? 'Unknown account');
-    const searchable = [rule.descriptionContains, rule.categoryId ? categoryLabel(rule.categoryId) : 'No category', ...names].join(' ').toLocaleLowerCase('en');
+    const searchable = [rule.descriptionContains, amountPhrase(rule.amountCondition), rule.categoryId ? categoryLabel(rule.categoryId) : 'No category', ...names].join(' ').toLocaleLowerCase('en');
     return (!search || searchable.includes(search))
       && (!categoryFilter || (categoryFilter === '__no-category' ? !rule.categoryId : rule.categoryId === categoryFilter))
       && (!typeFilter || rule.activityKind === typeFilter)
       && (!accountFilter || !rule.accountIds.length || rule.accountIds.includes(accountFilter) || rule.counterpartyAccountId === accountFilter)
       && (!statusFilter || filterStatus(rule) === statusFilter);
   }
+  /** One move in the full run order, as one `rule-order` record. */
+  function moveRule(rule, to) {
+    const ids = movedRuleOrder(ruleCatalog(session.ledger).order(), rule.ruleId, to);
+    if (!ids) return null;
+    focusAfterMove = rule.ruleId;
+    return changeRules({type:'order', ruleIds:ids}, `Rule moved to position ${ids.indexOf(rule.ruleId) + 1} of ${ids.length}.`);
+  }
   function ruleItem(rule, rules) {
     const li = node('li', undefined, 'rule-item'), index = rules.indexOf(rule), name = `rule ${rule.position}`;
+    li.dataset.ruleId = rule.ruleId;
     const text = node('div', undefined, 'category-text');
-    text.append(node('span', `${rule.position}. Description contains "${rule.descriptionContains}"`, 'category-name'),
+    text.append(node('span', `${rule.position}. ${conditionText(rule)}`, 'category-name'),
       node('small', `${accountNames(rule.accountIds)} · files as ${ruleAction(rule)}`), node('small', statusText(rule), 'rule-status'));
     const count = currentTargets().get(rule.ruleId)?.length ?? 0;
+    // The handle drags on touch or mouse; the arrow keys, Home and End move it from the keyboard.
+    const grip = button('', `Reorder ${name}`, 'rule-grip'); grip.setAttribute('aria-describedby', 'rule-grip-help');
+    const top = button('Move to top', `Move ${name} to the top`), bottom = button('Move to bottom', `Move ${name} to the bottom`);
     const up = button('Move up', `Move ${name} up`), down = button('Move down', `Move ${name} down`);
     const toggle = button(rule.enabled ? 'Turn off' : 'Turn on', `${rule.enabled ? 'Turn off' : 'Turn on'} ${name}`);
     const edit = button('Edit', `Edit ${name}`), remove = button('Delete', `Delete ${name}`, 'text-button danger-text');
     const review = count ? button(`Review ${count}`, `Review the ${plural(count, 'transaction')} ${name} matches`, 'secondary-button') : null;
-    const move = offset => {
-      const ids = rules.map(item => item.ruleId);
-      [ids[index], ids[index + offset]] = [ids[index + offset], ids[index]];
-      return changeRules({type:'order', ruleIds:ids}, `Rule moved to position ${index + offset + 1}.`);
-    };
-    up.addEventListener('click', () => up.disabled ? null : move(-1));
-    down.addEventListener('click', () => down.disabled ? null : move(1));
+    for (const [control, to] of [[top, 'top'], [up, 'up'], [down, 'down'], [bottom, 'bottom']]) {
+      control.addEventListener('click', () => control.disabled ? null : moveRule(rule, to));
+    }
+    grip.addEventListener('keydown', event => {
+      const to = {ArrowUp:'up', ArrowDown:'down', Home:'top', End:'bottom'}[event.key];
+      if (!to || grip.disabled) return;
+      event.preventDefault?.();
+      return moveRule(rule, to);
+    });
+    grip.addEventListener('pointerdown', event => startDrag(event, rule, li));
     toggle.addEventListener('click', () => toggle.disabled ? null : changeRules({type:'define', ruleId:rule.ruleId, descriptionContains:rule.descriptionContains,
-      accountIds:rule.accountIds, activityKind:rule.activityKind, categoryId:rule.categoryId, counterpartyAccountId:rule.counterpartyAccountId, enabled:!rule.enabled}, `Rule ${rule.position} turned ${rule.enabled ? 'off' : 'on'}.`));
+      accountIds:rule.accountIds, activityKind:rule.activityKind, categoryId:rule.categoryId, counterpartyAccountId:rule.counterpartyAccountId,
+      amountCondition:rule.amountCondition, enabled:!rule.enabled}, `Rule ${rule.position} turned ${rule.enabled ? 'off' : 'on'}.`));
     edit.addEventListener('click', () => { if (!edit.disabled) openEditor(rule); });
     remove.addEventListener('click', () => {
       if (remove.disabled) return;
@@ -92,16 +113,55 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
     review?.addEventListener('click', () => { if (!review.disabled) openPreview([rule.ruleId]); });
     controls.push(editable => {
       for (const control of [toggle, edit, remove, review].filter(Boolean)) control.disabled = !editable;
-      up.disabled = !editable || index === 0; down.disabled = !editable || index === rules.length - 1;
+      grip.disabled = !editable || rules.length < 2;
+      top.disabled = up.disabled = !editable || index === 0; down.disabled = bottom.disabled = !editable || index === rules.length - 1;
     });
-    const actions = node('div', undefined, 'category-actions'); actions.append(...[review, up, down, toggle, edit, remove].filter(Boolean));
-    li.append(text, actions);
+    const moves = node('div', undefined, 'rule-moves'); moves.setAttribute('role', 'group'); moves.setAttribute('aria-label', `Move ${name}`);
+    moves.append(top, up, down, bottom);
+    const actions = node('div', undefined, 'category-actions'); actions.append(...[review, toggle, edit, remove].filter(Boolean));
+    const body = node('div', undefined, 'rule-body'); body.append(text, actions, moves);
+    li.append(grip, body);
     return li;
+  }
+
+  // Dragging: the handle captures the pointer, the row under it shows where the
+  // rule would land, and letting go records one move in the full run order. A
+  // filtered list drops the rule next to the visible row, past any hidden rules.
+  function startDrag(event, rule, li) {
+    if (event.currentTarget?.disabled || drag || (event.button !== undefined && event.button !== 0)) return;
+    event.preventDefault?.();
+    drag = {target:null};
+    li.dataset.dragging = 'true';
+    event.currentTarget?.setPointerCapture?.(event.pointerId);
+    const rows = () => [...$('rule-list').children];
+    const move = moveEvent => {
+      const y = moveEvent.clientY;
+      if (y < 56) window.scrollBy?.(0, -24); else if (y > (window.innerHeight ?? Infinity) - 56) window.scrollBy?.(0, 24);
+      let target = null;
+      for (const row of rows()) {
+        if (row === li) continue;
+        const box = row.getBoundingClientRect();
+        if (y < box.top + box.height / 2) { target = {row, place:'before'}; break; }
+        target = {row, place:'after'};
+      }
+      for (const row of rows()) delete row.dataset.drop;
+      if (target) target.row.dataset.drop = target.place;
+      drag.target = target;
+    };
+    const end = () => {
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', cancel);
+      const target = drag?.target; drag = null;
+      delete li.dataset.dragging;
+      for (const row of rows()) delete row.dataset.drop;
+      if (target) return moveRule(rule, {[target.place]:target.row.dataset.ruleId});
+    };
+    const cancel = () => { if (drag) drag.target = null; end(); };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', cancel);
   }
   function legacyRuleItem(rule) {
     const li = node('li', undefined, 'rule-item'), text = node('div', undefined, 'category-text');
     text.append(node('span', `Description is exactly "${rule.description}"`, 'category-name'),
-      node('small', `${accountNames([rule.accountId])} · sets ${categoryLabel(rule.categoryId)}`));
+      node('small', `${accountNames([rule.accountId])} · sets ${categoryLabel(rule.categoryId)}${catalog().retired(rule.categoryId) ? ' (deleted)' : ''}`));
     const edit = button('Edit', `Edit the rule for "${rule.description}"`), remove = button('Delete', `Delete the rule for "${rule.description}"`, 'text-button danger-text');
     edit.addEventListener('click', () => {
       if (edit.disabled) return;
@@ -124,6 +184,10 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
     preview = null;
     $('rule-contains').value = rule?.descriptionContains ?? '';
     $('rule-kind').value = rule?.activityKind ?? 'spending';
+    const amount = rule?.amountCondition ?? null;
+    $('rule-amount-comparison').value = amount?.comparison ?? '';
+    $('rule-amount').value = amount?.amount ?? ''; $('rule-amount-max').value = amount?.maxAmount ?? '';
+    draft.currency = amount?.currency ?? '';
     render();
     $('rule-editor-title').focus();
   }
@@ -144,15 +208,38 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
     $('rule-category-field').hidden = $('rule-kind').value === 'transfer';
     addOptions($('rule-transfer-account'), session.ledger.accounts.map(account => [account.accountId, account.displayName]), draft.counterpartyAccountId, 'Not named');
     draft.categoryId = $('rule-category').value;
+    renderAmountFields();
     updateMatches();
+  }
+  // The amount compares in one currency. The choice shows only when the ledger has more than one.
+  const ledgerCurrencies = () => [...new Set(session.ledger.accounts.map(account => account.currency))].sort();
+  function renderAmountFields() {
+    const comparison = $('rule-amount-comparison').value, currencies = ledgerCurrencies();
+    draft.currency ||= currencies[0] || 'USD';
+    addOptions($('rule-amount-currency'), [...new Set([...currencies, draft.currency])].map(code => [code, code]), draft.currency);
+    $('rule-amount-field').hidden = !comparison;
+    $('rule-amount-max-field').hidden = comparison !== 'between';
+    $('rule-amount-currency-field').hidden = !comparison || currencies.length < 2;
+    $('rule-amount-label').textContent = comparison === 'between' ? 'From' : 'Amount';
+  }
+  /** The editor's amount condition: null for any amount, undefined while the typed amounts are not valid. */
+  function draftAmount() {
+    const comparison = $('rule-amount-comparison').value;
+    if (!comparison) return null;
+    const amount = amountInput($('rule-amount').value), maxAmount = comparison === 'between' ? amountInput($('rule-amount-max').value) : null;
+    const condition = {comparison, currency:draft.currency, amount, maxAmount};
+    return amount !== null && validAmountCondition(condition) ? condition : undefined;
   }
   const draftRule = () => ({ruleId:draft.ruleId ?? 'draft', descriptionContains:$('rule-contains').value.trim(), accountIds:[...draft.accountIds],
     activityKind:$('rule-kind').value, categoryId:$('rule-kind').value === 'transfer' ? null : $('rule-category').value || null,
-    counterpartyAccountId:$('rule-kind').value === 'transfer' ? $('rule-transfer-account').value || null : null, enabled:true});
+    counterpartyAccountId:$('rule-kind').value === 'transfer' ? $('rule-transfer-account').value || null : null, enabled:true,
+    amountCondition:draftAmount() ?? null});
   function updateMatches() {
     const rule = draftRule();
-    const count = rule.descriptionContains ? ruleTargets(session.ledger, {draft:rule}).get(rule.ruleId).length : 0;
+    const amountReady = draftAmount() !== undefined;
+    const count = rule.descriptionContains && amountReady ? ruleTargets(session.ledger, {draft:rule}).get(rule.ruleId).length : 0;
     $('rule-editor-matches').textContent = !rule.descriptionContains ? 'Enter the text to match.'
+      : !amountReady ? 'Enter amounts such as 25 or 25.50. For Between, the first amount must not be more than the second.'
       : `Matches ${plural(count, 'transaction')} that need review now.` + (draft.ruleId ? '' : ' A new rule runs after the others.');
     refresh();
   }
@@ -188,6 +275,9 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
   $('rule-kind').addEventListener('change', () => { if (draft) renderEditor(); });
   $('rule-category').addEventListener('change', () => { if (draft) { draft.categoryId = $('rule-category').value; updateMatches(); } });
   $('rule-transfer-account').addEventListener('change', () => { if (draft) { draft.counterpartyAccountId = $('rule-transfer-account').value; updateMatches(); } });
+  $('rule-amount-comparison').addEventListener('change', () => { if (draft) { renderAmountFields(); updateMatches(); } });
+  $('rule-amount-currency').addEventListener('change', () => { if (draft) { draft.currency = $('rule-amount-currency').value; updateMatches(); } });
+  for (const id of ['rule-amount', 'rule-amount-max']) $(id).addEventListener('input', () => { if (draft) updateMatches(); });
   $('rules-search').addEventListener('input', () => api.render());
   for (const id of ['rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).addEventListener('change', () => api.render());
   $('rules-apply-all').addEventListener('click', () => { if (!$('rules-apply-all').disabled) openPreview(null); });
@@ -195,7 +285,7 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
   action('rule-save', 'Adding the rule.', async () => {
     const rule = draftRule(), saved = draft.ruleId ? ruleCatalog(session.ledger).get(draft.ruleId) : null;
     const command = {type:'define', descriptionContains:rule.descriptionContains, accountIds:rule.accountIds, activityKind:rule.activityKind, categoryId:rule.categoryId,
-      counterpartyAccountId:rule.counterpartyAccountId,
+      counterpartyAccountId:rule.counterpartyAccountId, amountCondition:rule.amountCondition,
       ...(saved ? {ruleId:saved.ruleId, enabled:saved.enabled} : {})};
     session.manageRules([command, ...(draft.legacyEventId ? [{type:'retire-legacy', ruleEventId:draft.legacyEventId}] : [])]);
     const ruleId = saved?.ruleId ?? ruleCatalog(session.ledger).rules.at(-1).ruleId;
@@ -227,10 +317,16 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
       $('rules-apply-all').textContent = total ? `Apply all rules (${total})` : 'Apply all rules';
       controls.push(editable => { $('rules-apply-all').disabled = !editable || !total; });
       renderEditor(); renderPreview();
+      // After a move, keep focus on the moved rule's handle, wherever it now sits.
+      if (focusAfterMove) {
+        const moved = [...$('rule-list').children].find(item => item.dataset.ruleId === focusAfterMove);
+        focusAfterMove = null;
+        moved?.children[0]?.focus?.();
+      }
     },
     refresh(editable) {
-      for (const id of ['rule-new', 'rule-contains', 'rule-kind', 'rule-transfer-account', 'rule-category', 'rule-cancel', 'rule-preview-cancel']) $(id).disabled = !editable;
-      $('rule-save').disabled = !editable || !draft || !$('rule-contains').value.trim();
+      for (const id of ['rule-new', 'rule-contains', 'rule-kind', 'rule-transfer-account', 'rule-category', 'rule-amount-comparison', 'rule-amount', 'rule-amount-max', 'rule-amount-currency', 'rule-cancel', 'rule-preview-cancel']) $(id).disabled = !editable;
+      $('rule-save').disabled = !editable || !draft || !$('rule-contains').value.trim() || draftAmount() === undefined;
       $('rule-apply').disabled = !editable || !preview?.count;
       for (const update of controls) update(editable);
     },
@@ -247,9 +343,10 @@ export function mountRulesPage({$, node, session, run, action, render, refresh, 
     },
     clear() {
       draft = null; preview = null; controls.length = 0; targetCache = {ledger:null, targets:new Map()};
-      for (const id of ['rule-list', 'legacy-rule-list', 'rule-preview-list', 'rule-accounts', 'rule-category', 'rule-transfer-account']) $(id).replaceChildren();
+      for (const id of ['rule-list', 'legacy-rule-list', 'rule-preview-list', 'rule-accounts', 'rule-category', 'rule-transfer-account', 'rule-amount-currency']) $(id).replaceChildren();
       for (const id of ['rule-editor-matches', 'rule-preview-title']) $(id).textContent = '';
-      for (const id of ['rule-contains', 'rules-search', 'rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).value = '';
+      for (const id of ['rule-contains', 'rule-amount-comparison', 'rule-amount', 'rule-amount-max', 'rules-search', 'rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).value = '';
+      drag = null; focusAfterMove = null;
       $('rule-editor').hidden = true; $('rule-preview').hidden = true; $('legacy-rules').hidden = true;
     }
   };

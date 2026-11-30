@@ -6,6 +6,13 @@ import {exactSignedDecimal} from './import-reconciliation.mjs';
 import {categoryCatalog} from './category-catalog.mjs';
 import {ruleCatalog, ruleRecord, ruleMatches, kindFitsAmount} from './rule-catalog.mjs';
 
+const COMPARISON_WORDS = {exactly:'exactly', 'more-than':'more than', 'less-than':'less than'};
+/** Plain words for an amount condition, such as "between 20 and 50 USD". Amounts keep their exact text. */
+export function amountConditionText(condition) {
+  if (condition.comparison === 'between') return `between ${condition.amount} and ${condition.maxAmount} ${condition.currency}`;
+  return `${COMPARISON_WORDS[condition.comparison]} ${condition.amount} ${condition.currency}`;
+}
+
 /** A list of commands is one proposal: each record is derived from the list as the earlier ones left it. */
 export function applyRuleEvents(ledger, commands, options = {}) {
   validateKnownLedger(ledger);
@@ -67,7 +74,7 @@ export function ruleTargets(ledger, {activityIds = null, draft = null} = {}) {
 
 /** The events that file one transaction by one rule. Command IDs are added by the caller. */
 export function ruleCommands(rule, activity) {
-  const evidence = {rationale:`Filed by rule: description contains "${rule.descriptionContains}".`, ruleId:rule.ruleId};
+  const evidence = {rationale:`Filed by rule: description contains "${rule.descriptionContains}"${rule.amountCondition ? ` and the amount is ${amountConditionText(rule.amountCondition)}` : ''}.`, ruleId:rule.ruleId};
   const commands = [];
   if (activity.activityKind !== rule.activityKind) {
     commands.push({type:'classification', activityId:activity.activityId, activityKind:rule.activityKind, categoryId:rule.categoryId, evidence});

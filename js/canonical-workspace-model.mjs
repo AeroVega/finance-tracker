@@ -3,6 +3,7 @@ import {getEffectiveActivities, summarizeLedgerPeriods, reportActivityContributi
 import {exactSignedDecimal, isCalendarDate} from './import-reconciliation.mjs';
 import {buildFinancialPosition, buildAccountMonthCoverage} from './financial-position.mjs';
 import {categoryCatalog} from './category-catalog.mjs';
+import {amountMatches, validAmountCondition} from './rule-catalog.mjs';
 
 const knownKinds = new Set(['income', 'spending', 'transfer', 'refund']);
 const fail = message => { throw new TypeError(message); };
@@ -202,25 +203,35 @@ function buildWorkspaceScope(ledger, effective, {accountId, month}, index = null
     sourceReviews, qualifications};
 }
 
+/**
+ * Activity list options. `dateFrom` and `dateTo` are inclusive calendar dates
+ * matched against the date the list shows (the transaction date; a refund's
+ * posting date); either may be '' for an open end. `amount` is an amount
+ * condition, matched by size in its own currency, as rules match.
+ */
 function workspaceOptions({accountId = '', month = '', query = '', reviewOnly = false, page = 0, pageSize = 25,
-  types = [], categories = [], pendingOnly = false, sort = 'newest', limit = null} = {}) {
+  types = [], categories = [], pendingOnly = false, sort = 'newest', limit = null, dateFrom = '', dateTo = '', amount = null} = {}) {
+  if ((dateFrom !== '' && !isCalendarDate(dateFrom)) || (dateTo !== '' && !isCalendarDate(dateTo)) || (dateFrom && dateTo && dateFrom > dateTo) ||
+      (amount !== null && !validAmountCondition(amount))) fail('invalid-workspace-options');
   if (typeof accountId !== 'string' || typeof query !== 'string' || typeof reviewOnly !== 'boolean' || typeof pendingOnly !== 'boolean' ||
       !Number.isSafeInteger(page) || page < 0 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500 ||
       !Array.isArray(types) || !types.every(type => ACTIVITY_TYPE_GROUPS.includes(type)) ||
       !Array.isArray(categories) || !categories.every(category => typeof category === 'string') ||
       !ACTIVITY_SORTS.includes(sort) || (limit !== null && (!Number.isSafeInteger(limit) || limit < 1))) fail('invalid-workspace-options');
   if (month !== '') periodBounds(month);
-  return {accountId, month, query, reviewOnly, page, pageSize, types:[...new Set(types)].sort(), categories:[...new Set(categories)].sort(), pendingOnly, sort, limit};
+  return {accountId, month, query, reviewOnly, page, pageSize, types:[...new Set(types)].sort(), categories:[...new Set(categories)].sort(), pendingOnly, sort, limit,
+    dateFrom, dateTo, amount:amount && {comparison:amount.comparison, currency:amount.currency, amount:amount.amount, maxAmount:amount.maxAmount}};
 }
-const filterKey = ({query, reviewOnly, pendingOnly, types, categories, sort}) => JSON.stringify([query, reviewOnly, pendingOnly, types, categories, sort]);
+const filterKey = ({query, reviewOnly, pendingOnly, types, categories, sort, dateFrom, dateTo, amount}) => JSON.stringify([query, reviewOnly, pendingOnly, types, categories, sort, dateFrom, dateTo, amount]);
 
 const searchableText = row => [row.sourceDescription, row.normalizedDescription, row.accountName, row.categoryId,
   row.activityKind, row.lifecycleStatus, row.sourceAction, row.securitySymbol, row.currency,
   row.effectiveDate, row.postedDate].filter(value => typeof value === 'string').join(' ').toLowerCase();
 
 /** A reader owns a defensive snapshot, never a cache over a caller's mutable graph.
- * Create a new reader after open, correction, save or verified reopen. Its private,
- * single-view cache is bounded: changing account/month replaces the prior view.
+ * Create a new reader after open, correction, save or verified reopen. Its private
+ * view cache is bounded to two account/month scopes, so the Activity list can
+ * search every date while Home keeps the selected period without rebuilding either.
  * Account metadata and month buckets belong to this snapshot and are reused.
  * Search/review/pagination reuse reports but cannot change their financial scope.
  * Paging reuses only the latest search/review result within that scope.
@@ -253,9 +264,20 @@ export function createWorkspaceViewReader(ledger, {monthlyIndex = null} = {}) {
     preparedScopes.set(accountId,prepared);
     return prepared;
   };
-  let cached = null;
-  let searchTexts = null;
-  let filtered = null;
+  // The two most recent account/month scopes, each with its search texts and latest filtered result.
+  const scopes = new Map();
+  const scopeFor = (accountId, month) => {
+    const key = JSON.stringify([accountId, month]);
+    let entry = scopes.get(key);
+    if (entry) scopes.delete(key);
+    else {
+      const scope = buildWorkspaceScope(snapshot, null, {accountId, month}, index, prepareScope(accountId));
+      entry = {scope, searchTexts:scope.rows.map(searchableText), filtered:null};
+    }
+    scopes.set(key, entry);
+    if (scopes.size > 2) scopes.delete(scopes.keys().next().value);
+    return entry;
+  };
   let positionCache = null;
   let coverageCache = null;
   let originalCategories = null;
@@ -266,18 +288,13 @@ export function createWorkspaceViewReader(ledger, {monthlyIndex = null} = {}) {
   };
   return Object.freeze({catalog, view(options) {
     const selection = workspaceOptions(options);
-    const {accountId, month} = selection;
-    if (!cached || cached.scope.accountId !== accountId || cached.scope.month !== month) {
-      cached = buildWorkspaceScope(snapshot, null, {accountId, month}, index, prepareScope(accountId));
-      searchTexts = cached.rows.map(searchableText);
-      filtered = null;
-    }
+    const entry = scopeFor(selection.accountId, selection.month), {scope, searchTexts} = entry;
     const key = filterKey(selection);
-    if (!filtered || filtered.key !== key) {
-      const rows = filterWorkspaceRows(cached, searchTexts, selection);
-      filtered = {key, rows, groups:groupWorkspaceRows(cached, rows, selection), facets:facetWorkspaceRows(cached, searchTexts, selection)};
+    if (!entry.filtered || entry.filtered.key !== key) {
+      const rows = filterWorkspaceRows(scope, searchTexts, selection);
+      entry.filtered = {key, rows, groups:groupWorkspaceRows(scope, rows, selection), facets:facetWorkspaceRows(scope, searchTexts, selection)};
     }
-    return selectWorkspaceRows(cached, filtered, selection);
+    return selectWorkspaceRows(scope, entry.filtered, selection);
   }, monthlySummaries() { return index.monthlySummaries(); }, monthlyReport({month, currency, accountId = ''}) {
     const {start,end} = monthBounds(month);
     const {report,availability} = index.report({start,end,currency,accountIds:accountScope(accountId)}, {includeExcluded:false});
@@ -323,14 +340,24 @@ export function createWorkspaceViewReader(ledger, {monthlyIndex = null} = {}) {
 
 const searchTerms = query => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 const categoryKey = row => row.categoryId ?? '';
+/** The search part of a selection: text, dates and amount. Facet counts follow it; the other filters do not narrow each other. */
+function searchMatcher(searchTexts, {query, dateFrom, dateTo, amount}) {
+  const terms = searchTerms(query);
+  if (!terms.length && !dateFrom && !dateTo && !amount) return null;
+  return (row, i) => terms.every(term => searchTexts[i].includes(term)) &&
+    // A row without a known date never matches a date search; unknown is not in range.
+    (!dateFrom && !dateTo || (isCalendarDate(sortDate(row)) && (!dateFrom || sortDate(row) >= dateFrom) && (!dateTo || sortDate(row) <= dateTo))) &&
+    amountMatches(amount, row.amountText, row.currency);
+}
 
-function filterWorkspaceRows(scope, searchTexts, {query, reviewOnly, pendingOnly, types, categories, sort}) {
-  const terms = searchTerms(query), typeSet = new Set(types), categorySet = new Set(categories);
+function filterWorkspaceRows(scope, searchTexts, selection) {
+  const {reviewOnly, pendingOnly, types, categories, sort} = selection;
+  const searching = searchMatcher(searchTexts, selection), typeSet = new Set(types), categorySet = new Set(categories);
   let rows = scope.rows;
-  if (reviewOnly || pendingOnly || terms.length || typeSet.size || categorySet.size) {
+  if (reviewOnly || pendingOnly || searching || typeSet.size || categorySet.size) {
     rows = rows.filter((row, i) => (!reviewOnly || row.needsReview) && (!pendingOnly || row.lifecycleStatus === 'pending') &&
       (!typeSet.size || typeSet.has(row.typeGroup)) && (!categorySet.size || categorySet.has(categoryKey(row)) || categorySet.has(row.reportedCategoryId)) &&
-      terms.every(term => searchTexts[i].includes(term)));
+      (!searching || searching(row, i)));
   }
   return sortWorkspaceRows(rows, sort);
 }
@@ -387,12 +414,12 @@ function groupWorkspaceRows(scope, rows, {sort}) {
 
 /** Counts for filter choices within the account, period and search. Facets do
  * not narrow each other, so a selected choice never vanishes from its list. */
-function facetWorkspaceRows(scope, searchTexts, {query}) {
-  const terms = searchTerms(query);
+function facetWorkspaceRows(scope, searchTexts, selection) {
+  const searching = searchMatcher(searchTexts, selection);
   const types = new Map(), categories = new Map();
   let review = 0, pending = 0, total = 0;
   scope.rows.forEach((row, i) => {
-    if (!terms.every(term => searchTexts[i].includes(term))) return;
+    if (searching && !searching(row, i)) return;
     total++;
     types.set(row.typeGroup, (types.get(row.typeGroup) ?? 0) + 1);
     categories.set(categoryKey(row), (categories.get(categoryKey(row)) ?? 0) + 1);
@@ -450,6 +477,93 @@ export function transferCandidates(ledger, activityId, accountId) {
     Math.abs(dayNumber(other.effectiveDate) - dayNumber(activity.effectiveDate)) <= TRANSFER_MATCH_DAYS)
     .sort((a, b) => Math.abs(dayNumber(a.effectiveDate) - dayNumber(activity.effectiveDate)) - Math.abs(dayNumber(b.effectiveDate) - dayNumber(activity.effectiveDate)))
     .map(other => ({activityId:other.activityId, effectiveDate:other.effectiveDate, sourceDescription:other.sourceDescription, amountText:exactSignedDecimal(other), currency:other.currency}));
+}
+
+/**
+ * Transfer suggestions across the whole ledger, every account and date. Two
+ * rows can pair when transferCandidates would offer each to the other: active
+ * and unlinked, a transfer or unclassified, different accounts, one currency,
+ * exactly opposite amounts, at most 7 days apart, and each named other
+ * account, if any, is the other row's. Beyond that, at least one side must
+ * already be a transfer, so a pair never rests on the amount alone.
+ *
+ * `pairs` are rows with exactly one possible partner, each the other's only
+ * one. `choices` lists each money-out row that has a partner but is not in a
+ * pair, with every possible partner, nearest date first, for a person to choose.
+ */
+export function transferMatches(ledger) {
+  const rows = [...effectiveById(ledger).values()].filter(activity => activity.active && !activity.transferGroupId &&
+    ['transfer', 'unclassified'].includes(activity.activityKind) && isCalendarDate(activity.effectiveDate) && exactSignedDecimal(activity) !== null);
+  const accounts = new Map(ledger.accounts.map(account => [account.accountId, account.displayName]));
+  const byAmount = new Map();
+  for (const row of rows) {
+    const key = `${row.currency}|${exactSignedDecimal(row)}`;
+    if (!byAmount.has(key)) byAmount.set(key, []);
+    byAmount.get(key).push(row);
+  }
+  const days = (a, b) => Math.abs(dayNumber(a.effectiveDate) - dayNumber(b.effectiveDate));
+  const partners = new Map(rows.map(row => [row.activityId, []]));
+  for (const out of rows) {
+    const amount = exactSignedDecimal(out);
+    if (!amount.startsWith('-') || /^-0+(\.0+)?$/.test(amount)) continue;
+    for (const into of byAmount.get(`${out.currency}|${amount.slice(1)}`) ?? []) {
+      if (into.accountId === out.accountId || days(out, into) > TRANSFER_MATCH_DAYS ||
+        (out.transferAccountId && out.transferAccountId !== into.accountId) || (into.transferAccountId && into.transferAccountId !== out.accountId) ||
+        (out.activityKind !== 'transfer' && into.activityKind !== 'transfer')) continue;
+      partners.get(out.activityId).push(into); partners.get(into.activityId).push(out);
+    }
+  }
+  const side = row => ({activityId:row.activityId, accountId:row.accountId, accountName:accounts.get(row.accountId), effectiveDate:row.effectiveDate,
+    sourceDescription:row.sourceDescription, amountText:exactSignedDecimal(row), currency:row.currency, activityKind:row.activityKind});
+  const pairs = [], choices = [];
+  for (const out of rows) {
+    const found = partners.get(out.activityId);
+    if (!found.length || !exactSignedDecimal(out).startsWith('-')) continue;
+    if (found.length === 1 && partners.get(found[0].activityId).length === 1) {
+      pairs.push({outgoing:side(out), incoming:side(found[0]), days:days(out, found[0])});
+    } else {
+      choices.push({outgoing:side(out), candidates:[...found].sort((a, b) => days(out, a) - days(out, b) || a.effectiveDate.localeCompare(b.effectiveDate) ||
+        a.activityId.localeCompare(b.activityId)).map(into => ({...side(into), days:days(out, into)}))});
+    }
+  }
+  const order = (a, b) => a.outgoing.effectiveDate.localeCompare(b.outgoing.effectiveDate) || a.outgoing.activityId.localeCompare(b.outgoing.activityId);
+  return {pairs:pairs.sort(order), choices:choices.sort(order)};
+}
+
+/** The parser format of a Fidelity Accounts History export, chosen from the file's exact header. */
+export const FIDELITY_FORMAT = 'fidelity-accounts-history-csv-v1';
+export const FIDELITY_POSTING_RATIONALE = 'Fidelity rule: a Fidelity export has no posting status, so its Run Date is the confirmed posting date.';
+const fidelityCache = new WeakMap();
+/**
+ * Activities known to come from a Fidelity export: every source row behind the
+ * activity was imported from a Fidelity Accounts History file. The parser
+ * picks that format from the file's exact header. A description, account name
+ * or amount never counts as evidence.
+ */
+export function fidelityActivityIds(ledger) {
+  if (fidelityCache.has(ledger)) return fidelityCache.get(ledger);
+  const formats = new Map(ledger.imports.map(run => [run.importRunId, run.sourceFormat]));
+  const verdicts = new Map();
+  for (const observation of ledger.observations) {
+    if (!observation.activityId) continue;
+    const fidelity = formats.get(observation.importRunId) === FIDELITY_FORMAT;
+    verdicts.set(observation.activityId, (verdicts.get(observation.activityId) ?? true) && fidelity);
+  }
+  const ids = new Set([...verdicts].filter(([, fidelity]) => fidelity).map(([id]) => id));
+  fidelityCache.set(ledger, ids);
+  return ids;
+}
+/**
+ * The owner's Fidelity rule: for each listed activity from a Fidelity export
+ * whose posting status is still unknown, confirm it as posted on its Run Date.
+ * The source row is unchanged; the event names the rule. Other providers get nothing.
+ */
+export function fidelityPostingCommands(ledger, activityIds) {
+  const fidelity = fidelityActivityIds(ledger), activities = effectiveById(ledger);
+  return activityIds.filter(id => fidelity.has(id)).map(id => activities.get(id))
+    .filter(activity => activity?.active && activity.lifecycleStatus === 'unknown' && isCalendarDate(activity.effectiveDate))
+    .map(activity => ({type:'posting-status-correction', activityId:activity.activityId, lifecycleStatus:'posted', postedDate:activity.effectiveDate,
+      evidence:{rationale:FIDELITY_POSTING_RATIONALE}}));
 }
 
 /** Fetch provenance only when an activity detail is opened. */

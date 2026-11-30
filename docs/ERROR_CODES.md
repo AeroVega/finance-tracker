@@ -15,7 +15,7 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 - Trusted app file/line/column plus a stamped commit locate source. Function names are omitted. Unminified static modules need no source maps; if bundling/minification is ever adopted, retain source maps before relying on those frames.
 - The literal-code audit reports computed/forwarded calls separately. Zero unknown literal codes is not proof that every dynamic path was exercised.
 
-## Registered codes (715)
+## Registered codes (717)
 
 ### backup / integrity
 
@@ -285,7 +285,7 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 ### workspace / input
 
 `category-name-required` · `correction-rationale-required` · `duplicate-category-name`
-`rule-text-required` · `transfer-link-rationale-required`
+`invalid-rule-amount` · `rule-text-required` · `transfer-link-rationale-required`
 
 ### workspace / integrity
 
@@ -314,5 +314,6 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 
 ### workspace / state
 
-`no-rule-matches` · `reconnect-required` · `reopen-before-editing` · `verified-preview-required`
+`no-rule-matches` · `reconnect-required` · `reopen-before-editing` · `transfer-pair-unavailable`
+`verified-preview-required`
 

@@ -6,7 +6,12 @@
    A category ID never changes. A rename changes only its label. A deletion
    retires the ID for good: a new category with the same name gets a new ID, so
    old transactions never rejoin it. A category has at most one parent, and a
-   parent cannot itself have a parent. Income and spending have separate lists. */
+   parent cannot itself have a parent. Income and spending have separate lists.
+
+   Every category has a color from one fixed palette, always shown beside its
+   name. A record may choose one; otherwise a subcategory uses its parent's
+   color and a top-level category gets one picked from its ID, so the color
+   never changes when the list changes. */
 import {fail} from './app-error.mjs';
 
 const SPENDING = [
@@ -25,6 +30,14 @@ export const CATEGORY_ID = /^[\p{Ll}\p{Lo}\p{N}]+(?:-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
 export const LABEL_MAX = 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const FIELDS = ['eventId', 'eventType', 'commandId', 'recordedAt', 'appendOnly', 'categoryId', 'label', 'parentId', 'direction', 'deleted'];
+/** Palette names, in menu order. Each has at least 3:1 contrast on the app's dark surfaces and on white; see docs/DESIGN.md. */
+export const CATEGORY_COLORS = Object.freeze(['blue', 'cyan', 'teal', 'green', 'gold', 'orange', 'brown', 'red', 'pink', 'magenta', 'violet', 'slate']);
+/** The automatic color for a top-level category: a fixed hash of its ID, so it is the same on every device and every open. */
+export function automaticCategoryColor(id) {
+  let hash = 0x811c9dc5;
+  for (const char of String(id)) hash = Math.imul(hash ^ char.codePointAt(0), 0x01000193) >>> 0;
+  return CATEGORY_COLORS[hash % CATEGORY_COLORS.length];
+}
 
 /** Normalize typed text into a category ID: lowercase words joined by hyphens. */
 export function categoryIdFromText(text) {
@@ -39,7 +52,7 @@ function slugLabel(id) {
 const sameName = (a, b) => a.toLocaleLowerCase('en') === b.toLocaleLowerCase('en');
 
 function definitions(ledger) {
-  const defs = new Map(BUILT_IN_CATEGORIES.map(({id, label, direction}) => [id, {id, label, parentId:null, direction, builtIn:true}]));
+  const defs = new Map(BUILT_IN_CATEGORIES.map(({id, label, direction}) => [id, {id, label, parentId:null, direction, color:null, builtIn:true}]));
   // An ID used before it had a record is a top-level category named after its
   // words. It is an income category when only income classifications use it.
   const kinds = new Map();
@@ -52,7 +65,7 @@ function definitions(ledger) {
   for (const event of ledger.events ?? []) use(event.categoryId, event.activityKind);
   for (const event of ledger.planningEvents ?? []) use(event.categoryId, 'spending');
   for (const [id, used] of kinds) {
-    defs.set(id, {id, label:slugLabel(id), parentId:null, direction:used.size === 1 && used.has('income') ? 'income' : 'spending', builtIn:false});
+    defs.set(id, {id, label:slugLabel(id), parentId:null, direction:used.size === 1 && used.has('income') ? 'income' : 'spending', color:null, builtIn:false});
   }
   return defs;
 }
@@ -68,8 +81,11 @@ function replay(ledger, ids = new Set(), commands = new Map()) {
   if (!Array.isArray(ledger.categoryEvents)) fail('invalid-category-events');
   const seenIds = new Set(ids), seenCommands = new Set(commands.keys());
   for (const e of ledger.categoryEvents) {
+    // `color` is optional, so records written before colors keep their exact shape.
+    const colored = Object.hasOwn(e ?? {}, 'color');
     if (!e || typeof e !== 'object' || Array.isArray(e) || e.eventType !== 'category-definition' ||
-      Object.keys(e).length !== FIELDS.length || !FIELDS.every(key => Object.hasOwn(e, key)) ||
+      Object.keys(e).length !== FIELDS.length + Number(colored) || !FIELDS.every(key => Object.hasOwn(e, key)) ||
+      (colored && (e.deleted || !CATEGORY_COLORS.includes(e.color))) ||
       !UUID.test(e.eventId) || seenIds.has(e.eventId) || typeof e.commandId !== 'string' || !e.commandId.trim() ||
       e.commandId.length > 200 || seenCommands.has(e.commandId) || e.appendOnly !== true ||
       typeof e.recordedAt !== 'string' || !Number.isFinite(Date.parse(e.recordedAt)) ||
@@ -97,7 +113,7 @@ function replay(ledger, ids = new Set(), commands = new Map()) {
     for (const other of defs.values()) {
       if (other.id !== e.categoryId && other.parentId === e.parentId && other.direction === e.direction && sameName(other.label, e.label)) fail('duplicate-category-name');
     }
-    defs.set(e.categoryId, {id:e.categoryId, label:e.label, parentId:e.parentId, direction:e.direction, builtIn:current?.builtIn ?? false});
+    defs.set(e.categoryId, {id:e.categoryId, label:e.label, parentId:e.parentId, direction:e.direction, color:colored ? e.color : null, builtIn:current?.builtIn ?? false});
   }
   return {defs, retired};
 }
@@ -116,6 +132,11 @@ function catalogFrom({defs, retired}) {
     .flatMap(parent => [parent, ...all.filter(item => item.parentId === parent.id).sort(byLabel)])
     .map(item => Object.freeze({...item, depth:item.parentId === null ? 0 : 1, path:item.parentId === null ? item.label : `${label(item.parentId)} › ${item.label}`}));
   const index = new Map(ordered.map(item => [item.id, item]));
+  const colorOf = id => {
+    const item = index.get(id);
+    if (!item) return automaticCategoryColor(id ?? '');
+    return item.color ?? (item.parentId ? colorOf(item.parentId) : automaticCategoryColor(item.id));
+  };
   return Object.freeze({
     categories:Object.freeze(ordered),
     get:id => index.get(id) ?? null,
@@ -126,6 +147,8 @@ function catalogFrom({defs, retired}) {
     /** The category a report counts: null for a deleted one, the parent for a subcategory. */
     reported:id => !id || retired.has(id) ? null : index.get(id)?.parentId ?? id,
     childrenOf:id => ordered.filter(item => item.parentId === id),
+    /** The palette color shown for a category: its chosen color, else its parent's, else the automatic one. */
+    colorOf,
     choices:direction => ordered.filter(item => item.direction === direction),
     /** An ID for a new category that no current or deleted category has used. */
     freshId(text) {
@@ -154,12 +177,15 @@ export function categoryRecord(ledger, command) {
   const catalog = categoryCatalog(ledger);
   if (command.type === 'delete') {
     const current = catalog.get(command.categoryId) ?? fail('unknown-category');
+    // A deletion restates the category but not its color, which a deleted category no longer shows.
     return {eventType:'category-definition', commandId:command.commandId, categoryId:current.id, label:current.label, parentId:current.parentId, direction:current.direction, deleted:true};
   }
   if (command.type !== 'define') fail('invalid-category-event');
   const label = typeof command.label === 'string' ? command.label.trim().replaceAll(/\s+/g, ' ') : '';
   if (!label || label.length > LABEL_MAX) fail('category-name-required');
   const current = command.categoryId === undefined ? null : catalog.get(command.categoryId) ?? fail('unknown-category');
+  if (command.color != null && !CATEGORY_COLORS.includes(command.color)) fail('invalid-category-event');
+  // A define states the whole category: without a color, the color is automatic.
   return {eventType:'category-definition', commandId:command.commandId, categoryId:current?.id ?? catalog.freshId(label), label,
-    parentId:command.parentId ?? null, direction:command.direction ?? current?.direction, deleted:false};
+    parentId:command.parentId ?? null, direction:command.direction ?? current?.direction, deleted:false, ...(command.color ? {color:command.color} : {})};
 }

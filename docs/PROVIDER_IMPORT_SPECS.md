@@ -94,6 +94,7 @@ The observed table has 18 columns:
 - `Change in Market Value` is a wealth/valuation event, not external cash flow. Keep investment activity/transactions separate from holdings and balance snapshots, consistent with the MVP1 model.
 - Brokerage and retirement-plan records may share a file but require account-level mapping and activity-aware interpretation.
 - The supplied workbook is sanitized. Validate exact raw CSV encoding, delimiter, quoting, blank-line behavior, footer handling, and numeric/date representations against an original export when appropriate.
+- The export has no posting status. By the owner's rule, the app confirms each Fidelity row as posted on its Run Date when the import is staged, with an event that names the rule; the source row keeps its unknown status. See [the Fidelity Run Date rule](POSTING_STATUS_CORRECTIONS.md#fidelity-run-date-rule).
 - The workbook contains sensitive-looking account fields even though this sample was sanitized. Never commit exported financial rows or account identifiers to the repository.
 
 ## MVP1 overlapping-import policy

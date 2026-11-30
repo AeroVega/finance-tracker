@@ -53,7 +53,7 @@
 
       <p id="action-status" class="action-status" role="status" aria-live="polite" aria-atomic="true"></p>
 
-      <nav id="activity-navigation" class="page-switcher" aria-label="Activity views" hidden><a id="sub-transactions" href="#transactions">Transactions</a><a id="sub-categories" href="#categories">Categories</a><a id="sub-rules" href="#rules">Rules</a></nav>
+      <nav id="activity-navigation" class="page-switcher" aria-label="Activity views" hidden><a id="sub-transactions" href="#transactions">Transactions</a><a id="sub-categories" href="#categories">Categories</a><a id="sub-rules" href="#rules">Rules</a><a id="sub-history" href="#history" hidden>Workbook</a></nav>
 
       <div class="scope-bar">
         <div id="month-scope" class="period-bar" hidden>
@@ -230,6 +230,25 @@
                 <button id="category-facet-toggle" class="facet-toggle" type="button" aria-expanded="false" aria-controls="category-facet-panel" disabled><span>Category</span><span id="category-facet-summary" class="facet-summary"></span><svg class="icon facet-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
                 <fieldset id="category-facet-panel" class="facet-panel"><legend>Category</legend><div id="category-options" class="facet-options"></div></fieldset>
               </div>
+              <div class="facet">
+                <button id="date-facet-toggle" class="facet-toggle" type="button" aria-expanded="false" aria-controls="date-facet-panel" disabled><span>Date</span><span id="date-facet-summary" class="facet-summary"></span><svg class="icon facet-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+                <fieldset id="date-facet-panel" class="facet-panel facet-range"><legend>Date</legend>
+                  <label for="date-filter-mode">Match<select id="date-filter-mode" disabled><option value="">Any date</option><option value="on">On</option><option value="between">Between</option></select></label>
+                  <label id="date-filter-from-field" for="date-filter-from" hidden><span id="date-filter-from-label">Date</span><input id="date-filter-from" type="date" disabled></label>
+                  <label id="date-filter-to-field" for="date-filter-to" hidden>To<input id="date-filter-to" type="date" disabled></label>
+                  <p id="date-filter-help" class="field-help">Searches every date in the account. Between includes both days; leave one empty for an open end.</p>
+                </fieldset>
+              </div>
+              <div class="facet">
+                <button id="amount-facet-toggle" class="facet-toggle" type="button" aria-expanded="false" aria-controls="amount-facet-panel" disabled><span>Amount</span><span id="amount-facet-summary" class="facet-summary"></span><svg class="icon facet-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+                <fieldset id="amount-facet-panel" class="facet-panel facet-range"><legend>Amount</legend>
+                  <label for="amount-filter-comparison">Match<select id="amount-filter-comparison" disabled><option value="">Any amount</option><option value="exactly">Exactly</option><option value="more-than">More than</option><option value="less-than">Less than</option><option value="between">Between</option></select></label>
+                  <label id="amount-filter-value-field" for="amount-filter-value" hidden><span id="amount-filter-value-label">Amount</span><input id="amount-filter-value" type="text" inputmode="decimal" autocomplete="off" placeholder="25.00" disabled></label>
+                  <label id="amount-filter-max-field" for="amount-filter-max" hidden>To<input id="amount-filter-max" type="text" inputmode="decimal" autocomplete="off" placeholder="100.00" disabled></label>
+                  <label id="amount-filter-currency-field" for="amount-filter-currency" hidden>Currency<select id="amount-filter-currency" disabled></select></label>
+                  <p id="amount-filter-help" class="field-help">The size of the amount, money in or out, in one currency. Between includes both amounts. Searches every date in the account.</p>
+                </fieldset>
+              </div>
               <fieldset class="facet-status"><legend class="visually-hidden">Status</legend>
                 <label class="filter-chip" for="review-only"><input id="review-only" type="checkbox" disabled><span>Needs review</span><span id="review-facet-count" class="chip-count"></span></label>
                 <label id="pending-chip" class="filter-chip" for="pending-only" hidden><input id="pending-only" type="checkbox" disabled><span>Pending</span><span id="pending-facet-count" class="chip-count"></span></label>
@@ -244,7 +263,8 @@
           <div id="filter-sheet-body" class="sheet-body"></div>
           <div class="sheet-foot"><button id="clear-sheet-filters" class="text-button" type="button">Clear all</button><button id="apply-filter-sheet" class="primary-button" type="button">Show results</button></div>
         </dialog>
-        <p id="search-help" class="visually-hidden">Search, type, category and status filters change rows only. Home totals keep the selected account and period. Month totals in this list count matching posted rows only.</p>
+        <p id="search-help" class="visually-hidden">Search, date and amount look through every date in the selected account. Type, category and status filters alone keep the selected period. Filters change rows only: Home totals keep the selected account and period. Month totals in this list count matching posted rows only.</p>
+        <a id="transfer-match-open" class="secondary-button transfer-match-open" href="#transfers" hidden><span>Match transfers</span><span id="transfer-match-count" class="count-badge"></span></a>
         <div class="list-meta"><p id="filter-count" class="filter-count" role="status" aria-live="polite" aria-atomic="true">Open a ledger to list its transactions.</p><a href="#import" class="inline-action list-import"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>Import</a></div>
         <section id="review-section" class="review-section" aria-labelledby="review-section-heading" hidden>
           <h3 id="review-section-heading">Imported rows waiting for a decision</h3>
@@ -289,9 +309,11 @@
           <button id="category-add" class="primary-button" type="button" disabled>Add category</button>
           <p id="category-form-status" class="status-message" tabindex="-1"></p>
         </form>
+        <div class="category-find"><label for="category-search">Search categories<input id="category-search" type="search" autocomplete="off" placeholder="Name, list, color, or rule text"></label><p id="category-search-count" class="field-help" role="status" aria-live="polite"></p></div>
+        <p id="category-search-empty" class="quiet-placeholder" hidden>No category matches. Search looks at names, parent names, the Spending and Income lists, colors, and the text of rules that file into a category.</p>
         <div class="category-lists">
-          <section aria-labelledby="category-spending-heading"><h3 id="category-spending-heading">Spending</h3><ul id="category-list-spending" class="category-list"></ul></section>
-          <section aria-labelledby="category-income-heading"><h3 id="category-income-heading">Income</h3><ul id="category-list-income" class="category-list"></ul></section>
+          <section id="category-section-spending" aria-labelledby="category-spending-heading"><h3 id="category-spending-heading">Spending</h3><ul id="category-list-spending" class="category-list"></ul></section>
+          <section id="category-section-income" aria-labelledby="category-income-heading"><h3 id="category-income-heading">Income</h3><ul id="category-list-income" class="category-list"></ul></section>
         </div>
       </section>
 
@@ -313,6 +335,7 @@
           <fieldset class="rule-accounts-field"><legend>Accounts</legend><span class="field-help">Leave every box clear to match all accounts.</span><div id="rule-accounts" class="rule-accounts"></div></fieldset>
           <label for="rule-kind">Type<select id="rule-kind"><option value="spending">Spending</option><option value="income">Income</option><option value="transfer">Transfer</option><option value="refund">Refund</option></select></label>
           <label id="rule-transfer-account-field" for="rule-transfer-account" hidden>Other account<select id="rule-transfer-account"></select></label>
+          <fieldset class="rule-amount"><legend>Amount</legend><label for="rule-amount-comparison">Compare<select id="rule-amount-comparison"><option value="">Any amount</option><option value="exactly">Exactly</option><option value="more-than">More than</option><option value="less-than">Less than</option><option value="between">Between</option></select></label><label id="rule-amount-field" for="rule-amount" hidden><span id="rule-amount-label">Amount</span><input id="rule-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="25.00"></label><label id="rule-amount-max-field" for="rule-amount-max" hidden>To<input id="rule-amount-max" type="text" inputmode="decimal" autocomplete="off" placeholder="100.00"></label><label id="rule-amount-currency-field" for="rule-amount-currency" hidden>Currency<select id="rule-amount-currency"></select></label><span class="field-help">The size of the amount, money in or out. Between includes both amounts. Only transactions in this currency match; nothing is converted.</span></fieldset>
           <label id="rule-category-field" for="rule-category">Category<select id="rule-category"></select></label>
           <p id="rule-editor-matches" class="field-help" aria-live="polite"></p>
           <div class="category-actions"><button id="rule-save" class="primary-button" type="button" disabled>Save rule</button><button id="rule-cancel" class="text-button" type="button">Cancel</button></div>
@@ -322,6 +345,7 @@
           <ul id="rule-preview-list" class="rule-preview-list"></ul>
           <div class="category-actions"><button id="rule-apply" class="primary-button" type="button" disabled>Apply</button><button id="rule-preview-cancel" class="text-button" type="button">Cancel</button></div>
         </section>
+        <p id="rule-grip-help" class="visually-hidden">Drag the handle to move the rule, or focus it and press the up or down arrow, Home or End. A filter hides rules but never changes their order.</p>
         <ol id="rule-list" class="rule-list" aria-label="Rules, first to last"></ol>
         <p id="rule-empty" class="quiet-placeholder">No rules yet. Choose New rule, or tick Make a rule from this decision while reviewing.</p>
         <p id="rule-filter-empty" class="quiet-placeholder" hidden>No rules match these filters.</p>
@@ -329,6 +353,40 @@
           <h3 id="legacy-rules-heading">Rules from earlier corrections</h3>
           <p class="field-help">Each one sets a category for one exact description in one account. Edit turns it into a rule you can widen. Delete stops it for later imports.</p>
           <ul id="legacy-rule-list" class="rule-list"></ul>
+        </section>
+      </section>
+
+      <section class="workspace-page" id="history" hidden aria-labelledby="history-page-heading">
+        <h2 id="history-page-heading" class="visually-hidden">Workbook history</h2>
+        <p class="lede">Each entry is one month's totals from the old workbook. Home's trend and Planning use these totals. Individual transactions, imported from CSV files, are listed only in <a href="#transactions">Activity</a>.</p>
+        <p id="workbook-history-summary" class="block-meta"></p>
+        <p id="workbook-history-status" class="status-message" role="status" aria-live="polite"></p>
+        <div id="workbook-history-years" class="history-years"></div>
+        <p id="workbook-history-empty" class="quiet-placeholder">No workbook months in this database. Type them in on the <a href="#migration">History migration</a> page.</p>
+      </section>
+
+      <section class="workspace-page" id="transfers" hidden aria-labelledby="transfers-page-heading">
+        <h2 id="transfers-page-heading" class="visually-hidden">Match transfers</h2>
+        <a class="back-button" href="#review"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Needs review</a>
+        <p class="lede">Each suggestion pairs money out of one account with the same amount into another account, at most 7 days apart. At least one side is already a transfer, so the amount alone never makes a pair. Nothing links until you choose, and linked pairs stay unsaved until you save.</p>
+        <div class="rules-toolbar"><button id="transfer-link-all" class="primary-button" type="button" disabled>Link all</button></div>
+        <p id="transfer-form-status" class="status-message" tabindex="-1"></p>
+        <section id="transfer-link-preview" class="rule-preview" hidden aria-labelledby="transfer-preview-title">
+          <h3 id="transfer-preview-title" tabindex="-1"></h3>
+          <p id="transfer-preview-skipped" class="field-help"></p>
+          <ul id="transfer-preview-list" class="rule-preview-list"></ul>
+          <div class="category-actions"><button id="transfer-link-confirm" class="primary-button" type="button" disabled>Link</button><button id="transfer-link-cancel" class="text-button" type="button">Cancel</button></div>
+        </section>
+        <p id="transfer-empty" class="quiet-placeholder">No transfer needs a match. A transfer that names its other account shows here once a row with the opposite amount is imported for that account.</p>
+        <section class="transfer-section" aria-labelledby="transfer-pairs-heading">
+          <h3 id="transfer-pairs-heading">Suggested pairs</h3>
+          <ol id="transfer-pairs" class="transfer-list" aria-label="Suggested transfer pairs, oldest first"></ol>
+          <p id="transfer-pairs-empty" class="quiet-placeholder" hidden>No row has exactly one match.</p>
+        </section>
+        <section id="transfer-choices-section" class="transfer-section" aria-labelledby="transfer-choices-heading" hidden>
+          <h3 id="transfer-choices-heading">Choose a match</h3>
+          <p class="field-help">Each row here could pair with more than one row, or its match could also pair with another row. Choose its other side. Link all skips these.</p>
+          <ol id="transfer-choices" class="transfer-list"></ol>
         </section>
       </section>
 

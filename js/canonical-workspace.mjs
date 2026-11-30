@@ -4,11 +4,14 @@ import {successfulActionSummary} from './success-metrics.mjs';
 import { createWorkspacePages } from './workspace-pages.mjs';
 import { planCashBalanceBackfill } from './financial-position.mjs';
 import { createWorkspacePersistenceController } from './workspace-persistence-controller.mjs';
-import { createWorkspaceViewReader, getWorkspaceActivity, transferCandidates } from './canonical-workspace-model.mjs';
+import { createWorkspaceViewReader, getWorkspaceActivity, transferCandidates, fidelityActivityIds } from './canonical-workspace-model.mjs';
 import { categoryCatalog } from './category-catalog.mjs';
+import { amountInput, validAmountCondition } from './rule-catalog.mjs';
 import { mountRulesPage } from './rules-page.mjs';
 import { mountCategoriesPage } from './categories-page.mjs';
 import { mountBalanceCheckPage } from './balance-check-page.mjs';
+import { mountTransferMatchPage } from './transfer-match-page.mjs';
+import { mountWorkbookHistoryPage } from './workbook-history-page.mjs';
 import { getEffectiveActivities, createLedger } from './canonical-import.mjs';
 import { RELEASE_PROFILE } from './release-profile.mjs';
 import { exactSignedDecimal, isCalendarDate } from './import-reconciliation.mjs';
@@ -179,7 +182,7 @@ function placeLedgerEntry() {
   entrySlot = slot; $(slot).append($('ledger-entry'));
 }
 let busy = false, configured = false, page = 0, selectedActivity = null, view = null, operationStarted = null;
-let viewLedger = null, viewReader = null, homeView = null, searchTimer = null, composingSearch = false;
+let viewLedger = null, viewReader = null, homeView = null, listView = null, searchTimer = null, composingSearch = false;
 const reviewButtons = new Map();
 // Activity list state. Filters change rows only, never account/period totals.
 const PAGE_ROWS = 50;
@@ -187,8 +190,8 @@ const activityFilters = {types:new Set(), categories:new Set()};
 let listLimit = PAGE_ROWS, quickOpen = null, quickFocus = null, facetsInSheet = false, openFacet = null;
 const quickDrafts = new Map(), decideButtons = new Map();
 // The Categories and Rules pages own their state; they mount once the actions below exist.
-let categoriesPage = null, rulesPage = null, balanceCheckPage = null;
-const INLINE_REASONS = new Set(['unclassified-activity', 'classification-amount-conflict', 'unmatched-refund', 'deleted-category', 'transfer-account-missing', 'transfer-unmatched']);
+let categoriesPage = null, rulesPage = null, balanceCheckPage = null, transferMatchPage = null, workbookHistoryPage = null;
+const INLINE_REASONS = new Set(['unclassified-activity', 'classification-amount-conflict', 'unmatched-refund', 'deleted-category', 'transfer-account-missing', 'transfer-unmatched', 'unknown-lifecycle']);
 // A transfer names the account on its other side: money out goes to it, money in comes from it.
 const accountName = id => session.ledger.accounts.find(account => account.accountId === id)?.displayName ?? 'Unknown account';
 const otherAccounts = activity => session.ledger.accounts.filter(account => account.accountId !== activity.accountId).map(account => [account.accountId, account.displayName]);
@@ -200,6 +203,11 @@ function transferPath(row) {
 // The open ledger's categories. Reads are cached per ledger object.
 const catalog = () => categoryCatalog(session.ledger);
 const categoryLabel = id => catalog().path(id);
+// The category's palette color, always beside its name. See docs/CATEGORIES.md.
+function categorySwatch(id) {
+  const mark = node('span', undefined, 'category-swatch'); mark.dataset.color = catalog().colorOf(id); mark.setAttribute('aria-hidden', 'true');
+  return mark;
+}
 const NEW_CATEGORY = '__new';
 // Income gets the income list; spending, refunds and transfers get the spending list.
 const directionFor = kind => kind === 'income' ? 'income' : 'spending';
@@ -226,11 +234,34 @@ function chosenCategory(select, name, parent, direction) {
 }
 const TYPE_LABELS = {spending:'Spending', income:'Income', transfer:'Transfer', refund:'Refund', investment:'Investment', other:'Other', unclassified:'Unclassified'};
 const SORT_LABELS = {newest:'Newest first', oldest:'Oldest first', 'largest-out':'Largest money out', 'largest-in':'Largest money in'};
+// Date and amount search. The inputs are the only state; these read them.
+// See docs/DESIGN.md#activity for how they combine with the other filters.
+const RANGE_INPUTS = ['date-filter-mode', 'date-filter-from', 'date-filter-to', 'amount-filter-comparison', 'amount-filter-value', 'amount-filter-max', 'amount-filter-currency'];
+/** The date search as inclusive {from, to}, or null when none is set or it is incomplete. */
+function dateSearch() {
+  const mode = $('date-filter-mode').value, from = $('date-filter-from').value, to = $('date-filter-to').value;
+  if (mode === 'on') return isCalendarDate(from) ? {from, to:from} : null;
+  if (mode !== 'between') return null;
+  const range = {from:isCalendarDate(from) ? from : '', to:isCalendarDate(to) ? to : ''};
+  return (range.from || range.to) && (!range.from || !range.to || range.from <= range.to) ? range : null;
+}
+/** The amount search as an amount condition, or null when none is set or it is incomplete. */
+function amountSearch() {
+  const comparison = $('amount-filter-comparison').value;
+  if (!comparison) return null;
+  const condition = {comparison, currency:$('amount-filter-currency').value || session.ledger?.accounts[0]?.currency || 'USD',
+    amount:amountInput($('amount-filter-value').value), maxAmount:comparison === 'between' ? amountInput($('amount-filter-max').value) : null};
+  return condition.amount !== null && validAmountCondition(condition) ? condition : null;
+}
+/** Text, date or amount search looks through every date; the other filters keep the period. */
+const searchesEveryDate = () => Boolean($('transaction-search').value.trim() || dateSearch() || amountSearch());
 const filtersActive = () => Boolean($('transaction-search').value.trim() || $('review-only').checked || $('pending-only').checked ||
-  activityFilters.types.size || activityFilters.categories.size);
-const activeFilterCount = () => activityFilters.types.size + activityFilters.categories.size + Number($('review-only').checked) + Number($('pending-only').checked);
+  activityFilters.types.size || activityFilters.categories.size || dateSearch() || amountSearch());
+const activeFilterCount = () => activityFilters.types.size + activityFilters.categories.size + Number($('review-only').checked) + Number($('pending-only').checked) +
+  Number(Boolean(dateSearch())) + Number(Boolean(amountSearch()));
 function resetActivityFilters() {
   activityFilters.types.clear(); activityFilters.categories.clear();
+  for (const id of RANGE_INPUTS) $(id).value = '';
   $('review-only').checked = false; $('pending-only').checked = false; $('activity-sort').value = 'newest';
   listLimit = PAGE_ROWS; quickOpen = null; quickDrafts.clear();
 }
@@ -403,6 +434,7 @@ function refresh() {
   categoriesPage?.refresh(editable);
   rulesPage?.refresh(editable);
   insightsPage?.refresh(editable);
+  transferMatchPage?.refresh(editable);
   $('link-transfer').disabled = busy || !editable || !selectedActivity || !$('transfer-counterparty').value || !$('transfer-link-rationale').value.trim();
   $('reopen-ledger').disabled = busy || !ready;
   $('release-ledger').disabled = busy || navigator.onLine === false || Boolean(releaseUnavailableReason());
@@ -430,7 +462,7 @@ function refresh() {
   for (const button of decideButtons.values()) button.disabled = busy || !session.canEdit();
   refreshQuickReview();
   $('transactions').setAttribute('aria-busy', String(busy));
-  for (const id of ['account-filter', 'month-filter', 'transaction-search', 'review-only', 'pending-only', 'activity-sort', 'open-filters', 'type-facet-toggle', 'category-facet-toggle', 'show-more', 'clear-activity-filters', 'clear-sheet-filters']) $(id).disabled = busy || !session.ledger;
+  for (const id of ['account-filter', 'month-filter', 'transaction-search', 'review-only', 'pending-only', 'activity-sort', 'open-filters', 'type-facet-toggle', 'category-facet-toggle', 'date-facet-toggle', 'amount-facet-toggle', ...RANGE_INPUTS, 'show-more', 'clear-activity-filters', 'clear-sheet-filters']) $(id).disabled = busy || !session.ledger;
   for (const input of facetInputs()) input.disabled = busy || !session.ledger;
   for (const id of ['period-month', 'period-year', 'period-lifetime', 'period-range', 'range-start', 'range-end', 'range-apply']) $(id).disabled = busy || !session.ledger;
   // The dashboard marks an arrow at the first or last reachable period as an edge.
@@ -550,10 +582,12 @@ const formStatuses = { 'rule-save':'rule-form-status', 'rule-apply':'rule-form-s
 const action = (id, message, callback) => $(id).addEventListener('click', () => {
   if (!$(id).disabled) return run(message, callback, formStatuses[id], id);
 });
-const pageContext = {$, node, document, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName, plural, money,
+const pageContext = {$, node, document, window, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName, plural, money,
   typeLabels:TYPE_LABELS, directionFor, fillParentSelect, undoOrSave:UNDO_OR_SAVE, currentMonth, getEffectiveActivities, exactSignedDecimal};
 categoriesPage = mountCategoriesPage(pageContext);
 rulesPage = mountRulesPage({...pageContext, showRulesPage:() => pages.go('rules')});
+transferMatchPage = mountTransferMatchPage(pageContext);
+workbookHistoryPage = mountWorkbookHistoryPage(pageContext);
 balanceCheckPage = mountBalanceCheckPage({...pageContext, dateLabel, openBalanceEditor:date => openBalanceEditor(date),
   openReview:(accountId, month) => openMonthInActivity(accountId, month, 'transactions'), openImport:() => pages.go('import')});
 function hasUnfinishedEvidence() {
@@ -593,9 +627,13 @@ function clearLoadedWorkspace() {
   for (const id of ['type-options', 'category-options', 'active-filter-chips']) $(id).replaceChildren();
   // An open inline decision belongs to the released ledger; its refresh must not outlive it.
   quickControls.length = 0;
-  categoriesPage.clear(); rulesPage.clear(); balanceCheckPage.clear();
+  categoriesPage.clear(); rulesPage.clear(); balanceCheckPage.clear(); transferMatchPage.clear(); workbookHistoryPage.clear();
+  $('sub-history').hidden = true;
+  $('transfer-match-open').hidden = true; $('transfer-match-count').textContent = '';
   // Facet labels can name a category or count records; they go with the ledger.
-  for (const id of ['type-facet-summary', 'category-facet-summary', 'review-facet-count', 'pending-facet-count', 'filter-badge']) $(id).textContent = '';
+  for (const id of ['type-facet-summary', 'category-facet-summary', 'date-facet-summary', 'amount-facet-summary', 'review-facet-count', 'pending-facet-count', 'filter-badge']) $(id).textContent = '';
+  for (const id of RANGE_INPUTS) $(id).value = '';
+  listView = null;
   $('apply-filter-sheet').textContent = 'Show results';
   $('active-filters').hidden = true; $('review-section').hidden = true; $('show-more').hidden = true; $('filter-badge').hidden = true;
   $('statement-full-month').checked = false;
@@ -626,10 +664,16 @@ function render({ reset = false } = {}) {
     const reader = createWorkspaceViewReader(session.ledger, {monthlyIndex:session.store?.monthIndex});
     viewReader = reader; viewLedger = session.ledger; homeView = null;
   }
-  view = viewReader.view({ accountId: $('account-filter').value, month: $('month-filter').value, query: $('transaction-search').value,
-    reviewOnly: $('review-only').checked, pendingOnly: $('pending-only').checked, types: [...activityFilters.types],
-    categories: [...activityFilters.categories], sort: $('activity-sort').value || 'newest', limit: listLimit });
-  page = view.page;
+  // The period view feeds Home, Planning and review counts. The list uses it too,
+  // unless a text, date or amount search looks through every date.
+  const date = dateSearch();
+  const filters = {query: $('transaction-search').value, reviewOnly: $('review-only').checked, pendingOnly: $('pending-only').checked,
+    types: [...activityFilters.types], categories: [...activityFilters.categories], sort: $('activity-sort').value || 'newest',
+    dateFrom: date?.from ?? '', dateTo: date?.to ?? '', amount: amountSearch(), limit: listLimit};
+  const everyDate = searchesEveryDate();
+  view = viewReader.view({ accountId: $('account-filter').value, month: $('month-filter').value, ...(everyDate ? {limit:1} : filters) });
+  listView = everyDate ? viewReader.view({ accountId: $('account-filter').value, month: '', ...filters }) : view;
+  page = listView.page;
   addOptions($('account-filter'), view.accounts.map(a => [a.accountId, a.displayName]), view.scope.accountId, 'All accounts');
   if (isMonthPeriod(view.scope.month)) lastMonth = view.scope.month;
   // The select only stores the period; the period bar is its visible control.
@@ -647,6 +691,11 @@ function render({ reset = false } = {}) {
   planningPage?.refresh(session.ledger, viewReader, view);
   categoriesPage.render();
   rulesPage.render();
+  transferMatchPage.render();
+  renderTransferMatchLink();
+  // Workbook months are a separate source, so the view is offered only when the ledger has some.
+  $('sub-history').hidden = !workbookHistoryPage.available();
+  workbookHistoryPage.render();
   const recent = homeView;
   homeButtons.clear(); $('recent-activities').replaceChildren();
   for (const row of recent.rows) {
@@ -663,7 +712,7 @@ function render({ reset = false } = {}) {
   const reviewCount = view.review.activityCount + view.review.sourceCount;
   $('attention-count').textContent = String(reviewCount);
   $('attention-count').dataset.state = reviewCount ? 'due' : 'clear';
-  $('transaction-count').textContent = String(view.totalCount);
+  $('transaction-count').textContent = String(listView.totalCount);
   renderActivityList();
   $('overview-review-title').textContent = reviewCount ? `${reviewCount === 1 ? 'record needs' : 'records need'} a decision in this account and period.` : 'Nothing to review here. Coverage still needs separate reconciliation.';
   $('review-summary').textContent = `${view.review.activityCount} activities need review in this account and period. ${view.review.sourceCount} source observations await a decision. Unknown investment activity remains excluded from known totals.`;
@@ -1057,14 +1106,23 @@ function renderAccountHoldings(account) {
 }
 // Source review is part of the same in-memory draft and explicit-save path.
 // Pagination bounds DOM work without hiding the remaining source evidence.
+// Needs review offers Match transfers when any row has a suggested other side.
+function renderTransferMatchLink() {
+  const {pairs, choices} = transferMatchPage.counts(), total = pairs + choices;
+  $('transfer-match-open').hidden = !$('review-only').checked || !total;
+  $('transfer-match-count').textContent = String(pairs || choices);
+  $('transfer-match-open').setAttribute('aria-label', `Match transfers: ${[pairs ? plural(pairs, 'suggested pair') : '', choices ? `${choices} to choose` : ''].filter(Boolean).join(', ')}`);
+}
 function renderActivityList() {
+  const view = listView;
   quickControls.length = 0;
   renderFacets();
   renderActiveFilters();
+  renderRangeFields();
   const filtered = filtersActive();
   const sort = $('activity-sort').value || 'newest';
   // Phones keep Sort inside the sheet, so a non-default order is also stated here.
-  $('filter-count').textContent = `${view.filteredCount} matching activities of ${view.totalCount} in this account and period.` +
+  $('filter-count').textContent = `${view.filteredCount} matching activities of ${view.totalCount} in this account ${searchesEveryDate() ? 'across every date' : 'and period'}.` +
     (sort === 'newest' ? '' : ` Sorted by ${SORT_LABELS[sort].toLowerCase()}.`);
   $('clear-activity-filters').hidden = !filtered;
   reviewButtons.clear(); decideButtons.clear();
@@ -1138,7 +1196,10 @@ function transactionRow(row) {
   description.append(node('strong', row.sourceDescription), metadata);
   const classification = node('td');
   const detailText = row.activityKind === 'transfer' ? transferPath(row) : categoryLabel(row.categoryId);
-  classification.append(node('span', label(row.activityKind), 'classification-badge'), node('small', detailText, 'transaction-detail'));
+  const detail = node('small', undefined, 'transaction-detail');
+  if (row.activityKind !== 'transfer' && row.categoryId) detail.append(categorySwatch(row.categoryId));
+  detail.append(node('span', detailText));
+  classification.append(node('span', label(row.activityKind), 'classification-badge'), detail);
   if (postingLabel(row)) classification.append(node('span', postingLabel(row), 'posting-state'));
   if (row.needsReview) classification.append(node('small', 'Needs review: ' + row.reviewReasons.map(reviewReason).join(', '), 'transaction-detail review-reasons'));
   if (row.reviewReasons.some(reason => INLINE_REASONS.has(reason)) && session.canEdit()) {
@@ -1167,8 +1228,9 @@ function transactionRow(row) {
   return tr;
 }
 
-// Inline review: type and category for a flagged row without leaving the list.
-// Amount, posting status and transfer links stay in the full transaction view.
+// Inline review: type and category for a flagged row without leaving the list,
+// and, for an unknown posting status, confirming it as posted on a date.
+// Amount corrections, other posting changes and transfer links stay in the full view.
 const quickControls = [];
 function quickTypes(row) {
   const sign = typeof row.amountText === 'string' ? (row.amountText.startsWith('-') ? -1 : /^0+(\.0+)?$/.test(row.amountText) ? 0 : 1) : 0;
@@ -1184,10 +1246,17 @@ function toggleQuickReview(activityId) {
 }
 function quickReviewRow(row) {
   quickControls.length = 0;
-  const types = quickTypes(row);
+  // A row that only needs its posting status confirmed may keep a type the quick list does not offer.
+  const unknownPosting = row.reviewReasons.includes('unknown-lifecycle');
+  // An unclassified row still needs a type, so it gets the quick types only.
+  const keepType = unknownPosting && row.activityKind !== 'unclassified' && !quickTypes(row).includes(row.activityKind);
+  const types = keepType ? [row.activityKind, ...quickTypes(row)] : quickTypes(row);
+  // The owner's Fidelity rule: a Fidelity row's Run Date is its posting date. Only the import source decides it.
+  const fidelity = unknownPosting && fidelityActivityIds(session.ledger).has(row.activityId);
   const draft = quickDrafts.get(row.activityId) ?? {
     type: types.includes(row.activityKind) ? row.activityKind : types[0],
-    category: row.categoryId ?? '', newCategory: '', newParent: '', transferAccount: row.transferAccountId ?? '', link: false, note: '', noteEdited: false, rule: false};
+    category: row.categoryId ?? '', newCategory: '', newParent: '', transferAccount: row.transferAccountId ?? '', link: false, note: '', noteEdited: false, rule: false,
+    posted: fidelity, postedDate: fidelity && isCalendarDate(row.effectiveDate) ? row.effectiveDate : ''};
   quickDrafts.set(row.activityId, draft);
   const tr = node('tr', undefined, 'quick-review'); tr.setAttribute('role', 'row');
   const td = node('td'); td.setAttribute('colspan', '5'); td.setAttribute('role', 'cell');
@@ -1196,7 +1265,10 @@ function quickReviewRow(row) {
   const elsewhere = row.reviewReasons.filter(reason => !INLINE_REASONS.has(reason));
   const fields = node('div', undefined, 'quick-fields');
   const typeLabel = node('label', 'Type'); const type = node('select'); type.id = 'quick-type';
-  for (const value of types) { const option = node('option', TYPE_LABELS[value]); option.value = value; type.append(option); }
+  for (const value of types) {
+    const option = node('option', keepType && value === row.activityKind ? `Keep: ${value === 'unclassified' ? 'not classified yet' : typeName(value)}` : TYPE_LABELS[value]);
+    option.value = value; type.append(option);
+  }
   type.value = draft.type; typeLabel.append(type);
   const categoryField = node('label', 'Category'); const category = node('select'); category.id = 'quick-category';
   categoryField.append(category);
@@ -1230,7 +1302,18 @@ function quickReviewRow(row) {
     candidate = key ? transferCandidates(session.ledger, row.activityId, key)[0] ?? null : null;
     if (candidate) linkText.textContent = `Link with ${candidate.sourceDescription} on ${candidate.effectiveDate} (${money(candidate.amountText, candidate.currency)})`;
   };
-  fields.append(typeLabel, accountField, linkField, categoryField, newField, parentField, noteField, ruleField);
+  // Posting: confirm an unknown status as posted, on a date the source does not give.
+  const postingField = node('fieldset', undefined, 'quick-posting'); postingField.hidden = !unknownPosting;
+  const postingLegend = node('legend', 'Posting status');
+  const postedField = node('label', undefined, 'checkbox-field'); const posted = node('input'); posted.type = 'checkbox'; posted.id = 'quick-posted'; posted.checked = draft.posted;
+  postedField.append(posted, node('span', 'Confirm as posted'));
+  const dateField = node('label', 'Posting date'); const postedDate = node('input'); postedDate.type = 'date'; postedDate.id = 'quick-posted-date'; postedDate.value = draft.postedDate;
+  dateField.append(postedDate);
+  const sameDay = node('button', `Use the transaction date, ${row.effectiveDate ?? 'unknown'}`, 'text-button'); sameDay.type = 'button'; sameDay.id = 'quick-posted-same';
+  const postingHelp = node('p', fidelity ? 'From a Fidelity export, which has no posting status: the Run Date is the posting date. The source row stays unchanged.'
+    : 'Confirm from the bank\'s evidence. Only posted transactions count in totals. The source dates stay unchanged.', 'field-help');
+  postingField.append(postingLegend, postedField, dateField, sameDay, postingHelp);
+  fields.append(typeLabel, accountField, linkField, categoryField, newField, parentField, postingField, noteField, ruleField);
   const help = node('p', '', 'field-help quick-help'); help.id = 'quick-help';
   const actions = node('div', undefined, 'quick-actions');
   const stage = node('button', 'Apply decision', 'primary-button'); stage.type = 'button'; stage.setAttribute('aria-describedby', 'quick-help');
@@ -1240,6 +1323,7 @@ function quickReviewRow(row) {
   // A transfer is never income or spending, so it takes no category.
   const choice = () => type.value === 'transfer' ? {categoryId:null, newCategory:null, text:''} : chosenCategory(category, newCategory, parent, directionFor(type.value));
   const linking = () => type.value === 'transfer' && Boolean(candidate) && link.checked;
+  const confirming = () => unknownPosting && posted.checked && isCalendarDate(postedDate.value);
   const changesCategory = next => Boolean(next.newCategory) || Boolean(next.categoryId && next.categoryId !== row.categoryId);
   const suggested = () => {
     const parts = [], next = choice();
@@ -1247,6 +1331,7 @@ function quickReviewRow(row) {
     if (changesCategory(next)) parts.push(`category set to ${next.newCategory ? 'new category ' + next.text : next.text} (was ${categoryName(row.categoryId)})`);
     if (type.value === 'transfer' && account.value && account.value !== (row.transferAccountId ?? '')) parts.push(`${moneyOut(row) ? 'to' : 'from'} ${accountName(account.value)}`);
     if (linking()) parts.push(`linked with ${candidate.sourceDescription} on ${candidate.effectiveDate}`);
+    if (confirming()) parts.push(`confirmed as posted on ${postedDate.value}${fidelity && postedDate.value === row.effectiveDate ? ' (the Fidelity Run Date)' : ''}`);
     if (!parts.length) return '';
     return `Reviewed in Activity: ${parts.join('; ')}.`;
   };
@@ -1260,33 +1345,38 @@ function quickReviewRow(row) {
     if (ruleField.hidden) rule.checked = false;
     categoryField.hidden = type.value === 'transfer';
     if (!draft.noteEdited) note.value = suggested();
-    Object.assign(draft, {type:type.value, category:category.value, newCategory:newCategory.value, newParent:parent.value, transferAccount:account.value, link:link.checked, note:note.value, rule:rule.checked});
+    Object.assign(draft, {type:type.value, category:category.value, newCategory:newCategory.value, newParent:parent.value, transferAccount:account.value, link:link.checked, note:note.value, rule:rule.checked,
+      posted:posted.checked, postedDate:postedDate.value});
+    dateField.hidden = sameDay.hidden = !posted.checked;
+    sameDay.hidden ||= !isCalendarDate(row.effectiveDate) || postedDate.value === row.effectiveDate;
     newField.hidden = parentField.hidden = categoryField.hidden || category.value !== NEW_CATEGORY;
     const needsCategory = type.value === 'refund' && !row.originalActivityId && !next.categoryId && !next.newCategory && !row.categoryId;
     const blocked = busy ? 'Wait for the current action to finish.' : !session.canEdit() ? 'Reopen an editable session before making a decision.'
       : needsCategory ? 'A refund without a linked purchase needs a category.' : category.value === NEW_CATEGORY && !next.newCategory ? 'Enter a category name.'
       : type.value === 'transfer' && !account.value ? 'Choose the account on the other side of this transfer.'
+      : unknownPosting && posted.checked && !isCalendarDate(postedDate.value) ? 'Enter the posting date.'
       : !suggested() ? 'Choose a different type or category.'
       : !note.value.trim() ? 'Add a short note for the history.' : '';
     stage.disabled = Boolean(blocked);
-    for (const control of [type, account, link, category, newCategory, parent, note, rule, cancel, full]) control.disabled = busy;
+    for (const control of [type, account, link, category, newCategory, parent, posted, postedDate, sameDay, note, rule, cancel, full]) control.disabled = busy;
     const after = elsewhere.length ? ` Still needs the full view: ${elsewhere.map(reviewReason).join(', ').toLowerCase()}.` : '';
     help.textContent = blocked || ('Nothing is saved until you choose Save. The note is filled in from your change; edit it to add your own reason.' + after);
   };
   quickControls.push(update);
   note.addEventListener('input', () => { draft.noteEdited = true; });
-  for (const control of [type, account, link, category, newCategory, parent, note, rule]) { control.addEventListener('input', update); control.addEventListener('change', update); }
+  for (const control of [type, account, link, category, newCategory, parent, posted, postedDate, note, rule]) { control.addEventListener('input', update); control.addEventListener('change', update); }
+  sameDay.addEventListener('click', () => { if (sameDay.disabled) return; postedDate.value = row.effectiveDate; update(); postedDate.focus?.(); });
   cancel.addEventListener('click', () => { quickDrafts.delete(row.activityId); toggleQuickReview(row.activityId); });
   full.addEventListener('click', () => { quickOpen = null; inspectActivity(row.activityId); });
   stage.addEventListener('click', () => {
     if (stage.disabled) return;
     const next = choice();
-    const ids = view.rows.filter(item => item.reviewReasons.some(reason => INLINE_REASONS.has(reason))).map(item => item.activityId);
+    const ids = listView.rows.filter(item => item.reviewReasons.some(reason => INLINE_REASONS.has(reason))).map(item => item.activityId);
     const following = ids[ids.indexOf(row.activityId) + 1] ?? null;
     return run('Applying the decision.', () => {
       session.quickClassify({activityId:row.activityId, activityKind:type.value, categoryId:next.categoryId === (row.categoryId ?? null) ? null : next.categoryId,
         newCategory:next.newCategory, transferAccountId:type.value === 'transfer' ? account.value || null : null,
-        linkActivityId:linking() ? candidate.activityId : null, rationale:note.value});
+        linkActivityId:linking() ? candidate.activityId : null, postedDate:confirming() ? postedDate.value : null, rationale:note.value});
       quickDrafts.delete(row.activityId); quickOpen = null;
       quickFocus = following ?? 'filter-count';
       if (rule.checked) { rulesPage.startFrom(row.activityId); return; }
@@ -1319,11 +1409,13 @@ function facetOption(container, set, {id, count}, text) {
     if (input.checked) set.add(id); else set.delete(id);
     listLimit = PAGE_ROWS; render();
   });
-  option.append(input, node('span', text, 'facet-option-label'), node('span', String(count), 'facet-option-count'));
+  option.append(input);
+  if (container === $('category-options') && id) option.append(categorySwatch(id));
+  option.append(node('span', text, 'facet-option-label'), node('span', String(count), 'facet-option-count'));
   container.append(option);
 }
 function renderFacets() {
-  const facets = view.facets;
+  const facets = listView.facets;
   $('type-options').replaceChildren(); $('category-options').replaceChildren();
   const typeIds = new Set(facets.types.map(item => item.id));
   for (const id of activityFilters.types) if (!typeIds.has(id)) facets.types.push({id, count:0});
@@ -1344,6 +1436,9 @@ function renderActiveFilters() {
   const chips = [];
   const query = $('transaction-search').value.trim();
   if (query) chips.push([`“${query}”`, 'search', () => { $('transaction-search').value = ''; }]);
+  const date = dateSearch(), amount = amountSearch();
+  if (date) chips.push([dateSearchText(date), 'date', () => { for (const id of ['date-filter-mode', 'date-filter-from', 'date-filter-to']) $(id).value = ''; }]);
+  if (amount) chips.push([amountSearchText(amount), 'amount', () => { for (const id of ['amount-filter-comparison', 'amount-filter-value', 'amount-filter-max']) $(id).value = ''; }]);
   for (const id of activityFilters.types) chips.push([TYPE_LABELS[id] ?? label(id), 'type', () => activityFilters.types.delete(id)]);
   for (const id of activityFilters.categories) chips.push([categoryLabel(id), 'category', () => activityFilters.categories.delete(id)]);
   if ($('review-only').checked) chips.push(['Needs review', 'status', () => { $('review-only').checked = false; }]);
@@ -1371,8 +1466,29 @@ function renderActiveFilters() {
   // Wide screens already show status chips inline; avoid an orphaned Clear all row.
   $('active-filters').dataset.statusOnly = String(chips.length > 0 && chips.every(([, kind]) => kind === 'status'));
 }
+const dateSearchText = ({from, to}) => from && from === to ? `On ${from}` : from && to ? `${from} to ${to}` : from ? `From ${from}` : `Through ${to}`;
+const amountSearchText = amount => amount.comparison === 'between' ? `${money(amount.amount, amount.currency)} to ${money(amount.maxAmount, amount.currency)}`
+  : `${{exactly:'Exactly', 'more-than':'More than', 'less-than':'Less than'}[amount.comparison]} ${money(amount.amount, amount.currency)}`;
+/** Show the inputs each choice needs, the currency only when the ledger has more than one, and the facet summaries. */
+function renderRangeFields() {
+  const mode = $('date-filter-mode').value, comparison = $('amount-filter-comparison').value;
+  $('date-filter-from-field').hidden = !mode; $('date-filter-to-field').hidden = mode !== 'between';
+  $('date-filter-from-label').textContent = mode === 'between' ? 'From' : 'Date';
+  const currencies = [...new Set(session.ledger.accounts.map(account => account.currency))].sort();
+  addOptions($('amount-filter-currency'), currencies.map(code => [code, code]), $('amount-filter-currency').value || currencies[0]);
+  $('amount-filter-value-field').hidden = !comparison; $('amount-filter-max-field').hidden = comparison !== 'between';
+  $('amount-filter-currency-field').hidden = !comparison || currencies.length < 2;
+  $('amount-filter-value-label').textContent = comparison === 'between' ? 'From' : 'Amount';
+  const date = dateSearch(), amount = amountSearch();
+  $('date-facet-summary').textContent = date ? dateSearchText(date) : '';
+  $('amount-facet-summary').textContent = amount ? amountSearchText(amount) : '';
+  $('date-filter-help').textContent = mode && !date ? 'Choose a date. For Between, the first date must not be after the second.'
+    : 'Searches every date in the account. Between includes both days; leave one empty for an open end.';
+  $('amount-filter-help').textContent = comparison && !amount ? 'Enter amounts such as 25 or 25.50. For Between, the first amount must not be more than the second.'
+    : 'The size of the amount, money in or out, in one currency. Between includes both amounts. Searches every date in the account.';
+}
 function closeFacetPanels() {
-  for (const id of ['type-facet-toggle', 'category-facet-toggle']) $(id).setAttribute('aria-expanded', 'false');
+  for (const id of ['type-facet-toggle', 'category-facet-toggle', 'date-facet-toggle', 'amount-facet-toggle']) $(id).setAttribute('aria-expanded', 'false');
   openFacet = null;
 }
 // Phones use one sheet for every filter; wider screens keep the controls inline.
@@ -1890,13 +2006,18 @@ for (const id of ['classification', 'category', 'category-new-name', 'category-n
 $('transfer-counterparty').addEventListener('change', refresh);
 $('transfer-link-rationale').addEventListener('input', refresh);
 for (const id of ['account-filter', 'month-filter', 'review-only', 'pending-only', 'activity-sort']) $(id).addEventListener('change', () => { if (!busy) { page = 0; listLimit = PAGE_ROWS; render(); } });
-for (const id of ['type-facet-toggle', 'category-facet-toggle']) $(id).addEventListener('click', () => {
+for (const id of RANGE_INPUTS) $(id).addEventListener(id.endsWith('-value') || id.endsWith('-max') ? 'input' : 'change', () => {
+  if (busy || !session.ledger) return;
+  listLimit = PAGE_ROWS; quickOpen = null; render();
+});
+for (const id of ['type-facet-toggle', 'category-facet-toggle', 'date-facet-toggle', 'amount-facet-toggle']) $(id).addEventListener('click', () => {
   if (busy) return;
   const open = openFacet !== id;
   closeFacetPanels();
   if (!open) return;
   $(id).setAttribute('aria-expanded', 'true'); openFacet = id;
-  $(id === 'type-facet-toggle' ? 'type-options' : 'category-options').children[0]?.children?.[0]?.focus?.();
+  ({'type-facet-toggle':() => $('type-options').children[0]?.children?.[0], 'category-facet-toggle':() => $('category-options').children[0]?.children?.[0],
+    'date-facet-toggle':() => $('date-filter-mode'), 'amount-facet-toggle':() => $('amount-filter-comparison')})[id]()?.focus?.();
 });
 // A facet panel closes on Escape or a press outside it, returning focus to its toggle.
 document.addEventListener('keydown', event => {
@@ -1917,11 +2038,11 @@ $('filter-sheet').addEventListener('click', event => { if (event.target === $('f
 $('clear-sheet-filters').addEventListener('click', () => { if (busy || !session.ledger) return; cancelSearch(); $('transaction-search').value = ''; resetActivityFilters(); render(); });
 window.matchMedia?.('(min-width: 761px)')?.addEventListener?.('change', event => { if (event.matches) closeFilterSheet(); });
 $('show-more').addEventListener('click', () => {
-  if (busy || !view?.hasMore) return;
-  const first = view.rows.length;
+  if (busy || !listView?.hasMore) return;
+  const first = listView.rows.length;
   listLimit += PAGE_ROWS; render();
   // Continue from the first newly shown row instead of jumping back to the top.
-  const nextRow = view.rows[first];
+  const nextRow = listView.rows[first];
   if (nextRow) reviewButtons.get(nextRow.activityId)?.focus();
 });
 $('transaction-search').addEventListener('input', scheduleSearch);
@@ -1958,7 +2079,8 @@ providerImportWorkflow = mountProviderImportWorkflow({
     render();
     refresh();
     const filed = session.lastImportFiledCount ? ` Rules filed ${plural(session.lastImportFiledCount, 'transaction')}.` : '';
-    announce(`Transactions imported.${filed} Review flagged rows, then choose Save when ready.`, 'success');
+    const posted = session.lastImportPostedCount ? ` ${plural(session.lastImportPostedCount, 'Fidelity row')} confirmed as posted on ${session.lastImportPostedCount === 1 ? 'its' : 'their'} Run Date.` : '';
+    announce(`Transactions imported.${filed}${posted} Review flagged rows, then choose Save when ready.`, 'success');
   }
 });
 historicalSummaryWorkflow = mountHistoricalMonthlySummaryWorkflow({
