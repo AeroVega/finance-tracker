@@ -8,6 +8,7 @@ import { applyPositionEvent } from './financial-position.mjs';
 import { applyPlanningEvents, budgetRemovals } from './planning.mjs';
 import { applyCategoryEvents } from './category-records.mjs';
 import { applyRuleEvents, ruleTargets, filingCommands } from './rule-records.mjs';
+import { fidelityPostingCommands } from './canonical-workspace-model.mjs';
 
 const same = (a, b) => canonicalizeJcs(a) === canonicalizeJcs(b);
 const fail = code => { throw Object.assign(new Error(code), { code }); };
@@ -80,18 +81,20 @@ export const workspaceDraftMethods = {
   },
 
   /** Inline review: one staged step that sets the type and, when it changes,
-   * the category. Both commands apply atomically, so a rejected category never
+   * the category, and can confirm an unknown posting status as posted on
+   * `postedDate`. Every command applies atomically, so a rejected category never
    * leaves a half-applied classification. The category is an ordinary category
-   * correction; it becomes a rule for later imports only when createRule is true. */
-  quickClassify({ activityId, activityKind, categoryId = null, rationale, createRule = false, newCategory = null, transferAccountId = null, linkActivityId = null }) {
+   * correction; it becomes a rule for later imports only when createRule is true.
+   * Keeping the current type, of any kind, adds no classification. */
+  quickClassify({ activityId, activityKind, categoryId = null, rationale, createRule = false, newCategory = null, transferAccountId = null, linkActivityId = null, postedDate = null }) {
     if (!this.canEdit()) fail('reopen-before-editing');
     if (typeof rationale !== 'string' || !rationale.trim()) fail('correction-rationale-required');
-    if (!['income', 'spending', 'transfer', 'refund'].includes(activityKind)) fail('unsupported-classification');
+    const current = getEffectiveActivities(this.ledger).find(activity => activity.activityId === activityId && activity.active);
+    if (!current) fail('unknown-activity');
+    if (activityKind !== current.activityKind && !['income', 'spending', 'transfer', 'refund'].includes(activityKind)) fail('unsupported-classification');
     let ledger;
     ({ ledger, categoryId } = this.withNewCategory(newCategory, categoryId));
     if (categoryId !== null && (typeof categoryId !== 'string' || !categoryId.trim())) fail('category-required');
-    const current = getEffectiveActivities(this.ledger).find(activity => activity.activityId === activityId && activity.active);
-    if (!current) fail('unknown-activity');
     const evidence = { rationale: rationale.trim() };
     const commands = [];
     // A classification event records its own category; carry the current one so
@@ -109,6 +112,10 @@ export const workspaceDraftMethods = {
       if (other.activityKind !== 'transfer') commands.push({ activityId: linkActivityId, type: 'classification', activityKind: 'transfer', categoryId: other.categoryId ?? null, commandId: crypto.randomUUID(), evidence: { ...evidence } });
       const outgoing = String(exactSignedDecimal(current)).startsWith('-') ? activityId : linkActivityId;
       commands.push({ activityId: outgoing, type: 'transfer-link', counterpartyActivityId: outgoing === activityId ? linkActivityId : activityId, commandId: crypto.randomUUID(), evidence: { ...evidence } });
+    }
+    // Confirming posted keeps the source dates; the event holds the confirmed posting date.
+    if (postedDate !== null) {
+      commands.push({ activityId, type: 'posting-status-correction', lifecycleStatus: 'posted', postedDate, commandId: crypto.randomUUID(), evidence: { ...evidence } });
     }
     if (!commands.length) return this.ledger;
     const next = applyFinancialEvents(ledger, commands);
@@ -211,11 +218,15 @@ export const workspaceDraftMethods = {
     }
     const addedRuns = proposal.imports.length - current.imports.length;
     if (addedRuns < 1 && retryRunIds.size < 1) fail('invalid-parsed-import');
-    // Rules file the new activities in the same staged step as the import.
+    // Rules file the new activities in the same staged step as the import, and
+    // the owner's Fidelity rule confirms a Fidelity row's Run Date as its posting date.
     const fresh = proposal.activities.slice(current.activities.length).map(activity => activity.activityId);
     const filing = fresh.length ? filingCommands(proposal, ruleTargets(proposal, { activityIds: fresh })) : [];
+    const posting = fresh.length ? fidelityPostingCommands(proposal, fresh) : [];
     this.lastImportFiledCount = new Set(filing.map(command => command.activityId)).size;
-    const next = filing.length ? applyFinancialEvents(proposal, filing.map(command => ({ ...command, commandId: crypto.randomUUID() }))) : structuredClone(proposal);
+    this.lastImportPostedCount = posting.length;
+    const commands = [...filing, ...posting];
+    const next = commands.length ? applyFinancialEvents(proposal, commands.map(command => ({ ...command, commandId: crypto.randomUUID() }))) : structuredClone(proposal);
     this.stageCheckpoint();
     this.ledger = next;
     this.updateDirty();

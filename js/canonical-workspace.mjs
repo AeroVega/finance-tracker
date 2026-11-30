@@ -5,7 +5,7 @@ import { createWorkspacePages } from './workspace-pages.mjs';
 import { createSyntheticFinancialPosition } from './synthetic-financial-position.mjs';
 import { planCashBalanceBackfill } from './financial-position.mjs';
 import { createWorkspacePersistenceController } from './workspace-persistence-controller.mjs';
-import { createWorkspaceViewReader, getWorkspaceActivity, transferCandidates } from './canonical-workspace-model.mjs';
+import { createWorkspaceViewReader, getWorkspaceActivity, transferCandidates, fidelityActivityIds } from './canonical-workspace-model.mjs';
 import { categoryCatalog } from './category-catalog.mjs';
 import { amountInput, validAmountCondition } from './rule-catalog.mjs';
 import { mountRulesPage } from './rules-page.mjs';
@@ -146,7 +146,7 @@ let listLimit = PAGE_ROWS, quickOpen = null, quickFocus = null, facetsInSheet = 
 const quickDrafts = new Map(), decideButtons = new Map();
 // The Categories and Rules pages own their state; they mount once the actions below exist.
 let categoriesPage = null, rulesPage = null, balanceCheckPage = null;
-const INLINE_REASONS = new Set(['unclassified-activity', 'classification-amount-conflict', 'unmatched-refund', 'deleted-category', 'transfer-account-missing', 'transfer-unmatched']);
+const INLINE_REASONS = new Set(['unclassified-activity', 'classification-amount-conflict', 'unmatched-refund', 'deleted-category', 'transfer-account-missing', 'transfer-unmatched', 'unknown-lifecycle']);
 // A transfer names the account on its other side: money out goes to it, money in comes from it.
 const accountName = id => session.ledger.accounts.find(account => account.accountId === id)?.displayName ?? 'Unknown account';
 const otherAccounts = activity => session.ledger.accounts.filter(account => account.accountId !== activity.accountId).map(account => [account.accountId, account.displayName]);
@@ -1177,8 +1177,9 @@ function transactionRow(row) {
   return tr;
 }
 
-// Inline review: type and category for a flagged row without leaving the list.
-// Amount, posting status and transfer links stay in the full transaction view.
+// Inline review: type and category for a flagged row without leaving the list,
+// and, for an unknown posting status, confirming it as posted on a date.
+// Amount corrections, other posting changes and transfer links stay in the full view.
 const quickControls = [];
 function quickTypes(row) {
   const sign = typeof row.amountText === 'string' ? (row.amountText.startsWith('-') ? -1 : /^0+(\.0+)?$/.test(row.amountText) ? 0 : 1) : 0;
@@ -1194,10 +1195,17 @@ function toggleQuickReview(activityId) {
 }
 function quickReviewRow(row) {
   quickControls.length = 0;
-  const types = quickTypes(row);
+  // A row that only needs its posting status confirmed may keep a type the quick list does not offer.
+  const unknownPosting = row.reviewReasons.includes('unknown-lifecycle');
+  // An unclassified row still needs a type, so it gets the quick types only.
+  const keepType = unknownPosting && row.activityKind !== 'unclassified' && !quickTypes(row).includes(row.activityKind);
+  const types = keepType ? [row.activityKind, ...quickTypes(row)] : quickTypes(row);
+  // The owner's Fidelity rule: a Fidelity row's Run Date is its posting date. Only the import source decides it.
+  const fidelity = unknownPosting && fidelityActivityIds(session.ledger).has(row.activityId);
   const draft = quickDrafts.get(row.activityId) ?? {
     type: types.includes(row.activityKind) ? row.activityKind : types[0],
-    category: row.categoryId ?? '', newCategory: '', newParent: '', transferAccount: row.transferAccountId ?? '', link: false, note: '', noteEdited: false, rule: false};
+    category: row.categoryId ?? '', newCategory: '', newParent: '', transferAccount: row.transferAccountId ?? '', link: false, note: '', noteEdited: false, rule: false,
+    posted: fidelity, postedDate: fidelity && isCalendarDate(row.effectiveDate) ? row.effectiveDate : ''};
   quickDrafts.set(row.activityId, draft);
   const tr = node('tr', undefined, 'quick-review'); tr.setAttribute('role', 'row');
   const td = node('td'); td.setAttribute('colspan', '5'); td.setAttribute('role', 'cell');
@@ -1206,7 +1214,10 @@ function quickReviewRow(row) {
   const elsewhere = row.reviewReasons.filter(reason => !INLINE_REASONS.has(reason));
   const fields = node('div', undefined, 'quick-fields');
   const typeLabel = node('label', 'Type'); const type = node('select'); type.id = 'quick-type';
-  for (const value of types) { const option = node('option', TYPE_LABELS[value]); option.value = value; type.append(option); }
+  for (const value of types) {
+    const option = node('option', keepType && value === row.activityKind ? `Keep: ${value === 'unclassified' ? 'not classified yet' : typeName(value)}` : TYPE_LABELS[value]);
+    option.value = value; type.append(option);
+  }
   type.value = draft.type; typeLabel.append(type);
   const categoryField = node('label', 'Category'); const category = node('select'); category.id = 'quick-category';
   categoryField.append(category);
@@ -1240,7 +1251,18 @@ function quickReviewRow(row) {
     candidate = key ? transferCandidates(session.ledger, row.activityId, key)[0] ?? null : null;
     if (candidate) linkText.textContent = `Link with ${candidate.sourceDescription} on ${candidate.effectiveDate} (${money(candidate.amountText, candidate.currency)})`;
   };
-  fields.append(typeLabel, accountField, linkField, categoryField, newField, parentField, noteField, ruleField);
+  // Posting: confirm an unknown status as posted, on a date the source does not give.
+  const postingField = node('fieldset', undefined, 'quick-posting'); postingField.hidden = !unknownPosting;
+  const postingLegend = node('legend', 'Posting status');
+  const postedField = node('label', undefined, 'checkbox-field'); const posted = node('input'); posted.type = 'checkbox'; posted.id = 'quick-posted'; posted.checked = draft.posted;
+  postedField.append(posted, node('span', 'Confirm as posted'));
+  const dateField = node('label', 'Posting date'); const postedDate = node('input'); postedDate.type = 'date'; postedDate.id = 'quick-posted-date'; postedDate.value = draft.postedDate;
+  dateField.append(postedDate);
+  const sameDay = node('button', `Use the transaction date, ${row.effectiveDate ?? 'unknown'}`, 'text-button'); sameDay.type = 'button'; sameDay.id = 'quick-posted-same';
+  const postingHelp = node('p', fidelity ? 'From a Fidelity export, which has no posting status: the Run Date is the posting date. The source row stays unchanged.'
+    : 'Confirm from the bank\'s evidence. Only posted transactions count in totals. The source dates stay unchanged.', 'field-help');
+  postingField.append(postingLegend, postedField, dateField, sameDay, postingHelp);
+  fields.append(typeLabel, accountField, linkField, categoryField, newField, parentField, postingField, noteField, ruleField);
   const help = node('p', '', 'field-help quick-help'); help.id = 'quick-help';
   const actions = node('div', undefined, 'quick-actions');
   const stage = node('button', 'Apply decision', 'primary-button'); stage.type = 'button'; stage.setAttribute('aria-describedby', 'quick-help');
@@ -1250,6 +1272,7 @@ function quickReviewRow(row) {
   // A transfer is never income or spending, so it takes no category.
   const choice = () => type.value === 'transfer' ? {categoryId:null, newCategory:null, text:''} : chosenCategory(category, newCategory, parent, directionFor(type.value));
   const linking = () => type.value === 'transfer' && Boolean(candidate) && link.checked;
+  const confirming = () => unknownPosting && posted.checked && isCalendarDate(postedDate.value);
   const changesCategory = next => Boolean(next.newCategory) || Boolean(next.categoryId && next.categoryId !== row.categoryId);
   const suggested = () => {
     const parts = [], next = choice();
@@ -1257,6 +1280,7 @@ function quickReviewRow(row) {
     if (changesCategory(next)) parts.push(`category set to ${next.newCategory ? 'new category ' + next.text : next.text} (was ${categoryName(row.categoryId)})`);
     if (type.value === 'transfer' && account.value && account.value !== (row.transferAccountId ?? '')) parts.push(`${moneyOut(row) ? 'to' : 'from'} ${accountName(account.value)}`);
     if (linking()) parts.push(`linked with ${candidate.sourceDescription} on ${candidate.effectiveDate}`);
+    if (confirming()) parts.push(`confirmed as posted on ${postedDate.value}${fidelity && postedDate.value === row.effectiveDate ? ' (the Fidelity Run Date)' : ''}`);
     if (!parts.length) return '';
     return `Reviewed in Activity: ${parts.join('; ')}.`;
   };
@@ -1270,22 +1294,27 @@ function quickReviewRow(row) {
     if (ruleField.hidden) rule.checked = false;
     categoryField.hidden = type.value === 'transfer';
     if (!draft.noteEdited) note.value = suggested();
-    Object.assign(draft, {type:type.value, category:category.value, newCategory:newCategory.value, newParent:parent.value, transferAccount:account.value, link:link.checked, note:note.value, rule:rule.checked});
+    Object.assign(draft, {type:type.value, category:category.value, newCategory:newCategory.value, newParent:parent.value, transferAccount:account.value, link:link.checked, note:note.value, rule:rule.checked,
+      posted:posted.checked, postedDate:postedDate.value});
+    dateField.hidden = sameDay.hidden = !posted.checked;
+    sameDay.hidden ||= !isCalendarDate(row.effectiveDate) || postedDate.value === row.effectiveDate;
     newField.hidden = parentField.hidden = categoryField.hidden || category.value !== NEW_CATEGORY;
     const needsCategory = type.value === 'refund' && !row.originalActivityId && !next.categoryId && !next.newCategory && !row.categoryId;
     const blocked = busy ? 'Wait for the current action to finish.' : !session.canEdit() ? 'Reopen an editable session before making a decision.'
       : needsCategory ? 'A refund without a linked purchase needs a category.' : category.value === NEW_CATEGORY && !next.newCategory ? 'Enter a category name.'
       : type.value === 'transfer' && !account.value ? 'Choose the account on the other side of this transfer.'
+      : unknownPosting && posted.checked && !isCalendarDate(postedDate.value) ? 'Enter the posting date.'
       : !suggested() ? 'Choose a different type or category.'
       : !note.value.trim() ? 'Add a short note for the history.' : '';
     stage.disabled = Boolean(blocked);
-    for (const control of [type, account, link, category, newCategory, parent, note, rule, cancel, full]) control.disabled = busy;
+    for (const control of [type, account, link, category, newCategory, parent, posted, postedDate, sameDay, note, rule, cancel, full]) control.disabled = busy;
     const after = elsewhere.length ? ` Still needs the full view: ${elsewhere.map(reviewReason).join(', ').toLowerCase()}.` : '';
     help.textContent = blocked || ('Nothing is saved until you choose Save. The note is filled in from your change; edit it to add your own reason.' + after);
   };
   quickControls.push(update);
   note.addEventListener('input', () => { draft.noteEdited = true; });
-  for (const control of [type, account, link, category, newCategory, parent, note, rule]) { control.addEventListener('input', update); control.addEventListener('change', update); }
+  for (const control of [type, account, link, category, newCategory, parent, posted, postedDate, note, rule]) { control.addEventListener('input', update); control.addEventListener('change', update); }
+  sameDay.addEventListener('click', () => { if (sameDay.disabled) return; postedDate.value = row.effectiveDate; update(); postedDate.focus?.(); });
   cancel.addEventListener('click', () => { quickDrafts.delete(row.activityId); toggleQuickReview(row.activityId); });
   full.addEventListener('click', () => { quickOpen = null; inspectActivity(row.activityId); });
   stage.addEventListener('click', () => {
@@ -1296,7 +1325,7 @@ function quickReviewRow(row) {
     return run('Applying the decision.', () => {
       session.quickClassify({activityId:row.activityId, activityKind:type.value, categoryId:next.categoryId === (row.categoryId ?? null) ? null : next.categoryId,
         newCategory:next.newCategory, transferAccountId:type.value === 'transfer' ? account.value || null : null,
-        linkActivityId:linking() ? candidate.activityId : null, rationale:note.value});
+        linkActivityId:linking() ? candidate.activityId : null, postedDate:confirming() ? postedDate.value : null, rationale:note.value});
       quickDrafts.delete(row.activityId); quickOpen = null;
       quickFocus = following ?? 'filter-count';
       if (rule.checked) { rulesPage.startFrom(row.activityId); return; }

@@ -473,6 +473,42 @@ export function transferCandidates(ledger, activityId, accountId) {
     .map(other => ({activityId:other.activityId, effectiveDate:other.effectiveDate, sourceDescription:other.sourceDescription, amountText:exactSignedDecimal(other), currency:other.currency}));
 }
 
+/** The parser format of a Fidelity Accounts History export, chosen from the file's exact header. */
+export const FIDELITY_FORMAT = 'fidelity-accounts-history-csv-v1';
+export const FIDELITY_POSTING_RATIONALE = 'Fidelity rule: a Fidelity export has no posting status, so its Run Date is the confirmed posting date.';
+const fidelityCache = new WeakMap();
+/**
+ * Activities known to come from a Fidelity export: every source row behind the
+ * activity was imported from a Fidelity Accounts History file. The parser
+ * picks that format from the file's exact header. A description, account name
+ * or amount never counts as evidence.
+ */
+export function fidelityActivityIds(ledger) {
+  if (fidelityCache.has(ledger)) return fidelityCache.get(ledger);
+  const formats = new Map(ledger.imports.map(run => [run.importRunId, run.sourceFormat]));
+  const verdicts = new Map();
+  for (const observation of ledger.observations) {
+    if (!observation.activityId) continue;
+    const fidelity = formats.get(observation.importRunId) === FIDELITY_FORMAT;
+    verdicts.set(observation.activityId, (verdicts.get(observation.activityId) ?? true) && fidelity);
+  }
+  const ids = new Set([...verdicts].filter(([, fidelity]) => fidelity).map(([id]) => id));
+  fidelityCache.set(ledger, ids);
+  return ids;
+}
+/**
+ * The owner's Fidelity rule: for each listed activity from a Fidelity export
+ * whose posting status is still unknown, confirm it as posted on its Run Date.
+ * The source row is unchanged; the event names the rule. Other providers get nothing.
+ */
+export function fidelityPostingCommands(ledger, activityIds) {
+  const fidelity = fidelityActivityIds(ledger), activities = effectiveById(ledger);
+  return activityIds.filter(id => fidelity.has(id)).map(id => activities.get(id))
+    .filter(activity => activity?.active && activity.lifecycleStatus === 'unknown' && isCalendarDate(activity.effectiveDate))
+    .map(activity => ({type:'posting-status-correction', activityId:activity.activityId, lifecycleStatus:'posted', postedDate:activity.effectiveDate,
+      evidence:{rationale:FIDELITY_POSTING_RATIONALE}}));
+}
+
 /** Fetch provenance only when an activity detail is opened. */
 export function getWorkspaceActivity(ledger, activityId) {
   const effective = getEffectiveActivities(ledger);

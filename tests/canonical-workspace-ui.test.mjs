@@ -1963,7 +1963,10 @@ test('inline decision stages type and category without leaving the list, then mo
   assert.equal(h.location.hash, '#transactions');
   assert.equal(h.observed.focused, h.get('quick-type'));
   assert.deepEqual(h.get('quick-type').children.map(option => option.value), ['spending', 'transfer'], 'money out offers only compatible types');
-  assert.match(h.get('quick-help').textContent, /Still needs the full view: posting status unknown/);
+  // The invented brokerage fee comes from a Fidelity export, so its Run Date is offered as the confirmed posting date.
+  assert.doesNotMatch(h.get('quick-help').textContent, /Still needs the full view/);
+  assert.equal(h.get('quick-posted').checked, true);
+  assert.equal(h.get('quick-posted-date').value, '2025-12-26');
   h.get('quick-category').value = '__new'; await h.get('quick-category').emit('change');
   const stage = findText(h.get('quick-review'), node => node.textContent === 'Apply decision');
   assert.equal(stage.disabled, true, 'a new category needs a name');
@@ -1975,18 +1978,18 @@ test('inline decision stages type and category without leaving the list, then mo
   const fee = getEffectiveActivities(h.modelSession.ledger).find(activity => activity.sourceDescription === 'INVENTED BROKERAGE FEE' && activity.effectiveDate === '2025-12-26');
   assert.equal(fee.activityKind, 'spending');
   assert.equal(fee.categoryId, 'brokerage-costs');
+  assert.deepEqual([fee.lifecycleStatus, fee.postedDate], ['posted', '2025-12-26'], 'the same step confirms the posting date');
+  assert.equal(h.modelSession.stagedHistory.length, 1, 'one undoable step');
   assert.equal(h.modelSession.dirty, true);
   assert.equal(h.state.writes, 0, 'staging never saves');
   assert.match(h.get('action-status').textContent, /Decision applied/);
   const secondDescription = text(second.children[1]);
   const nextRow = records(h).find(item => text(item.children[1]) === secondDescription);
   assert.equal(h.observed.focused, findText(nextRow, node => node.className === 'decide-button'));
-  // Posting status is still unknown, so the row stays in Needs review without an inline action.
+  // Classified and posted, the fee leaves Needs review.
   const unclassified = h.get('type-options').children.find(item => item.children[0].value === 'unclassified').children[0];
   unclassified.checked = false; await unclassified.emit('change');
-  const row = records(h).find(item => /INVENTED BROKERAGE FEE/.test(text(item)));
-  assert.match(text(row), /Posting status unknown/);
-  assert.equal(findText(row, node => node.className === 'decide-button'), null);
+  assert.equal(records(h).some(item => /INVENTED BROKERAGE FEE/.test(text(item)) && /2025-12-26/.test(text(item))), false);
 });
 
 test('Cancel closes an inline decision and discards its draft', async () => {
@@ -2026,7 +2029,9 @@ test('inline notes follow the change until edited, and Make a rule opens the rul
   const note = findText(panel, node => node.tagName === 'LABEL' && node.textContent === 'Note for the history').children[0];
   const ruleField = findText(panel, node => /quick-rule/.test(node.className || ''));
   const rule = ruleField.children[0];
-  assert.equal(note.value, 'Reviewed in Activity: classified as spending (was unclassified).');
+  assert.equal(note.value, 'Reviewed in Activity: classified as spending (was unclassified); confirmed as posted on 2025-12-26 (the Fidelity Run Date).');
+  await h.choose('quick-posted', false);
+  assert.equal(note.value, 'Reviewed in Activity: classified as spending (was unclassified).', 'the note follows the posting choice too');
   assert.equal(ruleField.hidden, false, 'a decision can become a rule');
   assert.equal(rule.checked, false, 'rules are opt-in');
   h.get('quick-category').value = 'fees-and-interest'; await h.get('quick-category').emit('change');
