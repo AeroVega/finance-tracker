@@ -267,6 +267,7 @@
           <fieldset class="rule-accounts-field"><legend>Accounts</legend><span class="field-help">Leave every box clear to match all accounts.</span><div id="rule-accounts" class="rule-accounts"></div></fieldset>
           <label for="rule-kind">Type<select id="rule-kind"><option value="spending">Spending</option><option value="income">Income</option><option value="transfer">Transfer</option><option value="refund">Refund</option></select></label>
           <label id="rule-transfer-account-field" for="rule-transfer-account" hidden>Other account<select id="rule-transfer-account"></select></label>
+          <fieldset class="rule-amount"><legend>Amount</legend><label for="rule-amount-comparison">Compare<select id="rule-amount-comparison"><option value="">Any amount</option><option value="exactly">Exactly</option><option value="more-than">More than</option><option value="less-than">Less than</option><option value="between">Between</option></select></label><label id="rule-amount-field" for="rule-amount" hidden><span id="rule-amount-label">Amount</span><input id="rule-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="25.00"></label><label id="rule-amount-max-field" for="rule-amount-max" hidden>To<input id="rule-amount-max" type="text" inputmode="decimal" autocomplete="off" placeholder="100.00"></label><label id="rule-amount-currency-field" for="rule-amount-currency" hidden>Currency<select id="rule-amount-currency"></select></label><span class="field-help">The size of the amount, money in or out. Between includes both amounts. Only transactions in this currency match; nothing is converted.</span></fieldset>
           <label id="rule-category-field" for="rule-category">Category<select id="rule-category"></select></label>
           <p id="rule-editor-matches" class="field-help" aria-live="polite"></p>
           <div class="category-actions"><button id="rule-save" class="primary-button" type="button" disabled>Save rule</button><button id="rule-cancel" class="text-button" type="button">Cancel</button></div>
@@ -276,6 +277,7 @@
           <ul id="rule-preview-list" class="rule-preview-list"></ul>
           <div class="category-actions"><button id="rule-apply" class="primary-button" type="button" disabled>Apply</button><button id="rule-preview-cancel" class="text-button" type="button">Cancel</button></div>
         </section>
+        <p id="rule-grip-help" class="visually-hidden">Drag the handle to move the rule, or focus it and press the up or down arrow, Home or End. A filter hides rules but never changes their order.</p>
         <ol id="rule-list" class="rule-list" aria-label="Rules, first to last"></ol>
         <p id="rule-empty" class="quiet-placeholder">No rules yet. Choose New rule, or tick Make a rule from this decision while reviewing.</p>
         <p id="rule-filter-empty" class="quiet-placeholder" hidden>No rules match these filters.</p>

@@ -519,7 +519,7 @@ const formStatuses = { 'rule-save':'rule-form-status', 'rule-apply':'rule-form-s
 const action = (id, message, callback) => $(id).addEventListener('click', () => {
   if (!$(id).disabled) return run(message, callback, formStatuses[id], id);
 });
-const pageContext = {$, node, document, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName, plural, money,
+const pageContext = {$, node, document, window, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName, plural, money,
   typeLabels:TYPE_LABELS, directionFor, fillParentSelect, undoOrSave:UNDO_OR_SAVE, currentMonth, getEffectiveActivities, exactSignedDecimal};
 categoriesPage = mountCategoriesPage(pageContext);
 rulesPage = mountRulesPage({...pageContext, showRulesPage:() => pages.go('rules')});

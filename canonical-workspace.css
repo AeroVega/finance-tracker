@@ -735,7 +735,25 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .rule-preview-list { display: grid; gap: var(--s1); max-height: 22rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .rule-list { display: grid; margin: 0 0 var(--s5); padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .rule-item { display: grid; gap: var(--s2); min-width: 0; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+#rule-list > .rule-item { grid-template-columns: 44px minmax(0, 1fr); gap: var(--s2); padding-right: var(--s1); }
+.rule-body { display: grid; gap: var(--s2); min-width: 0; }
 .rule-item .category-name { overflow-wrap: anywhere; }
+/* The drag handle: a 44px target that scrolling never steals while a finger drags it. */
+.rule-grip { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+.rule-grip::before { content: ""; width: 14px; height: 14px; background: radial-gradient(circle, currentColor 1.6px, transparent 2px) 0 0 / 7px 7px; }
+.rule-grip:hover:not(:disabled) { color: var(--text); background: var(--surface); }
+.rule-grip:disabled { cursor: default; opacity: .35; }
+.rule-item[data-dragging="true"] { opacity: .55; }
+.rule-item[data-dragging="true"] .rule-grip { cursor: grabbing; }
+.rule-item[data-drop="before"] { box-shadow: inset 0 2px 0 var(--accent); }
+.rule-item[data-drop="after"] { box-shadow: inset 0 -2px 0 var(--accent); }
+.rule-moves { display: flex; flex-wrap: wrap; gap: 0 var(--s1); }
+.rule-moves .text-button { min-height: 36px; padding: 6px var(--s2); font-size: var(--fs-xs); }
+.rule-amount { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--s2) var(--s3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.rule-amount legend { margin-bottom: var(--s1); color: var(--text-2); font-size: var(--fs-sm); font-weight: 550; }
+.rule-amount label { display: grid; gap: 6px; min-width: 0; color: var(--text-2); font-size: var(--fs-sm); font-weight: 550; }
+.rule-amount label[hidden] { display: none; }
+.rule-amount .field-help { grid-column: 1 / -1; }
 .rule-status { color: var(--text); }
 .legacy-rules h3 { margin-bottom: var(--s1); }
 .position-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--s4); align-items: end; }

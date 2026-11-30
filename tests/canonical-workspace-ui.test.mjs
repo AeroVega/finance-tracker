@@ -18,6 +18,7 @@ import {registerAccount, prepareCanonicalImport, applyReviewDecision, getEffecti
 import {exactSignedDecimal, isCalendarDate} from '../js/import-reconciliation.mjs';
 import {replayFixture, replayInput, replayRow} from './helpers/ledger-replay-fixtures.mjs';
 import {pageController, deferred} from './helpers/page-controller.mjs';
+import {ruleCatalog} from '../js/rule-catalog.mjs';
 const records = page => page.get('transaction-rows').children.filter(row => row.className === 'transaction-record');
 
 const recipe = await createSyntheticFinancialYear();
@@ -2413,7 +2414,7 @@ test('Rules can be searched and filtered without changing run order or positions
   assert.match(text(h.get('rule-list').children[0]), /2\. Description contains "Invented books"/);
   await h.choose('rules-account-filter', '');
 
-  const off = h.get('rule-list').children[0].children[1].children.find(button => button.textContent === 'Turn off');
+  const off = button(h.get('rule-list').children[0], 'Turn off');
   await off.click();
   await h.navigate('#categories');
   await button(categoryRow(h, 'spending', 'Rule filter category'), 'Delete').click();
@@ -2429,6 +2430,67 @@ test('Rules can be searched and filtered without changing run order or positions
   assert.equal(h.get('rule-list').children.length, 1);
   assert.match(text(h.get('rule-list').children[0]), /2\. Description contains "Invented books".*No transaction that needs review matches/);
   assert.equal(h.get('rule-filter-empty').hidden, true);
+});
+
+test('Rules move to the top or bottom of the full run order, even while a filter hides rules', async () => {
+  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#rules');
+  for (const contains of ['Invented alpha', 'Invented beta', 'Invented gamma', 'Invented delta']) {
+    await h.click('rule-new');
+    h.get('rule-contains').value = contains; await h.get('rule-contains').emit('input');
+    await h.click('rule-save');
+    if (!h.get('rule-preview').hidden) await h.click('rule-preview-cancel');
+  }
+  const order = () => ruleCatalog(h.modelSession.ledger).rules.map(rule => rule.descriptionContains);
+  const orders = () => h.modelSession.ledger.ruleEvents.filter(event => event.eventType === 'rule-order').length;
+  assert.equal(button(ruleRow(h, 1), 'Move to top').disabled, true, 'the first rule cannot move up');
+  assert.equal(button(ruleRow(h, 4), 'Move to bottom').disabled, true);
+  h.get('rules-search').value = 'gamma'; await h.get('rules-search').emit('input');
+  assert.equal(h.get('rule-list').children.length, 1);
+  assert.equal(button(ruleRow(h, 1), 'Move up').disabled, false, 'a filtered rule still moves past rules the filter hides');
+  await button(ruleRow(h, 1), 'Move to top').click();
+  assert.deepEqual(order(), ['Invented gamma', 'Invented alpha', 'Invented beta', 'Invented delta']);
+  assert.equal(orders(), 1, 'one move is one rule-order record');
+  assert.match(text(ruleRow(h, 1)).trim(), /^1\. Description contains "Invented gamma"/, 'the list keeps showing run positions');
+  assert.match(h.get('rule-form-status').textContent, /^Rule moved to position 1 of 4\./);
+  await button(ruleRow(h, 1), 'Move down').click();
+  assert.deepEqual(order(), ['Invented alpha', 'Invented gamma', 'Invented beta', 'Invented delta']);
+  // The handle moves from the keyboard too: End sends the rule to the bottom.
+  const grip = ruleRow(h, 1).children[0];
+  assert.equal(grip.className, 'rule-grip');
+  await grip.emit('keydown', {key:'End'});
+  assert.deepEqual(order(), ['Invented alpha', 'Invented beta', 'Invented delta', 'Invented gamma']);
+  assert.equal(orders(), 3);
+  assert.equal(h.observed.focused, h.get('rule-list').children[0].children[0], 'focus stays on the moved rule');
+  h.get('rules-search').value = ''; await h.get('rules-search').emit('input');
+  assert.deepEqual(h.get('rule-list').children.map(item => text(item).trim().match(/^\d+\. Description contains "([^"]+)"/)[1]), order(), 'unfiltered, the list is the run order');
+  await h.click('draft-undo');
+  assert.deepEqual(order(), ['Invented alpha', 'Invented gamma', 'Invented beta', 'Invented delta'], 'Undo reverses one move');
+});
+
+test('a rule with an amount condition shows it, and the editor needs a valid amount before saving', async () => {
+  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#rules');
+  await h.click('rule-new');
+  h.get('rule-contains').value = 'brokerage fee'; await h.get('rule-contains').emit('input');
+  assert.equal(h.get('rule-amount-field').hidden, true, 'any amount needs no amount field');
+  await h.choose('rule-amount-comparison', 'between');
+  assert.equal(h.get('rule-amount-max-field').hidden, false);
+  assert.equal(h.get('rule-amount-currency-field').hidden, true, 'one currency needs no currency choice');
+  assert.equal(h.get('rule-save').disabled, true, 'Between needs both amounts');
+  h.get('rule-amount').value = '$50'; await h.get('rule-amount').emit('input');
+  h.get('rule-amount-max').value = '5'; await h.get('rule-amount-max').emit('input');
+  assert.equal(h.get('rule-save').disabled, true, 'the first amount must not be more than the second');
+  assert.match(h.get('rule-editor-matches').textContent, /first amount must not be more than the second/);
+  h.get('rule-amount').value = '0'; await h.get('rule-amount').emit('input');
+  h.get('rule-amount-max').value = '1,000'; await h.get('rule-amount-max').emit('input');
+  assert.match(h.get('rule-editor-matches').textContent, /^Matches 12 transactions/);
+  await h.click('rule-save');
+  const [rule] = ruleCatalog(h.modelSession.ledger).rules;
+  assert.deepEqual(rule.amountCondition, {comparison:'between', currency:'USD', amount:'0', maxAmount:'1000'});
+  assert.match(text(ruleRow(h, 1)), /Description contains "brokerage fee", amount between \$0\.00 and \$1,000\.00/);
+  await button(ruleRow(h, 1), 'Turn off').click();
+  assert.deepEqual(ruleCatalog(h.modelSession.ledger).rules[0].amountCondition, rule.amountCondition, 'turning a rule off keeps its amount');
+  h.get('rules-search').value = 'between'; await h.get('rules-search').emit('input');
+  assert.equal(h.get('rule-list').children.length, 1, 'search includes the amount condition');
 });
 
 test('an inline transfer decision names the other account and links the matching row', async () => {

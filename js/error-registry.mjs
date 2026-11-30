@@ -19,6 +19,7 @@ const workspace = {
   'rule-text-required': 'Enter the text the description contains, up to 100 characters.',
   'invalid-rule-accounts': 'Choose accounts that exist in this database, or none for every account.',
   'invalid-rule-action': 'Choose a type for the rule. A category is optional.',
+  'invalid-rule-amount': 'Enter amounts such as 25 or 25.50, without a minus sign. For Between, the first amount must not be more than the second.',
   'unknown-rule': 'That rule no longer exists. Reload the Rules page.',
   'no-rule-matches': 'No transaction that needs review matches. Nothing was changed.',
   'invalid-transfer-account': 'Choose another imported account for this transfer. A linked transfer keeps the account of its other side.',
@@ -377,7 +378,7 @@ const codeGroups = {
     invalid-projection-exclusion planning-command-conflict unknown-planning-activity
     category-command-conflict category-has-subcategories category-name-required duplicate-category-name
     invalid-category-event invalid-category-events invalid-category-parent retired-category unknown-category
-    invalid-legacy-rule-retirement invalid-rule-accounts invalid-rule-action invalid-rule-event invalid-rule-events
+    invalid-legacy-rule-retirement invalid-rule-accounts invalid-rule-action invalid-rule-amount invalid-rule-event invalid-rule-events
     invalid-rule-order no-rule-matches rule-text-required unknown-rule invalid-transfer-account
     reconnect-required recovery-not-required release-before-preview reopen-before-editing
     seed-readback-mismatch statement-reconciliation-evidence-required synthetic-data-required
@@ -385,7 +386,7 @@ const codeGroups = {
     verified-draft-required verified-preview-required
   `,
 };
-const inputCodes = new Set(`rule-text-required category-required category-name-required duplicate-category-name correction-rationale-required transfer-link-rationale-required empty-export-confirmation-required import-coverage-conflict
+const inputCodes = new Set(`rule-text-required invalid-rule-amount category-required category-name-required duplicate-category-name correction-rationale-required transfer-link-rationale-required empty-export-confirmation-required import-coverage-conflict
  account-mapping-required coverage-dates-required coverage-order-invalid coverage-confirmation-required
  currency-required account-name-required distinct-account-required evidence-required review-rationale-required
  match-target-required`.split(/\s+/).filter(Boolean));
