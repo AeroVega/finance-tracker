@@ -10,10 +10,10 @@ export const monthEnd = month => { const [y, m] = month.split('-').map(Number); 
 const previousEnd = month => { const [y, m] = month.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1, 0)); return d.toISOString().slice(0, 10); };
 
 /**
- * accounts: [{key, type, institution, opening}]
+ * accounts: [{key, type, institution, opening, currency}]
  * coverage: {key: {month: endDate}}; a month listed imports [month-01, endDate].
- * rows: [{account, date, amount, kind, category, description, transferTo}]
- * reconcile: {key: [month, ...]} reconciles those months with derived balances.
+ * rows: [{account, date, postedDate, amount, kind, category, description, transferTo}]
+ * reconcile: {key: [month, ...]} reconciles those months with statement balances.
  */
 export function planningLedger({accounts, coverage, rows, reconcile = {}, now = '2026-11-20T12:00:00.000Z'}) {
   let n = 0;
@@ -21,7 +21,7 @@ export function planningLedger({accounts, coverage, rows, reconcile = {}, now = 
   let ledger = createLedger(options);
   const ids = {};
   for (const account of accounts) {
-    ledger = registerAccount(ledger, {institutionId:account.institution ?? 'sofi', displayName:`Invented ${account.key}`, currency:'USD', accountType:account.type}, options);
+    ledger = registerAccount(ledger, {institutionId:account.institution ?? 'sofi', displayName:`Invented ${account.key}`, currency:account.currency ?? 'USD', accountType:account.type}, options);
     ids[account.key] = ledger.accounts.at(-1).accountId;
   }
   const activityFor = new Map();
@@ -34,7 +34,7 @@ export function planningLedger({accounts, coverage, rows, reconcile = {}, now = 
         records:monthRows.map((row, i) => ({sourceAccountKey:'default', sourceFields:{Amount:row.amount, Row:`${account.key}-${month}-${i}`}, rowOrdinal:i + 1, physicalLine:i + 2,
           sourceDescription:row.description ?? `INVENTED ${row.category ?? row.kind} ${i}`.toUpperCase(),
           normalizedDescription:(row.description ?? `invented ${row.category ?? row.kind} ${i}`).toLowerCase(),
-          sourceAction:'Payment', sourceRecordId:null, amountText:row.amount, currency:'USD', effectiveDate:row.date, postedDate:row.date,
+          sourceAction:'Payment', sourceRecordId:null, amountText:row.amount, currency:account.currency ?? 'USD', effectiveDate:row.date, postedDate:row.postedDate ?? row.date,
           settlementDate:null, lifecycleStatus:'posted', valid:true, errorCode:null}))};
       ledger = prepareCanonicalImport(ledger, {syntheticOnly:true, parsed, accountMappings:{default:ids[account.key]},
         coverageByAccount:{[ids[account.key]]:{start:`${month}-01`, end, provenance:'user-confirmed'}}}, options).ledger;
