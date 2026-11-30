@@ -473,6 +473,57 @@ export function transferCandidates(ledger, activityId, accountId) {
     .map(other => ({activityId:other.activityId, effectiveDate:other.effectiveDate, sourceDescription:other.sourceDescription, amountText:exactSignedDecimal(other), currency:other.currency}));
 }
 
+/**
+ * Transfer suggestions across the whole ledger, every account and date. Two
+ * rows can pair when transferCandidates would offer each to the other: active
+ * and unlinked, a transfer or unclassified, different accounts, one currency,
+ * exactly opposite amounts, at most 7 days apart, and each named other
+ * account, if any, is the other row's. Beyond that, at least one side must
+ * already be a transfer, so a pair never rests on the amount alone.
+ *
+ * `pairs` are rows with exactly one possible partner, each the other's only
+ * one. `choices` lists each money-out row that has a partner but is not in a
+ * pair, with every possible partner, nearest date first, for a person to choose.
+ */
+export function transferMatches(ledger) {
+  const rows = [...effectiveById(ledger).values()].filter(activity => activity.active && !activity.transferGroupId &&
+    ['transfer', 'unclassified'].includes(activity.activityKind) && isCalendarDate(activity.effectiveDate) && exactSignedDecimal(activity) !== null);
+  const accounts = new Map(ledger.accounts.map(account => [account.accountId, account.displayName]));
+  const byAmount = new Map();
+  for (const row of rows) {
+    const key = `${row.currency}|${exactSignedDecimal(row)}`;
+    if (!byAmount.has(key)) byAmount.set(key, []);
+    byAmount.get(key).push(row);
+  }
+  const days = (a, b) => Math.abs(dayNumber(a.effectiveDate) - dayNumber(b.effectiveDate));
+  const partners = new Map(rows.map(row => [row.activityId, []]));
+  for (const out of rows) {
+    const amount = exactSignedDecimal(out);
+    if (!amount.startsWith('-') || /^-0+(\.0+)?$/.test(amount)) continue;
+    for (const into of byAmount.get(`${out.currency}|${amount.slice(1)}`) ?? []) {
+      if (into.accountId === out.accountId || days(out, into) > TRANSFER_MATCH_DAYS ||
+        (out.transferAccountId && out.transferAccountId !== into.accountId) || (into.transferAccountId && into.transferAccountId !== out.accountId) ||
+        (out.activityKind !== 'transfer' && into.activityKind !== 'transfer')) continue;
+      partners.get(out.activityId).push(into); partners.get(into.activityId).push(out);
+    }
+  }
+  const side = row => ({activityId:row.activityId, accountId:row.accountId, accountName:accounts.get(row.accountId), effectiveDate:row.effectiveDate,
+    sourceDescription:row.sourceDescription, amountText:exactSignedDecimal(row), currency:row.currency, activityKind:row.activityKind});
+  const pairs = [], choices = [];
+  for (const out of rows) {
+    const found = partners.get(out.activityId);
+    if (!found.length || !exactSignedDecimal(out).startsWith('-')) continue;
+    if (found.length === 1 && partners.get(found[0].activityId).length === 1) {
+      pairs.push({outgoing:side(out), incoming:side(found[0]), days:days(out, found[0])});
+    } else {
+      choices.push({outgoing:side(out), candidates:[...found].sort((a, b) => days(out, a) - days(out, b) || a.effectiveDate.localeCompare(b.effectiveDate) ||
+        a.activityId.localeCompare(b.activityId)).map(into => ({...side(into), days:days(out, into)}))});
+    }
+  }
+  const order = (a, b) => a.outgoing.effectiveDate.localeCompare(b.outgoing.effectiveDate) || a.outgoing.activityId.localeCompare(b.outgoing.activityId);
+  return {pairs:pairs.sort(order), choices:choices.sort(order)};
+}
+
 /** The parser format of a Fidelity Accounts History export, chosen from the file's exact header. */
 export const FIDELITY_FORMAT = 'fidelity-accounts-history-csv-v1';
 export const FIDELITY_POSTING_RATIONALE = 'Fidelity rule: a Fidelity export has no posting status, so its Run Date is the confirmed posting date.';

@@ -11,6 +11,7 @@ import { amountInput, validAmountCondition } from './rule-catalog.mjs';
 import { mountRulesPage } from './rules-page.mjs';
 import { mountCategoriesPage } from './categories-page.mjs';
 import { mountBalanceCheckPage } from './balance-check-page.mjs';
+import { mountTransferMatchPage } from './transfer-match-page.mjs';
 import { getEffectiveActivities, createLedger } from './canonical-import.mjs';
 import { RELEASE_PROFILE } from './release-profile.mjs';
 import { exactSignedDecimal, isCalendarDate } from './import-reconciliation.mjs';
@@ -145,7 +146,7 @@ const activityFilters = {types:new Set(), categories:new Set()};
 let listLimit = PAGE_ROWS, quickOpen = null, quickFocus = null, facetsInSheet = false, openFacet = null;
 const quickDrafts = new Map(), decideButtons = new Map();
 // The Categories and Rules pages own their state; they mount once the actions below exist.
-let categoriesPage = null, rulesPage = null, balanceCheckPage = null;
+let categoriesPage = null, rulesPage = null, balanceCheckPage = null, transferMatchPage = null;
 const INLINE_REASONS = new Set(['unclassified-activity', 'classification-amount-conflict', 'unmatched-refund', 'deleted-category', 'transfer-account-missing', 'transfer-unmatched', 'unknown-lifecycle']);
 // A transfer names the account on its other side: money out goes to it, money in comes from it.
 const accountName = id => session.ledger.accounts.find(account => account.accountId === id)?.displayName ?? 'Unknown account';
@@ -396,6 +397,7 @@ function refresh() {
   $('revert-all-changes').disabled = busy || !session.canRevertAll();
   categoriesPage?.refresh(editable);
   rulesPage?.refresh(editable);
+  transferMatchPage?.refresh(editable);
   $('link-transfer').disabled = busy || !editable || !selectedActivity || !$('transfer-counterparty').value || !$('transfer-link-rationale').value.trim();
   $('reopen-ledger').disabled = busy || !ready;
   $('release-ledger').disabled = busy || navigator.onLine === false || Boolean(releaseUnavailableReason());
@@ -552,6 +554,7 @@ const pageContext = {$, node, document, window, session, run, action, render, re
   typeLabels:TYPE_LABELS, directionFor, fillParentSelect, undoOrSave:UNDO_OR_SAVE, currentMonth, getEffectiveActivities, exactSignedDecimal};
 categoriesPage = mountCategoriesPage(pageContext);
 rulesPage = mountRulesPage({...pageContext, showRulesPage:() => pages.go('rules')});
+transferMatchPage = mountTransferMatchPage(pageContext);
 balanceCheckPage = mountBalanceCheckPage({...pageContext, dateLabel, openBalanceEditor:date => openBalanceEditor(date),
   openReview:(accountId, month) => openMonthInActivity(accountId, month, 'transactions'), openImport:() => pages.go('import')});
 function hasUnfinishedEvidence() {
@@ -590,7 +593,8 @@ function clearLoadedWorkspace() {
   for (const id of ['type-options', 'category-options', 'active-filter-chips']) $(id).replaceChildren();
   // An open inline decision belongs to the released ledger; its refresh must not outlive it.
   quickControls.length = 0;
-  categoriesPage.clear(); rulesPage.clear(); balanceCheckPage.clear();
+  categoriesPage.clear(); rulesPage.clear(); balanceCheckPage.clear(); transferMatchPage.clear();
+  $('transfer-match-open').hidden = true; $('transfer-match-count').textContent = '';
   // Facet labels can name a category or count records; they go with the ledger.
   for (const id of ['type-facet-summary', 'category-facet-summary', 'date-facet-summary', 'amount-facet-summary', 'review-facet-count', 'pending-facet-count', 'filter-badge']) $(id).textContent = '';
   for (const id of RANGE_INPUTS) $(id).value = '';
@@ -652,6 +656,8 @@ function render({ reset = false } = {}) {
   planningPage?.refresh(session.ledger, viewReader, view);
   categoriesPage.render();
   rulesPage.render();
+  transferMatchPage.render();
+  renderTransferMatchLink();
   const recent = homeView;
   homeButtons.clear(); $('recent-activities').replaceChildren();
   for (const row of recent.rows) {
@@ -1062,6 +1068,13 @@ function renderAccountHoldings(account) {
 }
 // Source review is part of the same in-memory draft and explicit-save path.
 // Pagination bounds DOM work without hiding the remaining source evidence.
+// Needs review offers Match transfers when any row has a suggested other side.
+function renderTransferMatchLink() {
+  const {pairs, choices} = transferMatchPage.counts(), total = pairs + choices;
+  $('transfer-match-open').hidden = !$('review-only').checked || !total;
+  $('transfer-match-count').textContent = String(pairs || choices);
+  $('transfer-match-open').setAttribute('aria-label', `Match transfers: ${[pairs ? plural(pairs, 'suggested pair') : '', choices ? `${choices} to choose` : ''].filter(Boolean).join(', ')}`);
+}
 function renderActivityList() {
   const view = listView;
   quickControls.length = 0;
@@ -2062,7 +2075,8 @@ providerImportWorkflow = mountProviderImportWorkflow({
     render();
     refresh();
     const filed = session.lastImportFiledCount ? ` Rules filed ${plural(session.lastImportFiledCount, 'transaction')}.` : '';
-    announce(`Transactions imported.${filed} Review flagged rows, then choose Save when ready.`, 'success');
+    const posted = session.lastImportPostedCount ? ` ${plural(session.lastImportPostedCount, 'Fidelity row')} confirmed as posted on ${session.lastImportPostedCount === 1 ? 'its' : 'their'} Run Date.` : '';
+    announce(`Transactions imported.${filed}${posted} Review flagged rows, then choose Save when ready.`, 'success');
   }
 });
 historicalSummaryWorkflow = mountHistoricalMonthlySummaryWorkflow({

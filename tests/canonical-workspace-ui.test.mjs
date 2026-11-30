@@ -2614,6 +2614,42 @@ test('an inline transfer decision names the other account and links the matching
   assert.notEqual(h.get('correction-type').value, 'category-correction');
 });
 
+test('Match transfers opens from Needs review, previews Link all, and links every pair as one undoable step', async () => {
+  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#transactions');
+  assert.equal(h.get('transfer-match-open').hidden, true, 'the button belongs to the Needs review list');
+  await h.choose('review-only', true);
+  assert.equal(h.get('transfer-match-open').hidden, false);
+  assert.equal(h.get('transfer-match-count').textContent, '36');
+  assert.equal(h.get('transfer-match-open').attributes['aria-label'], 'Match transfers: 36 suggested pairs');
+  await h.navigate('#transfers');
+  assert.equal(h.get('transfers').hidden, false);
+  assert.equal(h.get('transfer-pairs').children.length, 36);
+  const first = h.get('transfer-pairs').children[0];
+  assert.match(text(first), /INVENTED SAVINGS TRANSFER OUT.*Out of Invented .*2025-01-16.*-\$.*INVENTED SAVINGS TRANSFER IN.*Into Invented /, 'both sides of the pair are shown');
+  assert.equal(h.get('transfer-choices-section').hidden, true);
+  assert.equal(h.get('transfer-link-all').textContent, 'Link all (36)');
+  await h.click('transfer-link-all');
+  assert.equal(h.get('transfer-link-preview').hidden, false, 'Link all previews first');
+  assert.equal(h.get('transfer-preview-list').children.length, 36);
+  assert.equal(h.modelSession.stagedHistory.length, 0, 'the preview changes nothing');
+  await h.click('transfer-link-cancel');
+  assert.equal(h.get('transfer-link-preview').hidden, true);
+  await h.click('transfer-link-all');
+  assert.equal(h.get('transfer-link-confirm').textContent, 'Link 36 pairs');
+  await h.click('transfer-link-confirm');
+  assert.equal(h.modelSession.stagedHistory.length, 1, 'one undoable step');
+  assert.match(h.get('transfer-form-status').textContent, /^36 transfer pairs linked\. Choose Undo/);
+  assert.equal(h.get('transfer-pairs').children.length, 0);
+  assert.equal(h.get('transfer-empty').hidden, false);
+  assert.equal(h.state.writes, 0, 'saving stays separate');
+  await h.click('draft-undo');
+  assert.equal(h.get('transfer-pairs').children.length, 36, 'Undo brings every pair back');
+  // One pair links by itself.
+  await findText(h.get('transfer-pairs').children[0], node => node.tagName === 'BUTTON' && node.textContent === 'Link').click();
+  assert.equal(h.get('transfer-pairs').children.length, 35);
+  assert.equal(h.modelSession.stagedHistory.length, 1);
+});
+
 test('release with an inline decision open clears it without a failure', async () => {
   const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', ''); await h.navigate('#transactions');
   await h.choose('review-only', true);

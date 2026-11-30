@@ -68,6 +68,7 @@ export const DIAGNOSTIC_FILES = Object.freeze([
   "js/synthetic-financial-position.mjs",
   "js/synthetic-financial-year.mjs",
   "js/transaction-protocol.mjs",
+  "js/transfer-match-page.mjs",
   "js/utf8-length.mjs",
   "js/persistence-data-class.mjs",
   "js/release-profile.mjs",

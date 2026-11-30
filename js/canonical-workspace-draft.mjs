@@ -8,7 +8,7 @@ import { applyPositionEvent } from './financial-position.mjs';
 import { applyPlanningEvents, budgetRemovals } from './planning.mjs';
 import { applyCategoryEvents } from './category-records.mjs';
 import { applyRuleEvents, ruleTargets, filingCommands } from './rule-records.mjs';
-import { fidelityPostingCommands } from './canonical-workspace-model.mjs';
+import { fidelityPostingCommands, transferMatches } from './canonical-workspace-model.mjs';
 
 const same = (a, b) => canonicalizeJcs(a) === canonicalizeJcs(b);
 const fail = code => { throw Object.assign(new Error(code), { code }); };
@@ -139,6 +139,38 @@ export const workspaceDraftMethods = {
     this.ledger = next;
     this.updateDirty();
     return this.ledger;
+  },
+
+  /**
+   * Match transfers: link each chosen pair of rows as one undoable step. Every
+   * pair must still be a suggestion for the current ledger, and no row may be
+   * in two pairs. An unclassified side becomes a transfer first, then the
+   * money-out side links to the money-in side, as the inline decision does.
+   */
+  linkTransfers(pairs) {
+    if (!this.canEdit()) fail('reopen-before-editing');
+    if (!Array.isArray(pairs) || !pairs.length) appFail('transfer-pair-unavailable');
+    const {pairs: suggested, choices} = transferMatches(this.ledger);
+    const offered = new Map([...suggested.map(pair => [pair.outgoing.activityId, [pair.incoming]]),
+      ...choices.map(choice => [choice.outgoing.activityId, choice.candidates])]);
+    const outgoing = new Map([...suggested.map(pair => [pair.outgoing.activityId, pair.outgoing]), ...choices.map(choice => [choice.outgoing.activityId, choice.outgoing])]);
+    const used = new Set(), commands = [];
+    for (const { outgoingActivityId, incomingActivityId } of pairs) {
+      const out = outgoing.get(outgoingActivityId), into = offered.get(outgoingActivityId)?.find(item => item.activityId === incomingActivityId);
+      if (!out || !into || used.has(out.activityId) || used.has(into.activityId)) appFail('transfer-pair-unavailable');
+      used.add(out.activityId); used.add(into.activityId);
+      const days = Math.abs(Date.parse(out.effectiveDate) - Date.parse(into.effectiveDate)) / 86400000;
+      const evidence = { rationale: `Linked in Match transfers: opposite amounts in two accounts, ${days === 1 ? '1 day' : `${days} days`} apart.` };
+      for (const row of [out, into]) {
+        if (row.activityKind !== 'transfer') commands.push({ activityId: row.activityId, type: 'classification', activityKind: 'transfer', categoryId: null, commandId: crypto.randomUUID(), evidence: { ...evidence } });
+      }
+      commands.push({ activityId: out.activityId, type: 'transfer-link', counterpartyActivityId: into.activityId, commandId: crypto.randomUUID(), evidence: { ...evidence } });
+    }
+    const next = applyFinancialEvents(this.ledger, commands);
+    this.stageCheckpoint();
+    this.ledger = next;
+    this.updateDirty();
+    return pairs.length;
   },
 
   reviewSource({ observationId, action, activityId = null, rationale, currency = null }) {
@@ -369,7 +401,7 @@ export const workspaceDraftMethods = {
 };
 
 export const workspaceDraftCommands = Object.freeze([
-	'preview', 'correct', 'quickClassify', 'linkTransfer', 'reviewSource', 'reverseSourceReview',
+	'preview', 'correct', 'quickClassify', 'linkTransfer', 'linkTransfers', 'reviewSource', 'reverseSourceReview',
 	'stageCanonicalImport', 'stageHistoricalSummaries', 'stageHistoricalReconciliation',
 	'addAccount', 'recordPosition', 'recordPositions', 'manageCategories', 'manageRules', 'applyRules', 'recordPlanning',
 	'undoLastStagedChange', 'revertAllStagedChanges'

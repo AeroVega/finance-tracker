@@ -8,6 +8,7 @@ const pages = {
   reconciliation: {title:'Statement check', description:'Check an investment or loan month against its statement.', group:'position', period:true},
   categories: {title:'Categories', description:'Add, rename, nest and delete the categories you file transactions under.', group:'transactions'},
   rules: {title:'Rules', description:'File transactions that need review by their description, first rule first.', group:'transactions'},
+  transfers: {title:'Match transfers', description:'Link both sides of transfers between your accounts.', group:'transactions'},
   'activity-detail': {title:'Transaction', description:'Inspect the evidence before making a change.', group:'transactions'},
   position: {title:'Accounts', description:'Is every account current? Dated balances and 12 months of coverage.', group:'position', date:true},
   // On phones one account's detail replaces the list. Wider screens show both in
