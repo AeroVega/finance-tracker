@@ -798,6 +798,23 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .rule-status { color: var(--text); }
 .legacy-rules h3 { margin-bottom: var(--s1); }
 
+/* Workbook history: one section per year, each month a disclosure. */
+.history-years { display: grid; gap: var(--s5); margin-top: var(--s3); }
+.history-year h3 { margin-bottom: var(--s2); }
+.history-months { display: grid; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.history-month { border-bottom: 1px solid var(--line); }
+.history-month summary { display: grid; grid-template-columns: minmax(7rem, auto) minmax(0, 1fr) auto; align-items: center; gap: var(--s1) var(--s3); min-height: 44px; padding: var(--s2) 0; cursor: pointer; }
+.history-figures { color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.history-source { color: var(--muted); font-size: var(--fs-xs); }
+@media (max-width: 560px) { .history-month summary { grid-template-columns: minmax(0, 1fr) auto; } .history-figures { grid-column: 1 / -1; grid-row: 2; } }
+.history-month-body { display: grid; gap: var(--s2); padding: 0 0 var(--s3); }
+.history-month-body h4 { color: var(--text-2); font-size: var(--fs-sm); }
+.history-breakdown { display: grid; gap: 2px; max-width: 32rem; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.history-breakdown li { display: flex; justify-content: space-between; gap: var(--s3); }
+.history-amount { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.history-provenance { color: var(--muted); font-size: var(--fs-xs); }
+#workbook-history-empty[hidden] { display: none; }
+
 /* Match transfers: each suggestion shows both sides, out above in. */
 .transfer-match-open { margin-top: var(--s3); }
 .transfer-match-open[hidden] { display: none; }

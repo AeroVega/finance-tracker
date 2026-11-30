@@ -8,6 +8,7 @@ const pages = {
   reconciliation: {title:'Statement check', description:'Check an investment or loan month against its statement.', group:'position', period:true},
   categories: {title:'Categories', description:'Add, rename, nest and delete the categories you file transactions under.', group:'transactions'},
   rules: {title:'Rules', description:'File transactions that need review by their description, first rule first.', group:'transactions'},
+  history: {title:'Workbook history', description:'Monthly totals from the old workbook, kept apart from imported transactions.', group:'transactions'},
   transfers: {title:'Match transfers', description:'Link both sides of transfers between your accounts.', group:'transactions'},
   'activity-detail': {title:'Transaction', description:'Inspect the evidence before making a change.', group:'transactions'},
   position: {title:'Accounts', description:'Is every account current? Dated balances and 12 months of coverage.', group:'position', date:true},
@@ -19,7 +20,7 @@ const pages = {
   migration: {title:'History migration', description:'Move the old workbook’s monthly history in, one year at a time.', group:'storage'}
 };
 const primary = ['overview', 'transactions', 'position', 'planning', 'storage'];
-const secondary = {transactions:['transactions', 'categories', 'rules']};
+const secondary = {transactions:['transactions', 'categories', 'rules', 'history']};
 // Retired page names that still resolve, so saved links and history keep working.
 // #review opens Activity with the Needs review filter on; #holdings opens an
 // investment account's detail, where holdings now live.

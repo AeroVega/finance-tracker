@@ -12,6 +12,7 @@ import { mountRulesPage } from './rules-page.mjs';
 import { mountCategoriesPage } from './categories-page.mjs';
 import { mountBalanceCheckPage } from './balance-check-page.mjs';
 import { mountTransferMatchPage } from './transfer-match-page.mjs';
+import { mountWorkbookHistoryPage } from './workbook-history-page.mjs';
 import { getEffectiveActivities, createLedger } from './canonical-import.mjs';
 import { RELEASE_PROFILE } from './release-profile.mjs';
 import { exactSignedDecimal, isCalendarDate } from './import-reconciliation.mjs';
@@ -146,7 +147,7 @@ const activityFilters = {types:new Set(), categories:new Set()};
 let listLimit = PAGE_ROWS, quickOpen = null, quickFocus = null, facetsInSheet = false, openFacet = null;
 const quickDrafts = new Map(), decideButtons = new Map();
 // The Categories and Rules pages own their state; they mount once the actions below exist.
-let categoriesPage = null, rulesPage = null, balanceCheckPage = null, transferMatchPage = null;
+let categoriesPage = null, rulesPage = null, balanceCheckPage = null, transferMatchPage = null, workbookHistoryPage = null;
 const INLINE_REASONS = new Set(['unclassified-activity', 'classification-amount-conflict', 'unmatched-refund', 'deleted-category', 'transfer-account-missing', 'transfer-unmatched', 'unknown-lifecycle']);
 // A transfer names the account on its other side: money out goes to it, money in comes from it.
 const accountName = id => session.ledger.accounts.find(account => account.accountId === id)?.displayName ?? 'Unknown account';
@@ -555,6 +556,7 @@ const pageContext = {$, node, document, window, session, run, action, render, re
 categoriesPage = mountCategoriesPage(pageContext);
 rulesPage = mountRulesPage({...pageContext, showRulesPage:() => pages.go('rules')});
 transferMatchPage = mountTransferMatchPage(pageContext);
+workbookHistoryPage = mountWorkbookHistoryPage(pageContext);
 balanceCheckPage = mountBalanceCheckPage({...pageContext, dateLabel, openBalanceEditor:date => openBalanceEditor(date),
   openReview:(accountId, month) => openMonthInActivity(accountId, month, 'transactions'), openImport:() => pages.go('import')});
 function hasUnfinishedEvidence() {
@@ -593,7 +595,8 @@ function clearLoadedWorkspace() {
   for (const id of ['type-options', 'category-options', 'active-filter-chips']) $(id).replaceChildren();
   // An open inline decision belongs to the released ledger; its refresh must not outlive it.
   quickControls.length = 0;
-  categoriesPage.clear(); rulesPage.clear(); balanceCheckPage.clear(); transferMatchPage.clear();
+  categoriesPage.clear(); rulesPage.clear(); balanceCheckPage.clear(); transferMatchPage.clear(); workbookHistoryPage.clear();
+  $('sub-history').hidden = true;
   $('transfer-match-open').hidden = true; $('transfer-match-count').textContent = '';
   // Facet labels can name a category or count records; they go with the ledger.
   for (const id of ['type-facet-summary', 'category-facet-summary', 'date-facet-summary', 'amount-facet-summary', 'review-facet-count', 'pending-facet-count', 'filter-badge']) $(id).textContent = '';
@@ -658,6 +661,9 @@ function render({ reset = false } = {}) {
   rulesPage.render();
   transferMatchPage.render();
   renderTransferMatchLink();
+  // Workbook months are a separate source, so the view is offered only when the ledger has some.
+  $('sub-history').hidden = !workbookHistoryPage.available();
+  workbookHistoryPage.render();
   const recent = homeView;
   homeButtons.clear(); $('recent-activities').replaceChildren();
   for (const row of recent.rows) {

@@ -53,7 +53,7 @@
 
       <p id="action-status" class="action-status" role="status" aria-live="polite" aria-atomic="true"></p>
 
-      <nav id="activity-navigation" class="page-switcher" aria-label="Activity views" hidden><a id="sub-transactions" href="#transactions">Transactions</a><a id="sub-categories" href="#categories">Categories</a><a id="sub-rules" href="#rules">Rules</a></nav>
+      <nav id="activity-navigation" class="page-switcher" aria-label="Activity views" hidden><a id="sub-transactions" href="#transactions">Transactions</a><a id="sub-categories" href="#categories">Categories</a><a id="sub-rules" href="#rules">Rules</a><a id="sub-history" href="#history" hidden>Workbook</a></nav>
 
       <div class="scope-bar">
         <div id="month-scope" class="period-bar" hidden>
@@ -308,6 +308,15 @@
           <p class="field-help">Each one sets a category for one exact description in one account. Edit turns it into a rule you can widen. Delete stops it for later imports.</p>
           <ul id="legacy-rule-list" class="rule-list"></ul>
         </section>
+      </section>
+
+      <section class="workspace-page" id="history" hidden aria-labelledby="history-page-heading">
+        <h2 id="history-page-heading" class="visually-hidden">Workbook history</h2>
+        <p class="lede">Monthly totals moved in from the old workbook. They are month summaries, not transactions: Home's trend and Planning use them, and the Activity list never shows them. Transactions imported from CSV files are in <a href="#transactions">Activity</a>.</p>
+        <p id="workbook-history-summary" class="block-meta"></p>
+        <p id="workbook-history-status" class="status-message" role="status" aria-live="polite"></p>
+        <div id="workbook-history-years" class="history-years"></div>
+        <p id="workbook-history-empty" class="quiet-placeholder">No workbook months in this database. Type them in on the <a href="#migration">History migration</a> page.</p>
       </section>
 
       <section class="workspace-page" id="transfers" hidden aria-labelledby="transfers-page-heading">

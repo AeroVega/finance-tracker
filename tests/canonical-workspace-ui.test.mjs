@@ -2650,6 +2650,35 @@ test('Match transfers opens from Needs review, previews Link all, and links ever
   assert.equal(h.modelSession.stagedHistory.length, 1);
 });
 
+test('Workbook history lists migrated months apart from imported transactions, without changing either', async () => {
+  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#transactions'); await h.choose('month-filter', '');
+  assert.equal(h.get('sub-history').hidden, true, 'no workbook months, no Workbook view');
+  const transactions = h.modelSession.ledger.activities.length, rows = h.get('filter-count').textContent;
+  const fixture = JSON.parse(await readFile(new URL('../fixtures/historical-monthly-summary.synthetic.json', import.meta.url), 'utf8'));
+  h.modelSession.stageHistoricalSummaries({expectedLedger:h.modelSession.ledger, input:fixture,
+    decisions:fixture.records.map((_, recordIndex) => ({recordIndex, action:'accept', reason:'Invented review'}))});
+  await h.choose('month-filter', '2025-01'); await h.choose('month-filter', '');
+  assert.equal(h.get('sub-history').hidden, false);
+  assert.equal(h.modelSession.ledger.activities.length, transactions, 'migrated months add no transactions');
+  assert.equal(h.get('filter-count').textContent, rows, 'the Activity list is unchanged');
+  assert.equal(records(h).some(row => /Invented living|Invented contract work/.test(text(row))), false);
+  await h.navigate('#history');
+  assert.equal(h.get('activity-navigation').hidden, false, 'Workbook history is an Activity view');
+  await h.until(() => h.get('workbook-history-years').children.length > 0);
+  assert.equal(h.get('workbook-history-summary').textContent, '2 months from the old workbook, January 2023 to March 2023.');
+  const january = findText(h.get('workbook-history-years'), node => node.tagName === 'LI' && /January 2023/.test(text(node)));
+  assert.match(text(january), /In \$1,000\.00 · Out \$600\.00/);
+  assert.match(text(january), /Workbook totals/);
+  assert.match(text(january), /Money out by category .*Invented living .*\$600\.00/);
+  assert.match(text(january), /Net worth at the end of the month: \$25,000\.00/);
+  assert.match(text(january), /Reviewed from a history file/);
+  assert.equal(h.get('workbook-history-empty').hidden, true);
+  assert.equal(h.state.writes, 0);
+  await h.click('draft-undo');
+  await h.navigate('#transactions');
+  assert.equal(h.get('sub-history').hidden, true, 'undo removes the months and the view');
+});
+
 test('release with an inline decision open clears it without a failure', async () => {
   const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', ''); await h.navigate('#transactions');
   await h.choose('review-only', true);
