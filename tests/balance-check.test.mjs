@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {applyPositionEvent, buildAccountMonthCoverage, planCashBalanceBackfill} from '../js/financial-position.mjs';
+import {applyPositionEvent, buildAccountMonthCoverage, buildFinancialPosition, planCashBalanceBackfill} from '../js/financial-position.mjs';
 import {buildBalanceChecks, coverageIntervals, uncoveredRanges} from '../js/balance-check.mjs';
 import {planningLedger} from './helpers/planning-fixture.mjs';
 
@@ -149,4 +149,54 @@ test('investment accounts have no balance checks', () => {
   const result = buildBalanceChecks(fixture.ledger, fixture.ids.brokerage);
   assert.equal(result.supported, false);
   assert.deepEqual(result.checks, []);
+});
+
+test('saved reconciliation cannot complete a month using contradictory quiet evidence', () => {
+  const fixture = checking({coverage:{...ends, '2026-02':'2026-02-25'}});
+  const opening = balance(fixture, '2026-01-31', '1000.00');
+  const closing = balance(fixture, '2026-02-28', '2249.75');
+  record(fixture, {type:'reconciliation', month:'2026-02', openingBalanceEventId:opening.eventId,
+    closingBalanceEventId:closing.eventId, source:{kind:'statement', reference:'Invented statement'}});
+  assert.equal(state(fixture, '2026-02').complete, false);
+  const wrong = record(fixture, {type:'quiet-period', start:'2026-02-12', end:'2026-02-28', source:{kind:'manual', reference:'Invented claim'}});
+  assert.equal(state(fixture, '2026-02').complete, false);
+  assert.ok(state(fixture, '2026-02').reasons.includes('quiet-period-contradicted'));
+  assert.equal(planCashBalanceBackfill(fixture.ledger, {accountId:fixture.ids.checking,anchorEventId:opening.eventId}).reason,
+    'backfill-quiet-period-contradicted');
+  record(fixture, {type:'quiet-period-withdrawal', quietPeriodEventId:wrong.eventId, reason:'Invented correction'});
+  record(fixture, {type:'quiet-period', start:'2026-02-26', end:'2026-02-28', source:{kind:'manual', reference:'Invented claim'}});
+  assert.equal(state(fixture, '2026-02').checkedBy, 'reconciliation');
+});
+
+test('withdrawing quiet coverage stales only estimates that lose required coverage', () => {
+  const fixture = checking({coverage:{...ends, '2026-02':'2026-02-25'}});
+  const quiet = record(fixture, {type:'quiet-period', start:'2026-02-26', end:'2026-02-28', source:{kind:'manual', reference:'Invented claim'}});
+  const redundant = record(fixture, {type:'quiet-period', start:'2026-03-20', end:'2026-03-21', source:{kind:'manual', reference:'Invented redundant claim'}});
+  const anchor = balance(fixture, '2026-03-15', '10000.00');
+  const plan = planCashBalanceBackfill(fixture.ledger, {accountId:fixture.ids.checking, anchorEventId:anchor.eventId, idFactory:() => `00000000-0000-4000-a000-${String(++n).padStart(12, '0')}`});
+  for (const command of plan.commands) fixture.ledger = applyPositionEvent(fixture.ledger, command, fixture.options);
+  const reasonsAt = asOf => buildFinancialPosition(fixture.ledger, {asOf}).accounts[0].reasons;
+  assert.ok(reasonsAt('2026-01-31').includes('provisional-balance'));
+  record(fixture, {type:'quiet-period-withdrawal', quietPeriodEventId:redundant.eventId, reason:'Invented correction'});
+  assert.ok(reasonsAt('2026-01-31').includes('provisional-balance'));
+  record(fixture, {type:'quiet-period-withdrawal', quietPeriodEventId:quiet.eventId, reason:'Invented correction'});
+  assert.ok(reasonsAt('2026-01-31').includes('stale-derived-balance'));
+  assert.ok(reasonsAt('2026-04-30').includes('provisional-balance'));
+});
+
+test('an independent check can complete a month without deleting obsolete estimate reconciliation', () => {
+  const fixture = planningLedger({accounts:[{key:'checking', type:'checking'}], coverage:{checking:ends}, rows:[]});
+  const anchor = balance(fixture, '2026-01-15', '2200.00');
+  const plan = planCashBalanceBackfill(fixture.ledger, {accountId:fixture.ids.checking, anchorEventId:anchor.eventId, idFactory:() => `00000000-0000-4000-a000-${String(++n).padStart(12, '0')}`});
+  for (const command of plan.commands) fixture.ledger = applyPositionEvent(fixture.ledger, command, fixture.options);
+  const [opening, closing] = ['2026-02-28', '2026-03-31'].map(date => plan.commands.find(command => command.effectiveDate === date));
+  const old = record(fixture, {type:'reconciliation', month:'2026-03', openingBalanceEventId:opening.eventId,
+    closingBalanceEventId:closing.eventId, source:{kind:'statement', reference:'Invented reconciliation'}});
+  assert.equal(state(fixture, '2026-03').complete, false);
+  balance(fixture, '2026-02-28', '2200.00');
+  balance(fixture, '2026-03-31', '2200.00');
+  assert.equal(state(fixture, '2026-03').checkedBy, 'balance-check');
+  assert.ok(fixture.ledger.positionEvents.some(event => event.eventId === old.eventId));
+  balance(fixture, '2026-03-31', '2300.00');
+  assert.equal(state(fixture, '2026-03').complete, false);
 });

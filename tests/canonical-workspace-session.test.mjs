@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyFinancialEvent, getEffectiveActivities, summarizeLedgerPeriods } from '../js/canonical-import.mjs';
+import { buildAccountMonthCoverage } from '../js/financial-position.mjs';
 import { CanonicalWorkspaceSession } from '../js/canonical-workspace-session.mjs';
 import { createSyntheticFinancialYear } from '../js/synthetic-financial-year.mjs';
 import {webcrypto} from 'node:crypto';
@@ -346,6 +347,28 @@ test('position updates stage locally, preserve observations and independently sa
   assert.deepEqual(h.session.ledger, proposed);
   assert.equal(h.session.canUndo(), false);
   assert.equal(h.calls.writes, 1);
+});
+
+test('quiet coverage and its withdrawal survive verified save and reopen', async () => {
+  const h = await setup(); await h.session.open();
+  h.session.addAccount({institutionId:'sofi',accountType:'checking',displayName:'Invented quiet account',currency:'USD'});
+  const accountId = h.session.ledger.accounts.at(-1).accountId;
+  const source = {kind:'manual',reference:'Invented account record'};
+  for (const effectiveDate of ['2026-01-31','2026-02-28']) {
+    h.session.recordPosition({type:'balance-snapshot',accountId,effectiveDate,amountText:'1000.00',basis:'manual',source});
+  }
+  h.session.recordPosition({type:'quiet-period',accountId,start:'2026-02-01',end:'2026-02-28',source});
+  const quietPeriodEventId = h.session.ledger.positionEvents.at(-1).eventId;
+  const coverage = () => buildAccountMonthCoverage(h.session.ledger, {month:'2026-02',accountIds:[accountId]}).accounts[0];
+  assert.equal(h.calls.writes, 0);
+  await h.session.save(); await h.session.reopen();
+  assert.equal(coverage().checkedBy, 'balance-check');
+  h.session.recordPosition({type:'quiet-period-withdrawal',accountId,quietPeriodEventId,reason:'Invented correction'});
+  assert.equal(h.calls.writes, 1);
+  await h.session.save(); await h.session.reopen();
+  assert.equal(coverage().complete, false);
+  assert.ok(coverage().reasons.includes('missing-declared-coverage'));
+  assert.equal(h.calls.writes, 2);
 });
 
 test('a batch of provisional balances is one undoable position change',()=>{
