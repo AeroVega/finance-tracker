@@ -76,7 +76,7 @@ The [onboarding review](ONBOARDING_REVIEW_2026-11-29.md) explains each item. The
 4. **Import.** Done on PR 90. The only account is preselected and **Import transactions** replaces Confirm coverage.
 5. **Import coverage suggestion.** Done on PR 90. The fields start with the file's first and last transaction dates, with a one-tap start on the day after the last import.
 6. **Planning follows the shared period.** Done on PR 90.
-7. **Delete the first-generation app**: `js/app.js`, `js/workspace-navigation.js`, `styles.css`, `prototype/local-preview.html`, and the tests and guard entries that cover only them. A separate guarded PR.
+7. **Delete the first-generation app.** Done on PR 91. `js/app.js`, `js/workspace-navigation.js`, `styles.css` and `prototype/local-preview.html` are removed, with the tests and guard entries that covered only them.
 
 ### 7. Release gate
 

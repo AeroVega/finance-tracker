@@ -10,7 +10,6 @@ export const DIAGNOSTIC_FILES = Object.freeze([
   "js/app-diagnostic-codes.mjs",
   "js/app-diagnostic-messages.mjs",
   "js/app-diagnostics.mjs",
-  "js/app.js",
   "js/balance-check.mjs",
   "js/balance-check-page.mjs",
   "js/budget-report.mjs",
@@ -77,7 +76,6 @@ export const DIAGNOSTIC_FILES = Object.freeze([
   "js/rules-page.mjs",
   "js/workspace-chrome.mjs",
   "js/workspace-motion.mjs",
-  "js/workspace-navigation.js",
   "js/workspace-pages.mjs",
   "js/workspace-persistence-controller.mjs",
   "prototype/session-coordination-test.mjs"
