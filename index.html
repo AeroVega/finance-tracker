@@ -184,6 +184,25 @@
                 <button id="category-facet-toggle" class="facet-toggle" type="button" aria-expanded="false" aria-controls="category-facet-panel" disabled><span>Category</span><span id="category-facet-summary" class="facet-summary"></span><svg class="icon facet-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
                 <fieldset id="category-facet-panel" class="facet-panel"><legend>Category</legend><div id="category-options" class="facet-options"></div></fieldset>
               </div>
+              <div class="facet">
+                <button id="date-facet-toggle" class="facet-toggle" type="button" aria-expanded="false" aria-controls="date-facet-panel" disabled><span>Date</span><span id="date-facet-summary" class="facet-summary"></span><svg class="icon facet-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+                <fieldset id="date-facet-panel" class="facet-panel facet-range"><legend>Date</legend>
+                  <label for="date-filter-mode">Match<select id="date-filter-mode" disabled><option value="">Any date</option><option value="on">On</option><option value="between">Between</option></select></label>
+                  <label id="date-filter-from-field" for="date-filter-from" hidden><span id="date-filter-from-label">Date</span><input id="date-filter-from" type="date" disabled></label>
+                  <label id="date-filter-to-field" for="date-filter-to" hidden>To<input id="date-filter-to" type="date" disabled></label>
+                  <p id="date-filter-help" class="field-help">Searches every date in the account. Between includes both days; leave one empty for an open end.</p>
+                </fieldset>
+              </div>
+              <div class="facet">
+                <button id="amount-facet-toggle" class="facet-toggle" type="button" aria-expanded="false" aria-controls="amount-facet-panel" disabled><span>Amount</span><span id="amount-facet-summary" class="facet-summary"></span><svg class="icon facet-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+                <fieldset id="amount-facet-panel" class="facet-panel facet-range"><legend>Amount</legend>
+                  <label for="amount-filter-comparison">Match<select id="amount-filter-comparison" disabled><option value="">Any amount</option><option value="exactly">Exactly</option><option value="more-than">More than</option><option value="less-than">Less than</option><option value="between">Between</option></select></label>
+                  <label id="amount-filter-value-field" for="amount-filter-value" hidden><span id="amount-filter-value-label">Amount</span><input id="amount-filter-value" type="text" inputmode="decimal" autocomplete="off" placeholder="25.00" disabled></label>
+                  <label id="amount-filter-max-field" for="amount-filter-max" hidden>To<input id="amount-filter-max" type="text" inputmode="decimal" autocomplete="off" placeholder="100.00" disabled></label>
+                  <label id="amount-filter-currency-field" for="amount-filter-currency" hidden>Currency<select id="amount-filter-currency" disabled></select></label>
+                  <p id="amount-filter-help" class="field-help">The size of the amount, money in or out, in one currency. Between includes both amounts. Searches every date in the account.</p>
+                </fieldset>
+              </div>
               <fieldset class="facet-status"><legend class="visually-hidden">Status</legend>
                 <label class="filter-chip" for="review-only"><input id="review-only" type="checkbox" disabled><span>Needs review</span><span id="review-facet-count" class="chip-count"></span></label>
                 <label id="pending-chip" class="filter-chip" for="pending-only" hidden><input id="pending-only" type="checkbox" disabled><span>Pending</span><span id="pending-facet-count" class="chip-count"></span></label>
@@ -198,7 +217,7 @@
           <div id="filter-sheet-body" class="sheet-body"></div>
           <div class="sheet-foot"><button id="clear-sheet-filters" class="text-button" type="button">Clear all</button><button id="apply-filter-sheet" class="primary-button" type="button">Show results</button></div>
         </dialog>
-        <p id="search-help" class="visually-hidden">Search, type, category and status filters change rows only. Home totals keep the selected account and period. Month totals in this list count matching posted rows only.</p>
+        <p id="search-help" class="visually-hidden">Search, date and amount look through every date in the selected account. Type, category and status filters alone keep the selected period. Filters change rows only: Home totals keep the selected account and period. Month totals in this list count matching posted rows only.</p>
         <div class="list-meta"><p id="filter-count" class="filter-count" role="status" aria-live="polite" aria-atomic="true">Open a ledger to list its transactions.</p><a href="#import" class="inline-action list-import"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg>Import</a></div>
         <section id="review-section" class="review-section" aria-labelledby="review-section-heading" hidden>
           <h3 id="review-section-heading">Imported rows waiting for a decision</h3>

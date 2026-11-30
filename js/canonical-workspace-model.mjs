@@ -3,6 +3,7 @@ import {getEffectiveActivities, summarizeLedgerPeriods, reportActivityContributi
 import {exactSignedDecimal, isCalendarDate} from './import-reconciliation.mjs';
 import {buildFinancialPosition, buildAccountMonthCoverage} from './financial-position.mjs';
 import {categoryCatalog} from './category-catalog.mjs';
+import {amountMatches, validAmountCondition} from './rule-catalog.mjs';
 
 const knownKinds = new Set(['income', 'spending', 'transfer', 'refund']);
 const fail = message => { throw new TypeError(message); };
@@ -197,25 +198,35 @@ function buildWorkspaceScope(ledger, effective, {accountId, month}, index = null
     sourceReviews, qualifications};
 }
 
+/**
+ * Activity list options. `dateFrom` and `dateTo` are inclusive calendar dates
+ * matched against the date the list shows (the transaction date; a refund's
+ * posting date); either may be '' for an open end. `amount` is an amount
+ * condition, matched by size in its own currency, as rules match.
+ */
 function workspaceOptions({accountId = '', month = '', query = '', reviewOnly = false, page = 0, pageSize = 25,
-  types = [], categories = [], pendingOnly = false, sort = 'newest', limit = null} = {}) {
+  types = [], categories = [], pendingOnly = false, sort = 'newest', limit = null, dateFrom = '', dateTo = '', amount = null} = {}) {
+  if ((dateFrom !== '' && !isCalendarDate(dateFrom)) || (dateTo !== '' && !isCalendarDate(dateTo)) || (dateFrom && dateTo && dateFrom > dateTo) ||
+      (amount !== null && !validAmountCondition(amount))) fail('invalid-workspace-options');
   if (typeof accountId !== 'string' || typeof query !== 'string' || typeof reviewOnly !== 'boolean' || typeof pendingOnly !== 'boolean' ||
       !Number.isSafeInteger(page) || page < 0 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500 ||
       !Array.isArray(types) || !types.every(type => ACTIVITY_TYPE_GROUPS.includes(type)) ||
       !Array.isArray(categories) || !categories.every(category => typeof category === 'string') ||
       !ACTIVITY_SORTS.includes(sort) || (limit !== null && (!Number.isSafeInteger(limit) || limit < 1))) fail('invalid-workspace-options');
   if (month !== '') periodBounds(month);
-  return {accountId, month, query, reviewOnly, page, pageSize, types:[...new Set(types)].sort(), categories:[...new Set(categories)].sort(), pendingOnly, sort, limit};
+  return {accountId, month, query, reviewOnly, page, pageSize, types:[...new Set(types)].sort(), categories:[...new Set(categories)].sort(), pendingOnly, sort, limit,
+    dateFrom, dateTo, amount:amount && {comparison:amount.comparison, currency:amount.currency, amount:amount.amount, maxAmount:amount.maxAmount}};
 }
-const filterKey = ({query, reviewOnly, pendingOnly, types, categories, sort}) => JSON.stringify([query, reviewOnly, pendingOnly, types, categories, sort]);
+const filterKey = ({query, reviewOnly, pendingOnly, types, categories, sort, dateFrom, dateTo, amount}) => JSON.stringify([query, reviewOnly, pendingOnly, types, categories, sort, dateFrom, dateTo, amount]);
 
 const searchableText = row => [row.sourceDescription, row.normalizedDescription, row.accountName, row.categoryId,
   row.activityKind, row.lifecycleStatus, row.sourceAction, row.securitySymbol, row.currency,
   row.effectiveDate, row.postedDate].filter(value => typeof value === 'string').join(' ').toLowerCase();
 
 /** A reader owns a defensive snapshot, never a cache over a caller's mutable graph.
- * Create a new reader after open, correction, save or verified reopen. Its private,
- * single-view cache is bounded: changing account/month replaces the prior view.
+ * Create a new reader after open, correction, save or verified reopen. Its private
+ * view cache is bounded to two account/month scopes, so the Activity list can
+ * search every date while Home keeps the selected period without rebuilding either.
  * Account metadata and month buckets belong to this snapshot and are reused.
  * Search/review/pagination reuse reports but cannot change their financial scope.
  * Paging reuses only the latest search/review result within that scope.
@@ -248,9 +259,20 @@ export function createWorkspaceViewReader(ledger, {monthlyIndex = null} = {}) {
     preparedScopes.set(accountId,prepared);
     return prepared;
   };
-  let cached = null;
-  let searchTexts = null;
-  let filtered = null;
+  // The two most recent account/month scopes, each with its search texts and latest filtered result.
+  const scopes = new Map();
+  const scopeFor = (accountId, month) => {
+    const key = JSON.stringify([accountId, month]);
+    let entry = scopes.get(key);
+    if (entry) scopes.delete(key);
+    else {
+      const scope = buildWorkspaceScope(snapshot, null, {accountId, month}, index, prepareScope(accountId));
+      entry = {scope, searchTexts:scope.rows.map(searchableText), filtered:null};
+    }
+    scopes.set(key, entry);
+    if (scopes.size > 2) scopes.delete(scopes.keys().next().value);
+    return entry;
+  };
   let positionCache = null;
   let coverageCache = null;
   let originalCategories = null;
@@ -261,18 +283,13 @@ export function createWorkspaceViewReader(ledger, {monthlyIndex = null} = {}) {
   };
   return Object.freeze({catalog, view(options) {
     const selection = workspaceOptions(options);
-    const {accountId, month} = selection;
-    if (!cached || cached.scope.accountId !== accountId || cached.scope.month !== month) {
-      cached = buildWorkspaceScope(snapshot, null, {accountId, month}, index, prepareScope(accountId));
-      searchTexts = cached.rows.map(searchableText);
-      filtered = null;
-    }
+    const entry = scopeFor(selection.accountId, selection.month), {scope, searchTexts} = entry;
     const key = filterKey(selection);
-    if (!filtered || filtered.key !== key) {
-      const rows = filterWorkspaceRows(cached, searchTexts, selection);
-      filtered = {key, rows, groups:groupWorkspaceRows(cached, rows, selection), facets:facetWorkspaceRows(cached, searchTexts, selection)};
+    if (!entry.filtered || entry.filtered.key !== key) {
+      const rows = filterWorkspaceRows(scope, searchTexts, selection);
+      entry.filtered = {key, rows, groups:groupWorkspaceRows(scope, rows, selection), facets:facetWorkspaceRows(scope, searchTexts, selection)};
     }
-    return selectWorkspaceRows(cached, filtered, selection);
+    return selectWorkspaceRows(scope, entry.filtered, selection);
   }, monthlySummaries() { return index.monthlySummaries(); }, monthlyReport({month, currency, accountId = ''}) {
     const {start,end} = monthBounds(month);
     const {report,availability} = index.report({start,end,currency,accountIds:accountScope(accountId)}, {includeExcluded:false});
@@ -317,14 +334,24 @@ export function createWorkspaceViewReader(ledger, {monthlyIndex = null} = {}) {
 
 const searchTerms = query => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
 const categoryKey = row => row.categoryId ?? '';
+/** The search part of a selection: text, dates and amount. Facet counts follow it; the other filters do not narrow each other. */
+function searchMatcher(searchTexts, {query, dateFrom, dateTo, amount}) {
+  const terms = searchTerms(query);
+  if (!terms.length && !dateFrom && !dateTo && !amount) return null;
+  return (row, i) => terms.every(term => searchTexts[i].includes(term)) &&
+    // A row without a known date never matches a date search; unknown is not in range.
+    (!dateFrom && !dateTo || (isCalendarDate(sortDate(row)) && (!dateFrom || sortDate(row) >= dateFrom) && (!dateTo || sortDate(row) <= dateTo))) &&
+    amountMatches(amount, row.amountText, row.currency);
+}
 
-function filterWorkspaceRows(scope, searchTexts, {query, reviewOnly, pendingOnly, types, categories, sort}) {
-  const terms = searchTerms(query), typeSet = new Set(types), categorySet = new Set(categories);
+function filterWorkspaceRows(scope, searchTexts, selection) {
+  const {reviewOnly, pendingOnly, types, categories, sort} = selection;
+  const searching = searchMatcher(searchTexts, selection), typeSet = new Set(types), categorySet = new Set(categories);
   let rows = scope.rows;
-  if (reviewOnly || pendingOnly || terms.length || typeSet.size || categorySet.size) {
+  if (reviewOnly || pendingOnly || searching || typeSet.size || categorySet.size) {
     rows = rows.filter((row, i) => (!reviewOnly || row.needsReview) && (!pendingOnly || row.lifecycleStatus === 'pending') &&
       (!typeSet.size || typeSet.has(row.typeGroup)) && (!categorySet.size || categorySet.has(categoryKey(row)) || categorySet.has(row.reportedCategoryId)) &&
-      terms.every(term => searchTexts[i].includes(term)));
+      (!searching || searching(row, i)));
   }
   return sortWorkspaceRows(rows, sort);
 }
@@ -381,12 +408,12 @@ function groupWorkspaceRows(scope, rows, {sort}) {
 
 /** Counts for filter choices within the account, period and search. Facets do
  * not narrow each other, so a selected choice never vanishes from its list. */
-function facetWorkspaceRows(scope, searchTexts, {query}) {
-  const terms = searchTerms(query);
+function facetWorkspaceRows(scope, searchTexts, selection) {
+  const searching = searchMatcher(searchTexts, selection);
   const types = new Map(), categories = new Map();
   let review = 0, pending = 0, total = 0;
   scope.rows.forEach((row, i) => {
-    if (!terms.every(term => searchTexts[i].includes(term))) return;
+    if (searching && !searching(row, i)) return;
     total++;
     types.set(row.typeGroup, (types.get(row.typeGroup) ?? 0) + 1);
     categories.set(categoryKey(row), (categories.get(categoryKey(row)) ?? 0) + 1);

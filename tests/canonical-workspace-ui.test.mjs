@@ -117,6 +117,9 @@ async function workspacePage({ledger = recipe.ledger} = {}) {
     async detail(description = 'INVENTED UTILITY') {
       await page.navigate('#transactions');
       await page.choose('month-filter', '2025-01');
+      // Text search looks through every date, so a date search keeps it to January.
+      await page.choose('date-filter-mode', 'between');
+      page.get('date-filter-from').value = '2025-01-01'; page.get('date-filter-to').value = '2025-01-31'; await page.get('date-filter-to').emit('change');
       page.get('transaction-search').value = description; await page.get('transaction-search').emit('input'); await flushSearch();
       const row = records(page)[0]; assert.ok(row, 'Expected an activity row');
       await row.children.at(-1).children[0].click();
@@ -456,15 +459,49 @@ test('typing coalesces into one search and respects composition without changing
   assert.equal(h.summary(), summary);
 });
 
+test('Activity date and amount search look through every date, show as chips, and clear with the other filters', async () => {
+  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#transactions'); await h.choose('month-filter', '2025-01');
+  const januaryRows = records(h).length;
+  assert.equal(h.get('amount-filter-value-field').hidden, true, 'Any amount needs no amount field');
+  await h.choose('amount-filter-comparison', 'between');
+  assert.equal(h.get('amount-filter-max-field').hidden, false);
+  assert.equal(h.get('amount-filter-currency-field').hidden, true, 'one currency needs no currency choice');
+  h.get('amount-filter-value').value = '$400'; await h.get('amount-filter-value').emit('input');
+  assert.match(h.get('amount-filter-help').textContent, /Enter amounts/, 'an incomplete range says what it needs and filters nothing yet');
+  h.get('amount-filter-max').value = '400.00'; await h.get('amount-filter-max').emit('input');
+  assert.ok(records(h).length > 0);
+  assert.ok(records(h).every(row => /\$400\.00/.test(text(row))), 'Between includes both ends');
+  assert.ok(records(h).some(row => !/2025-01-/.test(text(row))), 'an amount search is not limited to the chosen month');
+  assert.match(h.get('filter-count').textContent, /across every date/);
+  assert.equal(h.get('amount-facet-summary').textContent, '$400.00 to $400.00');
+  await h.choose('date-filter-mode', 'on');
+  const day = records(h).map(row => text(row).match(/2025-\d\d-\d\d/)[0])[0];
+  h.get('date-filter-from').value = day; await h.get('date-filter-from').emit('change');
+  assert.ok(records(h).length > 0 && records(h).every(row => text(row).includes(day)), 'date and amount combine');
+  const chips = h.get('active-filter-chips').children.map(item => item.dataset.kind);
+  assert.deepEqual(chips, ['date', 'amount']);
+  assert.equal(h.get('filter-badge').textContent, '2');
+  // Removing the date chip keeps the amount search.
+  await h.get('active-filter-chips').children[0].children[0].click();
+  assert.equal(h.get('date-filter-mode').value, '');
+  assert.deepEqual(h.get('active-filter-chips').children.map(item => item.dataset.kind), ['amount']);
+  await h.click('clear-activity-filters');
+  assert.equal(h.get('amount-filter-comparison').value, '');
+  assert.equal(records(h).length, januaryRows, 'with no search, the list is the chosen period again');
+  assert.match(h.get('filter-count').textContent, /in this account and period/);
+  assert.equal(h.state.writes, 0);
+});
+
 test('account and period selections consume the latest pending search without a delayed stale render', async () => {
   const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', '');
   h.get('transaction-search').value = 'utility'; await h.get('transaction-search').emit('input');
   await h.choose('month-filter', '2025-01');
   assert.equal(h.timeouts.size, 0);
-  assert.equal(records(h).length, 1);
-  assert.match(h.summary(), /\$2,471\.25/);
+  assert.equal(records(h).length, 12, 'a text search looks through every date, not only the chosen month');
+  assert.match(h.get('filter-count').textContent, /across every date/);
+  assert.match(h.summary(), /\$2,471\.25/, 'Home keeps the chosen month');
   await h.flushSearch();
-  assert.equal(records(h).length, 1);
+  assert.equal(records(h).length, 12);
   await h.choose('account-filter', recipe.accounts.investment);
   assert.equal(records(h).length, 0);
   assert.equal(h.get('summary-empty').hidden, false);

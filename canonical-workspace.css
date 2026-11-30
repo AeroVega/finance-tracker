@@ -455,6 +455,12 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .facet-panel { display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; min-width: 16rem; max-height: min(24rem, 60vh); margin: 0; padding: 6px; overflow: auto; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface-2); box-shadow: var(--shadow-float); overscroll-behavior: contain; }
 .facet-toggle[aria-expanded="true"] + .facet-panel { display: block; transform-origin: top left; transition: opacity var(--dur-quick) var(--ease-out), transform var(--dur-quick) var(--ease-out); }
 @starting-style { .facet-toggle[aria-expanded="true"] + .facet-panel { opacity: 0; transform: translateY(-4px) scale(.98); } }
+/* Date and amount panels hold inputs instead of checkboxes. */
+.facet-range { width: min(20rem, calc(100vw - 32px)); }
+.facet-range label { display: grid; gap: 6px; min-width: 0; padding: 6px 10px; color: var(--text-2); font-size: var(--fs-sm); font-weight: 550; }
+.facet-range label[hidden] { display: none; }
+.facet-range :is(input, select) { width: 100%; min-width: 0; }
+.facet-range .field-help { padding: 2px 10px 6px; }
 .facet-panel legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .facet-options { display: grid; }
 .facet-option { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: var(--s3); min-height: 44px; padding: 0 10px; border-radius: var(--radius-sm); color: var(--text); font-size: var(--fs-sm); cursor: pointer; }
