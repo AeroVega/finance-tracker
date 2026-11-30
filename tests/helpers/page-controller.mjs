@@ -99,7 +99,7 @@ export async function pageController(name, imports, { source = 'a'.repeat(40), s
   vm.runInNewContext(executable, context, { filename: `${name}.mjs` });
   await new Promise(setImmediate);
   return {
-    get, observed, session, navigator, intervals, location, window,
+    get, observed, session, navigator, intervals, location, window, document,
     diagnostics: () => document.body.children.filter(node => node.className === 'app-diagnostics' && !node.hidden),
     async navigate(hash) { history.pushState(null, "", hash); for (const callback of listeners.get("hashchange") || []) await callback(); },
     async back() { if (historyIndex > 0) { location.hash = historyEntries[--historyIndex]; for (const callback of listeners.get("popstate") || []) await callback(); } },

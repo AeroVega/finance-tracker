@@ -25,7 +25,7 @@ test("configuration fetch failure is identified as a deployment configuration pr
   const message = googleStartupMessage(googleStartupError("google-config-network", "private network detail"));
   assert.match(message, /deployment configuration could not be reached/i);
   assert.doesNotMatch(message, /Google browser libraries/i);
-  assert.match(message, /Local preview still works/);
+  assert.match(message, /Saved copies are unavailable/);
 });
 
 test("configuration HTTP status is reported without exposing response content", () => {

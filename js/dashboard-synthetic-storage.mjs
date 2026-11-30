@@ -12,7 +12,12 @@ import { releasedDataClass } from "./release-profile.mjs";
 const DRIVE_FILES = "https://www.googleapis.com/drive/v3/files";
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
-const PRODUCTION_FOLDER_NAME = "finance-tracker-database";
+
+/** The data class a Drive folder title selects (owner decision, 2026-11-27): a
+ * title containing "synthetic" in any case is a synthetic folder, and any other
+ * title is a private database. A title selects which checks run; it never
+ * authorizes a folder. */
+export const folderTitleClass = title => /synthetic/i.test(typeof title === "string" ? title : "") ? "synthetic" : "production";
 
 export function classifyPickerAction(action, pickerActions) {
   if (action === pickerActions.PICKED) return "picked";
@@ -181,7 +186,8 @@ export class DashboardSyntheticStorage {
 
   createLedgerStore(){return this.lifecycle.createLedgerStore();}
 
-  /** Choose the session class before any connection, never while one exists. */
+  /** Set the session class while no folder is connected, for example from a
+   * backup's header before it is previewed. Never while a session exists. */
   setDataClass(dataClass) {
     if (this.busy || this.lifecycle) throw new AppError('release-before-preview');
     this.dataClass = releasedDataClass(dataClass, this.releaseProfile);
@@ -286,7 +292,11 @@ export class DashboardSyntheticStorage {
     return { token: response.access_token, expiresAt, accountId: user.permissionId };
   }
 
-  async connect({ requireEmpty = false, requireExisting = false, canonicalLayout = "full-snapshot-v1" } = {}) {
+  /** Connect a folder the user picks. Its title selects the class after the
+   * Picker metadata read and before any folder-content read. A connected
+   * session, or a caller that already holds data of one class (`dataClass`),
+   * refuses a title of the other class. */
+  async connect({ requireEmpty = false, requireExisting = false, canonicalLayout = "full-snapshot-v1", dataClass: requiredClass = null } = {}) {
     if (canonicalLayout !== "full-snapshot-v1") throw new AppError("unsupported-canonical-layout");
     if (this.busy) throw new Error("A storage operation is already in progress.");
     this.busy = true;
@@ -310,7 +320,7 @@ export class DashboardSyntheticStorage {
           .setDeveloperKey(config.apiKey)
           .setAppId(config.projectNumber)
           .setOrigin(window.location.origin)
-          .setTitle(this.dataClass === "production" ? "Choose your private database folder" : "Choose a dedicated synthetic test folder")
+          .setTitle(requireEmpty ? "Choose a new, empty Finance Tracker folder" : "Choose your Finance Tracker folder")
           .setCallback(async (data) => {
             const pickerResult = classifyPickerAction(data?.action, window.google.picker.Action);
             if (pickerResult === "pending") return;
@@ -325,22 +335,22 @@ export class DashboardSyntheticStorage {
               if (!metadataResponse.ok) throw new Error("Drive folder verification failed (HTTP " + metadataResponse.status + ").");
               const metadata = await metadataResponse.json();
               if (metadata.id !== item.id || metadata.trashed || metadata.mimeType !== FOLDER_MIME) throw new Error("Select an available Drive folder, not a file.");
-              // Names only refuse obvious mix-ups. They never authorize a folder.
-              if (this.dataClass === "production") {
-                if (/synthetic/i.test(metadata.name || "")) throw new AppError("data-class-mismatch");
-              } else if (metadata.name === PRODUCTION_FOLDER_NAME || !/synthetic/i.test(metadata.name || "")) {
-                throw new Error("For safety, select a dedicated folder whose name contains “synthetic”. The production database folder is blocked.");
-              }
+              // The title selects the class; it never authorizes the folder. The
+              // manifest header check below still refuses a ledger of the other class.
+              const chosen = folderTitleClass(metadata.name);
+              const fixed = requiredClass ?? (this.lifecycle ? this.dataClass : null);
+              if (fixed && chosen !== fixed) throw new AppError("data-class-mismatch");
+              releasedDataClass(chosen, this.releaseProfile);
               // Opening an existing folder asks nothing (owner decision, 2026-11-28): the
               // folder designation, privacy proof and format checks below still gate it.
               // Writing into a new empty folder still asks first.
-              const confirmation = !requireEmpty ? null : this.dataClass === "production"
+              const confirmation = !requireEmpty ? null : chosen === "production"
                 ? "Confirm that “" + metadata.name + "” is a newly created EMPTY folder you own in Google Drive, shared with no one, dedicated only to your private Finance Tracker database. This app cannot see files outside its drive.file access."
                 : "Confirm that “" + metadata.name + "” is a newly created EMPTY folder you checked in Google Drive, dedicated only to invented test data. This app cannot see files outside its drive.file access. Upload the synthetic year here?";
               if (confirmation && !window.confirm(confirmation)) {
                 throw new Error("Folder selection cancelled.");
               }
-              resolve({id: metadata.id, name: metadata.name});
+              resolve({id: metadata.id, name: metadata.name, dataClass: chosen});
             } catch (error) { reject(error); }
           }).build();
         picker.setVisible(true);
@@ -348,8 +358,9 @@ export class DashboardSyntheticStorage {
 
       // Production designation is local and read-only: refuse a different
       // folder before the privacy proof, any content read, session release or write.
+      const dataClass = folder.dataClass;
       let fingerprint = "", designation = null;
-      if (this.dataClass === "production") {
+      if (dataClass === "production") {
         fingerprint = await folderFingerprint(candidate.accountId, folder.id);
         const pinned = readFolderPin();
         if (pinned !== fingerprint) {
@@ -371,7 +382,7 @@ export class DashboardSyntheticStorage {
         accessToken: candidateToken
       });
       if (requireEmpty) await requireEmptySyntheticFolder(preflightAdapter);
-      const {admission}=await inspectFullSnapshotFolder(preflightAdapter,{requireEmpty,requireExisting,dataClass:this.dataClass});
+      const {admission}=await inspectFullSnapshotFolder(preflightAdapter,{requireEmpty,requireExisting,dataClass});
       candidateToken(); // Do not release an old session for a candidate that expired during the last read.
       if (this.lifecycle && this.lifecycle.folderId !== folder.id) {
         if (this.lifecycle.coordinator?.canWrite) {
@@ -382,7 +393,8 @@ export class DashboardSyntheticStorage {
         }
         this.lifecycle = null;
       }
-      // Commit the selection only after admission and verified old-session release.
+      // Commit the selection and its class only after admission and verified old-session release.
+      this.dataClass = dataClass;
       this.accessToken = candidate.token;
       this.tokenExpiresAt = candidate.expiresAt;
       this.accountId = candidate.accountId;

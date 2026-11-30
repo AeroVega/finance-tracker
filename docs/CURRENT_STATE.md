@@ -31,7 +31,7 @@ The [security and cost review](SECURITY_AND_COST_REVIEW.md) retains its dated fi
 
 The owner selected **full-snapshot v1** after live synthetic testing. Each save writes one immutable full logical-ledger snapshot and one small commit envelope, then verifies the published/clean authority update. Open and recovery audit the complete ancestry. Save validates the current and new financial transition. Reports are recomputed from validated canonical data.
 
-- **Creating:** *Create new synthetic year* and *Save preview to a new folder* need a fresh empty synthetic folder. *Open saved synthetic year* opens only a supported full-snapshot copy.
+- **Creating:** *Create new synthetic year* and *Save preview to a new folder* need a fresh empty synthetic folder. *Open saved synthetic year* opens only a supported full-snapshot copy. Branch `t3/folder-title-data-class` (not merged) replaces these with *Create a new folder* and *Open a folder*, with the class read from the folder title.
 - **Older layouts** (per-record, grouped, fragmented, partitioned) are unsupported. They are not converted, overwritten or deleted. Their code and exclusive tests are removed; see [retired storage designs](archive/RETIRED_STORAGE_DESIGNS.md).
 - **Limits:** snapshot 8 MiB, envelope/manifest 16 KiB, history 10,000 commits. Full-history cost grows with retained snapshots. These are not whole-database memory or Safari capacity claims. There is no compare-and-swap guarantee.
 - **Contracts:** [full-snapshot storage](FULL_SNAPSHOT_STORAGE.md) and [backup and recovery](FULL_SNAPSHOT_BACKUP_RECOVERY.md).
@@ -41,6 +41,7 @@ The owner selected **full-snapshot v1** after live synthetic testing. Each save 
 
 One line per feature, newest first. The PR holds the detail and evidence; the focused contract holds the rules.
 
+- **Start screen and folder-title data class** (2026-11-29) are on branch `t3/folder-title-data-class`, stacked on the reporting branch, not merged. Guarded: the owner merges after an agent-assisted review. Until a folder is open, Home offers Open, Create, Restore and App settings; the invented-data preview and class selector are gone. See [Class from the folder title](PERSISTENCE_DATA_CLASS.md#class-from-the-folder-title).
 - **Scope gaps: reporting** (2026-11-29) are on branch `t3/complete-product-scope-gaps`, not merged: Insights, the Savings rate figure, the Net worth card, the Data quality page and a custom month Range. See [Design § Home](DESIGN.md#home) and [Design § Insights](DESIGN.md#insights).
 - **Onboarding review** (2026-11-29) is on branch `t3/onboarding-usability-audit` ([PR 90](https://github.com/AeroVega/finance-tracker/pull/90)), not merged. It adds the balance check with quiet periods and moves Reconcile into Accounts ([Financial position](FINANCIAL_POSITION.md#balance-check-for-checking-savings-and-credit-cards)). Import suggests the file's dates and preselects the only account. Planning follows the shared period. The interface says "unsaved changes" instead of "staged". See [the review](ONBOARDING_REVIEW_2026-11-29.md).
 - **Unique CSV overlaps** auto-match when exactly one existing row fits an incoming row and their posting details agree ([PR 89](https://github.com/AeroVega/finance-tracker/pull/89)). The owner used `036efdb` for several hours on 2026-11-29 and reported it stable.

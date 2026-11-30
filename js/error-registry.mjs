@@ -37,9 +37,9 @@ const workspace = {
   'unsupported-canonical-profile': 'Only canonical version 5 is supported. Keep this folder unchanged and choose a new empty synthetic folder. Older copies are not migrated.',
   'unsupported-canonical-layout': 'Only canonical version 5 is supported. Create a new synthetic copy; existing files will not be changed.',
   'unsupported-derived-projection': 'This ledger contains a linked refund without a defined category. Keep the original copy. Add an explicit category correction to the original activity, save it, then retry the new copy.',
-  'canonical-ledger-required': 'This copy has no saved canonical ledger. Release it, seed a synthetic year in a new empty folder, then open that saved copy here.',
+  'canonical-ledger-required': 'This copy has no saved canonical ledger. Release it, create a copy in a new empty folder, then open that saved copy here.',
   'deprecated-canonical-layout': 'This standalone grouped version-2 copy is no longer supported. It was not initialized or modified. Preserve it and create a new synthetic copy using canonical version 5.',
-  'existing-copy-required': 'No saved synthetic copy was found. To use an empty folder, choose Create new synthetic year, or Save preview to a new folder if a preview is open. Open saved synthetic year only opens an existing copy.',
+  'existing-copy-required': 'No saved copy was found in that folder. To start in an empty folder, choose Create a new folder. Open a folder only opens an existing copy.',
   'correction-rationale-required': 'Explain the evidence or reason for this correction.',
   'classification-amount-conflict': 'That classification conflicts with the amount. Income must not be negative and spending must not be positive.',
   'category-required': 'Enter a category for this transaction.',
@@ -57,7 +57,7 @@ const workspace = {
   'transaction-unresolved': 'The save result is uncertain. Recover if offered, then reopen saved records before retrying.',
   'reconnect-required': 'The connection could not be verified. Reconnect and reopen saved records before editing.',
   'verified-draft-required': 'There is no verified draft eligible for saving. Reopen saved records before editing.',
-  'verified-preview-required': 'Load a local synthetic preview with no active Drive session before saving it to a new folder.',
+  'verified-preview-required': 'Release the open folder, and resolve any unverified save, before creating or restoring into a new folder.',
   'new-empty-folder-required': 'The selected folder did not pass fresh-copy admission. No existing copy was changed; choose a newly created empty synthetic folder.',
   'seed-readback-mismatch': 'The new copy could not be independently verified. Keep this tab open, recover if offered, then reopen before deciding what to do next.',
   'transfer-link-rationale-required': 'Explain why these two activities represent the same transfer.',
@@ -179,12 +179,12 @@ const extra = Object.freeze({
   'storage-not-ready': 'Storage is not ready for this action. Keep your draft and follow the connection or recovery controls before continuing.'
 });
 const startup = Object.freeze({
-  "google-config-network": "Google deployment configuration could not be reached because the request failed. Local preview still works; saved copies are unavailable until the configuration can be loaded.",
-  "google-config-http": "Google deployment configuration could not be loaded (HTTP {status}). Local preview still works; saved copies are unavailable.",
-  "google-config-json": "The deployed Google configuration file is not valid JSON. Local preview still works; saved copies are unavailable.",
-  "google-config-invalid": "The deployed Google configuration is incomplete or invalid. Check the Google deployment settings. Local preview still works.",
-  "google-libraries-unavailable": "Google's browser libraries did not load ({components}). This is a Google script/network or browser-blocking problem, not a missing deployment configuration. Local preview still works.",
-  "google-picker-unavailable": "Google Picker could not initialize. The deployment configuration was loaded, but the Picker library failed. Check Google script access and browser content blockers. Local preview still works."
+  "google-config-network": "Google deployment configuration could not be reached because the request failed. Saved copies are unavailable until the configuration can be loaded.",
+  "google-config-http": "Google deployment configuration could not be loaded (HTTP {status}). Saved copies are unavailable.",
+  "google-config-json": "The deployed Google configuration file is not valid JSON. Saved copies are unavailable.",
+  "google-config-invalid": "The deployed Google configuration is incomplete or invalid. Check the Google deployment settings. Saved copies are unavailable.",
+  "google-libraries-unavailable": "Google's browser libraries did not load ({components}). This is a Google script/network or browser-blocking problem, not a missing deployment configuration. Saved copies are unavailable.",
+  "google-picker-unavailable": "Google Picker could not initialize. The deployment configuration was loaded, but the Picker library failed. Check Google script access and browser content blockers. Saved copies are unavailable."
 });
 
 const codeGroups = {

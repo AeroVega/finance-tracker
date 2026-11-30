@@ -2,7 +2,7 @@
 
 ## Current creation route
 
-Use **Create new synthetic year** in the [main workspace](../index.html#storage). It is on Home until a ledger is open, then under **More**. The workspace prepares invented data, requests Google authorization from the click gesture, and uses Picker to select a fresh empty synthetic folder. An already-open local preview uses **Save preview to a new folder** and preserves its staged edits. Open saved synthetic year never initializes an empty folder.
+Use **Create a new folder** in the [main workspace](../index.html) and pick a new empty folder whose title contains "synthetic". It is on Home until a folder is open, then under **More**. The workspace prepares invented data, requests Google authorization from the click gesture, and seeds the invented year once Picker returns a synthetic title. Any other title creates an empty private database instead. **Open a folder** never initializes an empty folder. There is no local invented-data preview; see [Persistence data class](PERSISTENCE_DATA_CLASS.md#class-from-the-folder-title).
 
 The selected storage format is [full-snapshot v1](FULL_SNAPSHOT_STORAGE.md). Older layouts are unsupported and are not migrated, overwritten or deleted. The standalone synthetic-year seeder and old copy guides were retired during PR46 cleanup. Supported file import and portable backup/restore remain outstanding requirements, not available actions.
 
@@ -26,7 +26,7 @@ Balances, historical valuations, net worth, investment performance and complete-
 ## Save and overwrite boundaries
 
 1. Use a new empty synthetic folder for creation. Do not clear an old or uncertain folder to make it appear empty.
-2. Cancelled sign-in or Picker leaves the local preview available. Creation refuses a nonempty destination.
+2. Cancelled sign-in or Picker changes nothing and leaves the start screen. Creation refuses a nonempty destination.
 3. Wait for verified success before staging another operation. A successful HTTP response alone is not a verified save.
 4. Stage a correction, choose Save changes once, then independently reopen the saved copy to verify persistence.
 5. Release the session before moving to a different tab or device. Release does not erase the saved copy.

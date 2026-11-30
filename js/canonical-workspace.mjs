@@ -2,7 +2,6 @@ import { FULL_SNAPSHOT_BACKUP_LIMITS } from './full-snapshot-backup.mjs';
 import { fail } from './app-error.mjs';
 import {successfulActionSummary} from './success-metrics.mjs';
 import { createWorkspacePages } from './workspace-pages.mjs';
-import { createSyntheticFinancialPosition } from './synthetic-financial-position.mjs';
 import { planCashBalanceBackfill } from './financial-position.mjs';
 import { createWorkspacePersistenceController } from './workspace-persistence-controller.mjs';
 import { createWorkspaceViewReader, getWorkspaceActivity, transferCandidates } from './canonical-workspace-model.mjs';
@@ -372,23 +371,18 @@ function refresh() {
   if (needsRecovery) $('recovery-tools').open = true;
   pages.setLoaded(Boolean(session.ledger));
   const ready = session.ready(), editable = !busy && session.canEdit(), privateClass = isPrivate();
-  $('data-class-choice').hidden = !productionReleased;
-  $('data-class').disabled = busy || !productionReleased || Boolean(lifecycle) || Boolean(session.ledger);
-  if ($('data-class').value !== persistence.dataClass) $('data-class').value = persistence.dataClass;
   for (const update of sourceReviewUpdates) update();
-  $('start-preview').disabled = busy || Boolean(lifecycle) || privateClass;
   placeLedgerEntry();
   // An action error already reported at the top is not repeated in the connect panel.
   $('connection-status-wrap').hidden = $('action-status').dataset.kind === 'error' && $('action-status').textContent === $('connection-status').textContent;
   $('welcome-panel').hidden = Boolean(session.ledger);
   $('overview-loaded').hidden = !session.ledger;
-  $('create-ledger').disabled = busy || !configured || navigator.onLine === false || Boolean(lifecycle) || session.backupPreview || session.unverified || (session.mode !== 'preview' && !privateClass && !freshYearLedger);
-  $('create-ledger').textContent = privateClass ? 'Create new private database' : session.mode === 'preview' ? 'Save preview to a new folder' : 'Create new synthetic year';
-  // In a loaded synthetic preview this would duplicate Save this preview to a new folder.
-  $('create-ledger').hidden = session.mode === 'preview' && !privateClass && Boolean(session.ledger);
+  // Until a folder is open the app offers only Open, Create, Restore and App settings (Q2, Q5).
+  const startScreen = !session.ledger && !lifecycle;
+  document.body.dataset.start = String(startScreen);
+  $('create-ledger').disabled = busy || !configured || navigator.onLine === false || Boolean(lifecycle) || session.backupPreview || session.unverified;
   $('open-ledger').disabled = busy || !configured || navigator.onLine === false || Boolean(session.restoreExpected && session.restoreFolderId);
-  $('open-ledger').textContent = lifecycle ? 'Reconnect saved copy' : privateClass ? 'Open private database' : 'Open saved synthetic year';
-  $('preview-position').disabled = busy || Boolean(lifecycle) || privateClass;
+  $('open-ledger').textContent = lifecycle ? 'Reconnect saved copy' : 'Open a folder';
   $('position-date').disabled = busy || !session.ledger;
   for (const id of positionInputs) $(id).disabled = !editable;
   for (const button of positionButtons) button.disabled = !editable;
@@ -403,9 +397,6 @@ function refresh() {
   $('preview-balance-backfill').disabled = !editable || !selectedAccountId || !$('backfill-anchor').value;
   $('stage-balance-backfill').disabled = !editable || !balanceBackfillPreview?.commands.length || balanceBackfillPreview.ledger!==session.ledger || balanceBackfillPreview.accountId!==selectedAccountId || balanceBackfillPreview.anchorEventId!==$('backfill-anchor').value;
   balanceCheckPage?.refresh(editable);
-  $('preview-year').disabled = busy || Boolean(lifecycle) || privateClass;
-  $('save-preview').disabled = busy || !configured || navigator.onLine === false || session.mode !== 'preview' || !session.ledger || Boolean(lifecycle) || session.backupPreview || session.unverified;
-  $('save-preview').textContent = session.mode === 'preview' ? 'Save this preview to a new folder' : 'Save this preview to a new folder';
   $('save-ledger').disabled = busy || !session.canSave();
   $('undo-last-change').disabled = $('draft-undo').disabled = busy || !session.canUndo();
   $('revert-all-changes').disabled = busy || !session.canRevertAll();
@@ -433,7 +424,6 @@ function refresh() {
   $('retry-save').disabled = busy || navigator.onLine === false || !lifecycle || session.recoveryOutcome !== 'not-saved';
   $('recover-ledger').disabled = busy || navigator.onLine === false || lifecycle?.state !== 'recovery-required' || !lifecycle?.coordinator?.canWrite;
   $('recover-stale').disabled = busy || navigator.onLine === false || lifecycle?.state !== 'stale-session';
-  $('draft-storage-link').disabled = busy || session.mode !== 'preview' || session.unverified || Boolean(lifecycle);
   $('close-detail').disabled = busy;
   for (const button of reviewButtons.values()) button.disabled = busy;
   for (const button of homeButtons.values()) button.disabled = busy;
@@ -457,10 +447,10 @@ function refresh() {
   if (busy) text = 'Working and verifying. Keep this tab open.';
   else if (session.unverified || ['not-saved','different','unverifiable','checking'].includes(session.recoveryOutcome)) text = recoveryMessage();
   else if (session.backupPreview) text = session.dirty ? 'The backup preview has unsaved edits. Undo or discard them before restoring the exact backup.' : 'Validated backup preview only. Choose Restore backup to new empty folder; existing folders will not change.';
-  else if (session.mode === 'preview') text = session.dirty ? 'Unsaved preview changes. Save this preview to a new empty synthetic folder when ready.' : 'Local preview only. Save this preview to a new empty synthetic folder when ready.';
+  else if (session.mode === 'preview') text = 'Backup preview only. Restore it to a new empty folder to keep it.';
   else if (session.dirty) text = `${session.stagedHistory.length} unsaved change${session.stagedHistory.length === 1 ? '' : 's'}. ${session.canSave() ? 'Save when you are ready.' : 'Saving is blocked. Reconnect and reopen before continuing.'}`;
   else if (session.needsReopen) text = 'Read-only last loaded records. Reconnect or reopen before editing.';
-  else text = session.ledger ? 'All changes saved and verified.' : 'No ledger loaded. Open your saved year or try a local preview.';
+  else text = session.ledger ? 'All changes saved and verified.' : 'No folder open. Open a folder, create one, or restore a backup.';
   if ($('save-state').textContent !== text) $('save-state').textContent = text;
   $('save-state').dataset.state = session.unverified ? 'unverified' : session.dirty ? 'dirty' : busy ? 'busy' : 'clean';
   // One save bar, shown only when there is something to save, wait for or recover.
@@ -473,18 +463,16 @@ function refresh() {
   // Undo sits beside Save so a staged change, including a delete, is one tap from reversal.
   $('draft-undo').hidden = busy || recovering || needsRecovery || !session.dirty;
   // Hide only actions that cannot apply in this mode; blocked ones keep their reason.
-  $('save-preview-option').hidden = session.mode !== 'preview';
   for (const id of ['undo-last-change', 'revert-all-changes']) $(id + '-option').hidden = !session.ledger;
   for (const id of ['reopen-ledger', 'release-ledger']) $(id + '-option').hidden = !lifecycle;
-  $('draft-storage-option').hidden = busy || session.mode !== 'preview';
   $('data-mode').dataset.mode = session.mode;
   $('data-mode').dataset.dataClass = persistence.dataClass;
-  $('data-mode').textContent = privateClass
-    ? (session.mode === 'preview' ? 'Private · local preview' : session.ledger ? (session.needsReopen ? 'Private · read-only' : 'Private database') : 'Private database (not open)')
-    : session.mode === 'preview' ? 'Synthetic local preview' : session.ledger ? (session.needsReopen ? 'Synthetic · read-only' : 'Synthetic saved copy') : 'Synthetic workspace';
+  $('data-mode').textContent = startScreen ? 'No folder open' : privateClass
+    ? (session.mode === 'preview' ? 'Private · backup preview' : session.ledger ? (session.needsReopen ? 'Private · read-only' : 'Private database') : 'Private database (not open)')
+    : session.mode === 'preview' ? 'Synthetic · backup preview' : session.ledger ? (session.needsReopen ? 'Synthetic · read-only' : 'Synthetic saved copy') : 'Synthetic folder (not open)';
   explainActionAvailability();
   $('storage-format').textContent = session.mode === 'preview'
-    ? 'Local preview, no saved format yet. Saving to a new folder will use full-snapshot v1. Old-format folders are unsupported.'
+    ? 'Backup preview, not saved yet. Restoring to a new folder uses full-snapshot v1. Old-format folders are unsupported.'
     : session.ledger && session.store?.base
       ? `Last verified saved format: ${session.store.valueCodec}.${session.needsReopen ? ' Reopen to verify the current copy.' : ''}`
       : 'No saved format currently verified. New synthetic copies use full-snapshot v1; old formats are unsupported.';
@@ -505,9 +493,7 @@ function releaseUnavailableReason() {
 function explainActionAvailability() {
   const offline = navigator.onLine === false;
   const reasons = {
-    'save-ledger': session.mode === 'preview' ? 'Save a local preview to a new folder instead.' : 'Open a verified saved copy and make a change before saving.',
-    'draft-storage-link': 'Load a local preview without an active storage session to choose its destination.',
-    'save-preview': session.backupPreview ? 'Use Restore backup below for a validated backup preview.' : 'Load a local preview, connect Google services, and release any active session first.',
+    'save-ledger': session.mode === 'preview' ? 'Restore this backup preview to a new empty folder instead.' : 'Open a verified saved copy and make a change before saving.',
     'undo-last-change': 'Available after you make a change.',
     'revert-all-changes': 'Available after you make a change.',
     'reopen-ledger': 'Connect to a ready saved copy before reopening it.',
@@ -520,15 +506,15 @@ function explainActionAvailability() {
     'verify-save-outcome': 'Available when a selected session has an unresolved save outcome to check.',
     'retry-save': 'Verification must first prove this exact draft was not saved. Other outcomes cannot be retried.',
     'recover-ledger': 'Available only for an interrupted operation with retained write ownership.',
-    'recover-stale': 'Open saved synthetic year handles expired heartbeats. Use this advanced fallback only if the selected session still needs recovery.'
+    'recover-stale': 'Open a folder handles expired heartbeats. Use this advanced fallback only if the selected session still needs recovery.'
   };
-  const networkActions = new Set(['save-ledger','save-preview','reopen-ledger','release-ledger','export-backup','backup-save-first','backup-saved-only','restore-backup','verify-save-outcome','retry-save','recover-ledger','recover-stale']);
+  const networkActions = new Set(['save-ledger','reopen-ledger','release-ledger','export-backup','backup-save-first','backup-saved-only','restore-backup','verify-save-outcome','retry-save','recover-ledger','recover-stale']);
   for (const [id, reason] of Object.entries(reasons)) {
     const button = $(id); button.hidden = false;
     button.setAttribute('aria-describedby', id + '-help');
     $(id + '-help').textContent = button.disabled
       ? busy ? 'Wait for the current operation to finish.' : offline && networkActions.has(id) ? 'Reconnect to the internet before using this action.' : reason
-      : 'Available. ' + ({'retry-save':'Requires your explicit confirmation.', 'recover-stale':'Confirm every prior session has stopped.', 'release-ledger':'Verified closure clears loaded records and unsaved edits.', 'draft-storage-link':'Open Storage to choose a new folder.'}[id] || '');
+      : 'Available. ' + ({'retry-save':'Requires your explicit confirmation.', 'recover-stale':'Confirm every prior session has stopped.', 'release-ledger':'Verified closure clears loaded records and unsaved edits.'}[id] || '');
   }
 }
 async function run(message, operation, formStatus = null, actionId = 'workspace-action') {
@@ -1622,17 +1608,6 @@ function correctionFields() {
   $('posting-date').required = postingDate;
   suggestDetailNote();
 }
-async function previewPosition(destination) {
-  if (!confirmReplace()) return;
-  const navigationRevision = pages.revision;
-  const fixture = await createSyntheticFinancialPosition();
-  session.preview(fixture.ledger); $('position-date').value = fixture.asOf; render({reset:true});
-  $('month-filter').value = fixture.month; render();
-  if (pages.revision === navigationRevision) pages.go(destination);
-  announce(destination === 'overview' ? 'Synthetic preview ready. No Google connection or save.' : 'Invented financial-position preview ready. No Drive connection or write.', 'success');
-}
-action('preview-position', 'Preparing invented balances and reconciliation evidence locally.', () => previewPosition('position'));
-action('start-preview', 'Preparing your invented workspace locally.', () => previewPosition('overview'));
 action('stage-balance', 'Validating dated balance evidence locally.', async () => {
   const basis = $('balance-basis').value;
   selectStagedAccount($('balance-account').value);
@@ -1756,40 +1731,24 @@ $('month-filter').addEventListener('change', () => {
   if (!changeReconciliationScope('month-filter', view?.scope.month || '')) return;
   updateStatementEditor();
 });
-action('create-ledger', 'Preparing a new copy in a new empty folder. Keep this tab open.', async () => {
+// The folder title chooses the class (owner decision, 2026-11-27). A folder whose
+// title contains "synthetic" gets the invented 2025 year; any other new folder is
+// an empty private database, never seeded with invented data.
+action('create-ledger', 'Creating a copy in a new empty folder. Keep this tab open.', async () => {
+  if ((session.dirty || hasUnfinishedDetail() || hasUnfinishedEvidence()) && !window.confirm('Create a new folder and replace the records in this tab? Your unsaved changes are discarded only after the new copy is verified.')) return;
   const navigationRevision = pages.revision;
-  if (isPrivate()) {
-    // A new private database starts empty. It is never seeded with invented data.
-    if (session.mode !== 'preview') {
-      if ((session.dirty || hasUnfinishedDetail() || hasUnfinishedEvidence()) && !window.confirm('Replace your local draft with a new empty private database? This discards unsaved changes in this tab before folder selection.')) return;
-      session.preview(createLedger({dataClass: 'production'}));
-    } else if (!confirmDiscardDetail()) return;
-    render({ reset: true });
-    await persistence.savePreviewToNewCopy(); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview');
-    if (session.designationFailed) { announce(designationWarning('Private database created and independently verified')); return true; }
-    announce('Private database created in the new folder and independently verified. Add accounts and import supported CSV files, then save.', 'success'); return true;
-  }
-  // Reuse an existing preview, including edits, rather than replacing its data.
-  if (session.mode !== 'preview') {
-    if ((session.dirty || hasUnfinishedDetail() || hasUnfinishedEvidence()) && !window.confirm('Replace your local draft with a new invented year? This discards unsaved corrections in this tab before folder selection. Existing saved folders are unchanged.')) return;
-    session.preview(freshYearLedger);
-  } else if (!confirmDiscardDetail()) return;
-  render({ reset: true });
-  await persistence.savePreviewToNewCopy(); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview');
-  announce('Synthetic year created in the new folder and independently verified. Use Open saved synthetic year next time.', 'success'); return true;
+  await persistence.createNewCopy(async dataClass => dataClass === 'synthetic'
+    ? freshYearLedger ?? (await createSyntheticFinancialYear()).ledger
+    : createLedger({dataClass:'production'}));
+  render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview');
+  if (!isPrivate()) { announce('Synthetic folder created with the invented 2025 year and independently verified. Use invented data only in it.', 'success'); return true; }
+  if (session.designationFailed) { announce(designationWarning('Private database created and independently verified')); return true; }
+  announce('Private database created in the new folder and independently verified. Add accounts and import supported CSV files, then save.', 'success'); return true;
 });
-action('open-ledger', 'Opening and verifying your saved synthetic copy. This can take time while retained history is checked.', async () => {
+action('open-ledger', 'Opening and verifying your saved copy. This can take time while retained history is checked.', async () => {
   if (!confirmReplace()) return;
   const navigationRevision = pages.revision;
   await persistence.open(); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview'); announce('Saved canonical records opened and verified. Browse locally; nothing is saved until you choose Save changes.', 'success'); return true;
-});
-action('preview-year', 'Preparing the invented year locally. No Google connection or Drive write.', async () => {
-  if (!confirmReplace()) return;
-  const navigationRevision = pages.revision;
-  session.preview((await createSyntheticFinancialYear()).ledger); render({ reset: true }); if (pages.revision === navigationRevision) pages.go('overview'); announce('Local synthetic preview ready. Choose Save preview to a new folder to save this preview and any corrections to Drive.', 'success');
-});
-action('save-preview', 'Saving this exact local preview into a newly selected, empty synthetic Drive folder and independently verifying it. Keep this tab open.', async () => {
-  await persistence.savePreviewToNewCopy(); render({ reset: true }); announce('The exact preview, including all unsaved corrections, was saved to a new synthetic folder and independently verified.', 'success'); return true;
 });
 async function saveWorkspaceChanges() {
   const reviewedLedger = session.ledger, lifecycle = persistence.lifecycle, folderId = lifecycle?.folderId;
@@ -1825,13 +1784,6 @@ async function downloadBackup({excludeStaged=false,saveFirst=false}={}) {
 }
 $('backup-encrypt').addEventListener('change',()=>{if (!$('backup-encrypt').checked) {$('backup-password').value='';$('backup-password-confirm').value='';}refresh();});
 $('backup-file').addEventListener('change',()=>{refresh();});
-$('data-class').addEventListener('change',()=>{
-  // A UI choice of class, not authorization: Google OAuth, the private-folder
-  // proof and the manifest class still decide what can be opened.
-  try { if (session.ledger) fail('release-before-preview'); persistence.setDataClass($('data-class').value); announce(isPrivate() ? 'Private database selected. Google account, folder privacy and the saved copy are verified when you connect.' : 'Synthetic test copies selected. Use invented data only.'); }
-  catch (error) { $('data-class').value = persistence.dataClass; announce(showDiagnostic(error, {surface: 'workspace', target: $('action-status'), page: pages.current}), 'error'); }
-  refresh();
-});
 if (productionReleased) $('release-classes').textContent = 'This release can open a private database · Only the approved build, account and folder may hold real data';
 action('export-backup','Verifying the saved copy and preparing a local backup.',()=>downloadBackup());
 action('backup-saved-only','Verifying the saved copy. Unsaved changes will be left out.',()=>downloadBackup({excludeStaged:true}));
@@ -1847,7 +1799,7 @@ action('stage-backup','Checking the local backup. No folder is selected or writt
     announce('Backup checked and opened as a preview. Review the preview, then choose Restore backup to new empty folder. No Drive write has occurred.','success');return true;
   } finally {$('restore-password').value='';}
 });
-action('restore-backup','Restoring the validated preview to a new empty synthetic folder and verifying it. Keep this tab open.',async()=>{
+action('restore-backup','Restoring the validated preview to a new empty folder and verifying it. Keep this tab open.',async()=>{
   if (!confirmDiscardDetail()) return;
   await persistence.restoreBackupToNewCopy();render({reset:true});
   if (session.designationFailed) { announce(designationWarning('Backup restored to a new copy and independently verified')); return true; }
@@ -1867,7 +1819,6 @@ action('reopen-ledger', 'Reopening and verifying saved records. No new financial
   if (!confirmReplace()) return;
   await persistence.reopen(); render({ reset: true }); announce('Saved records reopened and verified.', 'success'); return true;
 });
-$('draft-storage-link').addEventListener('click', () => { if (!$('draft-storage-link').disabled) pages.go('storage'); });
 // In a recovery state the save bar leads straight to the recovery actions.
 $('draft-status-link').addEventListener('click', event => {
   if (!['unverified', 'recovery'].includes($('draft-bar').dataset.state)) return;

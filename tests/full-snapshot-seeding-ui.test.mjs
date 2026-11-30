@@ -46,7 +46,7 @@ test('visible create action seeds an empty folder through the shipped controller
   h.page.observed.confirm=true;await h.page.click('release-ledger');assert.equal(h.session.ledger,null);
  const files=structuredClone([...h.http.files]);const mutations=h.http.mutations;
   await h.page.click('create-ledger');assert.equal(h.http.mutations,mutations);assert.deepEqual([...h.http.files],files,'existing copy is never overwritten');
-  assert.equal(h.session.mode,'preview');
+  assert.equal(h.session.mode,'empty');assert.equal(h.session.ledger,null);
  }finally{await h.close();}
 });
 
@@ -55,18 +55,19 @@ test('open-existing rejects an empty folder without writes, then the visible cre
  const h=await setup();try{
   await h.page.until(()=>!h.page.get('open-ledger').disabled);await h.page.click('open-ledger');
   assert.equal(h.http.files.size,0);assert.equal(h.http.mutations,0);assert.equal(h.storage.lifecycle,null);
-  assert.match(h.page.get('action-status').textContent,/Create new synthetic year/);
+  assert.match(h.page.get('action-status').textContent,/Create a new folder/);
   await h.page.until(()=>!h.page.get('create-ledger').disabled);await h.page.click('create-ledger');
   assert.equal(h.session.mode,'saved');
  }finally{await h.close();}
 });
 
-test('cancelling create leaves a local preview and retry saves that exact preview',async()=>{
+test('cancelling create leaves the start screen unchanged and a retry seeds the invented year',async()=>{
  const h=await setup();try{
   await h.page.until(()=>!h.page.get('create-ledger').disabled);h.cancel(true);await h.page.click('create-ledger');
-  assert.equal(h.http.files.size,0);assert.equal(h.session.mode,'preview');h.session.correct({activityId:h.session.ledger.activities[0].activityId,type:'category-correction',categoryId:'invented-preview',rationale:'Invented preview correction'});const preview=structuredClone(h.session.ledger);
-  assert.equal(h.page.get('create-ledger').textContent,'Save preview to a new folder');
-  h.cancel(false);await h.page.click('create-ledger');assert.equal(h.session.mode,'saved');assert.deepEqual(h.session.ledger,preview);
+  assert.equal(h.http.files.size,0);assert.equal(h.http.mutations,0);assert.equal(h.session.mode,'empty');assert.equal(h.session.ledger,null);
+  assert.equal(h.page.document.body.dataset.start,'true');
+  h.cancel(false);await h.page.click('create-ledger');assert.equal(h.session.mode,'saved');assert.equal(h.session.dataClass,'synthetic');
+  assert.deepEqual(h.session.ledger,(await (await import('../js/synthetic-financial-year.mjs')).createSyntheticFinancialYear()).ledger);
  }finally{await h.close();}
 });
 

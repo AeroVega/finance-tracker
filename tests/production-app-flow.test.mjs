@@ -77,8 +77,8 @@ async function setup({release=TEST_RELEASE}={}){
 }
 // Staging happened outside the controller; ask it to re-render its controls.
 async function rerender(h){await h.page.get('backup-file').emit('change');}
-async function choosePrivate(h){await h.page.choose('data-class','production');assert.equal(h.storage.dataClass,'production');}
-async function createPrivate(h,http){h.pick(http);await h.page.click('create-ledger');assert.equal(h.session.mode,'saved',h.page.get('action-status').textContent);}
+// A folder title without "synthetic" selects a private database.
+async function createPrivate(h,http){h.pick(http);await h.page.click('create-ledger');assert.equal(h.session.mode,'saved',h.page.get('action-status').textContent);assert.equal(h.storage.dataClass,'production');}
 // The real provider workflow against the session's own staging boundary.
 async function importCsv(h,accountId,csv=RAW_CSV){
  const doc={createElement:tag=>new Element(tag)};
@@ -117,27 +117,24 @@ test('the shipped release profile is pinned and a synthetic-only profile cannot 
  assert.throws(()=>releasedDataClass('production',{dataClasses:['synthetic','reserved-production']}),{code:'data-class-not-released'});
 });
 
-test('locked default UI hides the class choice and keeps the synthetic route',async()=>{
- const h=await setup({release:LOCKED_RELEASE});try{
-  assert.equal(h.page.get('data-class-choice').hidden,true);assert.equal(h.page.get('data-class').disabled,true);
-  assert.equal(h.storage.dataClass,'synthetic');assert.equal(h.page.get('open-ledger').textContent,'Open saved synthetic year');
+test('a locked release has no class choice and refuses a private folder title before reading the folder',async()=>{
+ const h=await setup({release:LOCKED_RELEASE});const a=h.folder('a','invented private ledger'),s=h.folder('s','invented synthetic copy');try{
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/id="data-class"|id="start-preview"|id="preview-year"/);
   assert.doesNotMatch(h.page.get('release-classes').textContent,/private database/i);
-  // Even a forced change event cannot select an unreleased class.
-  h.page.get('data-class').value='production';await h.page.get('data-class').emit('change');
-  assert.equal(h.storage.dataClass,'synthetic');assert.equal(h.page.get('data-class').value,'synthetic');
+  h.pick(a);await h.page.click('open-ledger');
+  assert.equal(h.storage.lifecycle,null);assert.equal(h.storage.dataClass,'synthetic');assert.equal(a.requests.length,0);
+  assert.match(h.page.get('action-status').textContent,/./);
+  h.pick(s);await h.page.click('create-ledger');assert.equal(h.session.mode,'saved',h.page.get('action-status').textContent);assert.equal(h.storage.dataClass,'synthetic');
  }finally{await h.close();}
 });
 
 test('private database: create, CSV import, explicit save, release, independent reopen, keeping originals local',async()=>{
  const h=await setup({release:RELEASE_PROFILE});const a=h.folder('a','invented private ledger');try{
-  assert.equal(h.storage.dataClass,'synthetic');
-  assert.equal(h.page.get('data-class-choice').hidden,false);
-  await choosePrivate(h);assert.equal(h.page.get('create-ledger').textContent,'Create new private database');
-  assert.equal(h.page.get('preview-year').disabled,true);assert.equal(h.page.get('start-preview').disabled,true);
+  assert.equal(h.page.document.body.dataset.start,'true');
   await createPrivate(h,a);
   assert.equal(manifestOf(a).dataClass,'production');assert.equal(manifestOf(a).version,2);
-  assert.equal(h.session.ledger.dataClass,'production');assert.equal(h.session.ledger.activities.length,0);
-  assert.equal(h.page.get('data-class').disabled,true);
+  assert.equal(h.session.ledger.dataClass,'production');assert.equal(h.session.ledger.activities.length,0,'a private database is never seeded with invented data');
   // Designation is a hash; never the folder ID, account ID or email.
   const pinned=[...h.pins.values()];assert.ok(pinned.every(value=>/^[a-f0-9]{64}$/.test(value)));assert.equal(pinned.length,2);
   h.session.addAccount({institutionId:'wells-fargo',accountType:'checking',displayName:'Invented checking',currency:'USD'});
@@ -166,58 +163,67 @@ test('private database: create, CSV import, explicit save, release, independent 
  }finally{await h.close();}
 });
 
-test('cross-class folders are refused in both directions before any write or session change',async()=>{
- const h=await setup();const privateHttp=h.folder('a','invented private ledger'),syntheticHttp=h.folder('s','invented synthetic copy'),neutral=h.folder('n','invented plain folder');
+test('the folder title selects the class, and the header check refuses a mismatch in both directions',async()=>{
+ const h=await setup();const privateHttp=h.folder('a','invented private ledger'),syntheticHttp=h.folder('s','invented SYNTHETIC copy'),neutral=h.folder('n','invented plain folder');
  try{
-  // Seed one folder of each class through the real app paths.
-  await choosePrivate(h);await createPrivate(h,privateHttp);await h.page.click('release-ledger');
-  await h.page.choose('data-class','synthetic');h.pick(syntheticHttp);
-  await h.page.click('preview-year');await h.page.click('create-ledger');assert.equal(h.session.mode,'saved');await h.page.click('release-ledger');
-  // An existing synthetic folder opens without a confirmation; its name and privacy proof still gate it.
+  // Seed one folder of each class through the visible Create action.
+  await createPrivate(h,privateHttp);await h.page.click('release-ledger');
+  h.pick(syntheticHttp);await h.page.click('create-ledger');assert.equal(h.session.mode,'saved');assert.equal(h.storage.dataClass,'synthetic');
+  assert.ok(h.session.ledger.activities.length>0,'a new synthetic folder holds the invented year');await h.page.click('release-ledger');
+  // An existing synthetic folder opens without a confirmation; its privacy proof and header still gate it.
   const asked=h.confirmations.length;h.pick(syntheticHttp);await h.page.click('open-ledger');
-  assert.equal(h.session.mode,'saved',h.page.get('action-status').textContent);assert.deepEqual(h.confirmations.slice(asked),[]);await h.page.click('release-ledger');
-  // A synthetic manifest moved into a neutrally named folder still fails on class.
-  neutral.files=structuredClone(syntheticHttp.files);for(const f of neutral.files.values())f.metadata.parents=[neutral.folderId];
+  assert.equal(h.session.mode,'saved',h.page.get('action-status').textContent);assert.deepEqual(h.confirmations.slice(asked),[]);
+  // While a synthetic folder is open, a private title is refused before any read of that folder.
+  h.pick(privateHttp);let requests=privateHttp.requests.length;
+  await assert.rejects(h.session.open(),{code:'data-class-mismatch'});assert.equal(privateHttp.requests.length,requests);
+  // The test routes Drive requests to the picked folder, so pick the open one again before releasing it.
+  assert.equal(h.storage.dataClass,'synthetic');h.pick(syntheticHttp);await h.page.click('release-ledger');assert.equal(h.storage.lifecycle,null);
   const mutations=[privateHttp,syntheticHttp,neutral].map(x=>x.mutations);
-  // Synthetic session -> private database (name allowed): manifest class refuses.
+  // A private ledger in a folder titled synthetic: the title selects synthetic and the manifest refuses.
   h.folders.get(privateHttp.folderId).name='invented synthetic-named private';
   h.pick(privateHttp);await assert.rejects(h.session.open(),{code:'data-class-mismatch'});
   assert.equal(h.storage.lifecycle,null);
-  // Private session -> synthetic copy in a neutral folder: designation refuses first;
-  // with no designation the manifest class refuses before claiming.
-  await h.page.choose('data-class','production');h.pins.clear();
-  h.pick(neutral);await assert.rejects(h.session.open(),{code:'data-class-mismatch'});
-  // Private session -> folder named synthetic is refused before any Drive read.
-  h.pick(syntheticHttp);const requests=syntheticHttp.requests.length;
-  await assert.rejects(h.session.open(),{code:'data-class-mismatch'});assert.equal(syntheticHttp.requests.length,requests);
+  // A synthetic copy moved into a neutral title: the title selects private and the manifest refuses.
+  neutral.files=structuredClone(syntheticHttp.files);for(const f of neutral.files.values())f.metadata.parents=[neutral.folderId];
+  h.pins.clear();h.pick(neutral);await assert.rejects(h.session.open(),{code:'data-class-mismatch'});
   assert.deepEqual([privateHttp,syntheticHttp,neutral].map(x=>x.mutations),mutations);
   assert.equal(h.storage.lifecycle,null);assert.equal(h.session.ledger,null);
+  // While a private folder is open, a synthetic title is refused before any read of that folder.
+  h.folders.get(privateHttp.folderId).name='invented private ledger';h.pins.clear();
+  h.pick(privateHttp);await h.session.open();assert.equal(h.storage.dataClass,'production');
+  h.pick(syntheticHttp);requests=syntheticHttp.requests.length;
+  await assert.rejects(h.session.open(),{code:'data-class-mismatch'});assert.equal(syntheticHttp.requests.length,requests);
+  assert.equal(h.storage.dataClass,'production');
+  h.pick(privateHttp);await h.page.click('release-ledger');assert.equal(h.storage.lifecycle,null);
  }finally{await h.close();}
 });
 
-test('cross-class ledgers and backups are refused before replacing the draft or touching storage',async()=>{
- const h=await setup();const a=h.folder('a','invented private ledger');try{
+test('a backup header selects the class only after it decodes, and a restore refuses a folder title of the other class',async()=>{
+ const h=await setup();const a=h.folder('a','invented private ledger'),s=h.folder('s','invented synthetic target');try{
   const syntheticLedger=replayFixture(1).ledger,privateLedger=createLedger({dataClass:'production'});
   const syntheticArchive=await encodeFullSnapshotBackup(syntheticLedger,{password:PASSWORD});
   const privateArchive=await encodeFullSnapshotBackup(privateLedger,{password:PASSWORD,dataClass:'production'});
   await assert.rejects(encodeFullSnapshotBackup(privateLedger,{dataClass:'production'}),{code:'backup-password-required'});
-  // Synthetic session: private archive and ledger refused; no password needed to refuse.
-  await h.session.importBackup(syntheticArchive,{password:PASSWORD});const preview=structuredClone(h.session.ledger);
-  await assert.rejects(h.session.importBackup(privateArchive),{code:'data-class-mismatch'});
+  // With no folder open, the archive header selects the class of the preview.
+  await h.session.importBackup(syntheticArchive,{password:PASSWORD});assert.equal(h.storage.dataClass,'synthetic');
   assert.throws(()=>h.session.preview(privateLedger),{code:'data-class-mismatch'});
-  assert.deepEqual(h.session.ledger,preview);assert.equal(h.session.backupPreview,true);
   // A checksummed archive cannot relabel its inner ledger.
   await assert.rejects(decodeFullSnapshotBackup(privateArchive,{password:PASSWORD}),{code:'data-class-mismatch'});
-  // Private session: synthetic archive and ledger refused, draft retained.
-  h.session.ledger=null;h.session.mode='empty';h.session.backupPreview=false;h.session.backupSource=null;
-  await choosePrivate(h);await h.session.importBackup(privateArchive,{password:PASSWORD});
-  const privatePreview=structuredClone(h.session.ledger);
-  await assert.rejects(h.session.importBackup(syntheticArchive,{password:PASSWORD}),{code:'data-class-mismatch'});
-  assert.throws(()=>h.session.preview(syntheticLedger),{code:'data-class-mismatch'});
-  assert.deepEqual(h.session.ledger,privatePreview);
+  // A failed decode changes neither the class nor the preview.
+  const preview=structuredClone(h.session.ledger);
   await assert.rejects(h.session.importBackup(privateArchive,{password:'wrong invented password'}),{code:'backup-decryption-failed'});
-  assert.deepEqual(h.session.ledger,privatePreview);
-  // A synthetic preview can never be saved into a private destination.
+  assert.equal(h.storage.dataClass,'synthetic');assert.deepEqual(h.session.ledger,preview);
+  // A synthetic backup cannot be restored into a folder whose title selects a private database.
+  h.pick(a);await assert.rejects(h.session.restoreBackupToNewCopy(),{code:'data-class-mismatch'});
+  assert.equal(a.requests.length,0);assert.equal(h.storage.lifecycle,null);assert.deepEqual(h.session.ledger,preview);
+  h.session.restoreExpected=null;
+  // A private backup takes the private class once decoded, and refuses a synthetic title.
+  await h.session.importBackup(privateArchive,{password:PASSWORD});assert.equal(h.storage.dataClass,'production');
+  assert.equal(h.session.backupPreview,true);assert.equal(h.session.ledger.dataClass,'production');
+  h.pick(s);await assert.rejects(h.session.restoreBackupToNewCopy(),{code:'data-class-mismatch'});
+  assert.equal(s.requests.length,0);assert.equal(h.storage.lifecycle,null);
+  h.session.restoreExpected=null;
+  // A synthetic ledger in a private session is never editable or saved.
   h.session.ledger=structuredClone(syntheticLedger);h.session.backupPreview=false;
   assert.equal(h.session.canEdit(),false);assert.throws(()=>h.session.addAccount({institutionId:'sofi',accountType:'checking',displayName:'Invented',currency:'USD'}),{code:'reopen-before-editing'});
   h.pick(a);await assert.rejects(h.session.savePreviewToNewCopy(),{code:'data-class-mismatch'});
@@ -228,7 +234,7 @@ test('cross-class ledgers and backups are refused before replacing the draft or 
 test('wrong, shared, unverifiable or undesignated folders and canceled authorization change nothing',async()=>{
  const h=await setup();const a=h.folder('a','invented private ledger'),b=h.folder('b','invented other private'),shared=h.folder('c','invented shared',{shared:true}),broken=h.folder('d','invented broken',{proofStatus:500});
  try{
-  await choosePrivate(h);await createPrivate(h,a);
+  await createPrivate(h,a);
   const draft=structuredClone(h.session.addAccount({institutionId:'sofi',accountType:'savings',displayName:'Invented savings',currency:'USD'}));
   const lifecycle=h.storage.lifecycle,writes=h.writes(a);
   // Another private folder is refused locally: not the designated database.
@@ -257,7 +263,7 @@ test('wrong, shared, unverifiable or undesignated folders and canceled authoriza
 
 test('private expiry blocks writes, reauthorization keeps the folder, and an interrupted save is recovered without retry',async()=>{
  const h=await setup();const a=h.folder('a','invented private ledger');try{
-  await choosePrivate(h);await createPrivate(h,a);
+  await createPrivate(h,a);
   h.session.addAccount({institutionId:'fidelity',accountType:'brokerage',displayName:'Invented brokerage',currency:'USD'});
   const draft=structuredClone(h.session.ledger),writes=h.writes(a),requests=h.tokenRequests;
   h.storage.tokenExpiresAt=1;
@@ -294,7 +300,7 @@ test('private ownership: an active session refuses another device; an expired on
  const realNow=Date.now;let now=realNow();const h=await setup();const a=h.folder('a','invented private ledger');let other;
  try{
   Date.now=()=>now;
-  await choosePrivate(h);await createPrivate(h,a);
+  await createPrivate(h,a);
   const saved=structuredClone(h.session.ledger);
   h.session.addAccount({institutionId:'sofi',accountType:'savings',displayName:'Abandoned invented draft',currency:'USD'});
   other=new DashboardSyntheticStorage({dataClass:'production',release:TEST_RELEASE});other.config=h.storage.config;
@@ -316,7 +322,7 @@ test('private ownership: an active session refuses another device; an expired on
 test('encrypted private backup restores to a fresh empty folder, verifies independently and moves designation only after verification',async()=>{
  const h=await setup();const a=h.folder('a','invented private ledger'),b=h.folder('b','invented restore target'),c=h.folder('c','invented failed target');
  try{
-  await choosePrivate(h);await createPrivate(h,a);
+  await createPrivate(h,a);
   h.session.addAccount({institutionId:'wells-fargo',accountType:'checking',displayName:'Invented checking',currency:'USD'});
   await importCsv(h,h.session.ledger.accounts[0].accountId);await h.session.save();
   assert.equal(h.page.get('backup-encrypt').checked,true);assert.equal(h.page.get('backup-encrypt').disabled,true);
@@ -352,7 +358,7 @@ test('encrypted private backup restores to a fresh empty folder, verifies indepe
 
 test('a verified restore whose designation cannot be recorded is reported, not hidden, and stays verified',async()=>{
  const h=await setup();const a=h.folder('a','invented private ledger'),b=h.folder('b','invented restore target');try{
-  await choosePrivate(h);await createPrivate(h,a);
+  await createPrivate(h,a);
   const raw=await h.session.exportBackup({password:PASSWORD});await h.page.click('release-ledger');
   const pinsBefore=new Map(h.pins);
   h.page.get('restore-password').value=PASSWORD;h.page.get('backup-file').files=[{size:raw.length,arrayBuffer:async()=>raw.slice().buffer}];
@@ -367,7 +373,7 @@ test('a verified restore whose designation cannot be recorded is reported, not h
 
 test('diagnostics and browser storage carry no private identifiers, credentials or financial values',async()=>{
  const h=await setup();const a=h.folder('a','invented private ledger'),shared=h.folder('c','invented shared',{shared:true});try{
-  await choosePrivate(h);await createPrivate(h,a);
+  await createPrivate(h,a);
   h.session.addAccount({institutionId:'wells-fargo',accountType:'checking',displayName:'Invented checking',currency:'USD'});
   await importCsv(h,h.session.ledger.accounts[0].accountId);await h.page.click('save-ledger');
   h.pick(shared);await h.page.click('open-ledger');

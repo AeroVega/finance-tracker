@@ -131,6 +131,12 @@ async function encode(source,{cryptoImpl=globalThis.crypto,password}={},profile)
  * or password can prove a supplied file's external origin or missing revisions.
  */
 export function decodeFullSnapshotBackup(input,{dataClass='synthetic',...options}={}){return decode(input,options,profileFor(dataClass));}
+/** The class a backup's cleartext header declares, read before any key derivation.
+ * It only selects which profile decodes the archive; decoding checks it again. */
+export function fullSnapshotBackupDataClass(input){
+ const value=parse(textOf(own(input)),FULL_SNAPSHOT_BACKUP_LIMITS.archiveBytes,FULL_SNAPSHOT_BACKUP_LIMITS.depth+1);
+ return persistenceDataClass('backup',value)??fail('unsupported-archive');
+}
 async function decode(input,{cryptoImpl=globalThis.crypto,password}={},profile){
  // The plaintext envelope adds one container outside the bounded ledger.
  // Encrypted envelope shape is independently restricted to header/KDF scalars.

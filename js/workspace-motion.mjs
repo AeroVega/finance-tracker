@@ -153,7 +153,7 @@ function welcomeEntrance() {
 let press = null, pending = null, pendingTimer = null, receiptTimer = null;
 const SAVES = new Set(['save-ledger', 'save-preview', 'retry-save', 'backup-save-first']);
 // Opening data is Home's entrance moment; nothing else pulses then.
-const OPENS = new Set(['open-ledger', 'create-ledger', 'reopen-ledger', 'start-preview', 'preview-year', 'preview-position', 'stage-backup']);
+const OPENS = new Set(['open-ledger', 'create-ledger', 'reopen-ledger', 'stage-backup']);
 doc.addEventListener('click', event => {
   const control = event.target.closest?.('button, a.primary-button, a.secondary-button');
   if (control) press = {el: control, id: control.id, at: performance.now()};

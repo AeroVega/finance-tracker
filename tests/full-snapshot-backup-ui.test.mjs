@@ -25,7 +25,7 @@ async function setup(){
   createSession:sessionOptions=>new imports.CanonicalWorkspaceSession(sessionOptions)
  });
  const page=await pageController('canonical-workspace',imports,{htmlPath:'index.html',scriptPath:'js/canonical-workspace.mjs'});
- await page.until(()=>!page.get('preview-year').disabled);
+ await page.until(()=>!page.get('open-ledger').disabled);
  const refresh=async()=>{await page.event('online');};
  const saved=async({dirty=false,unverified=false}={})=>{storage.lifecycle={state:'ready',acceptingWrites:true,coordinator:{canWrite:true}};session.ledger=replayFixture(1).ledger;session.mode='saved';session.store={base:{},lifecycle:storage.lifecycle,valueCodec:'full-snapshot-v1'};session.dirty=dirty;session.unverified=unverified;session.needsReopen=false;await refresh();};
  return {page,calls,refresh,saved,get storage(){return storage;},get session(){return session;}};
@@ -51,7 +51,7 @@ test('restore bounds bytes before reading and never picks a folder before local 
  const h=await setup();let reads=0;
  h.page.get('backup-file').files=[{size:Number.MAX_SAFE_INTEGER,arrayBuffer(){reads++;throw Error('must not read');}}];await h.page.get('backup-file').emit('change');await h.page.click('stage-backup');assert.equal(reads,0);assert.equal(h.calls.imports.length,0);assert.equal(h.calls.restores,0);
  h.page.get('backup-file').files=[{size:2,async arrayBuffer(){reads++;return new TextEncoder().encode('{}').buffer;}}];await h.page.get('backup-file').emit('change');h.page.get('restore-password').value='invented restore password';
- await h.page.click('stage-backup');assert.equal(h.calls.imports.length,1);assert.equal(h.calls.restores,0);assert.equal(h.page.get('restore-password').value,'');assert.equal(h.session.mode,'preview');assert.equal(h.page.get('create-ledger').disabled,true);assert.equal(h.page.get('save-preview').disabled,true);
+ await h.page.click('stage-backup');assert.equal(h.calls.imports.length,1);assert.equal(h.calls.restores,0);assert.equal(h.page.get('restore-password').value,'');assert.equal(h.session.mode,'preview');assert.equal(h.page.get('create-ledger').disabled,true);
  await h.page.click('restore-backup');assert.equal(h.calls.restores,1);
 });
 
