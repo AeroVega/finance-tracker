@@ -1,8 +1,8 @@
-import {validateKnownLedger as validateLedger,getEffectiveActivities} from './canonical-import.mjs';
+import {validateKnownLedger as validateLedger,getEffectiveActivities,reportingDate,reportActivityContribution} from './canonical-import.mjs';
 import {isCalendarDate,exactSignedDecimal} from './import-reconciliation.mjs';
 import {canonicalizeJcs} from './transaction-protocol.mjs';
 import {LIABILITY_TYPES,INVESTMENT_TYPES,SUPPORTED_HOLDINGS,exactAmount,addExact,negateExact,equalExact,negativeExact,monthBounds,selectBalance,supportsBalanceAnchor} from './financial-position-contract.mjs';
-import {CASH_CHECK_TYPES,movementDate,coverageIntervals,uncoveredRanges,buildBalanceChecks,checkedThrough} from './balance-check.mjs';
+import {CASH_CHECK_TYPES,movementDate,coverageIntervals,uncoveredRanges,buildBalanceChecks,checkedThrough,contradictedQuietPeriods} from './balance-check.mjs';
 
 const fail=message=>{throw new TypeError(message);};
 const eventsFor=ledger=>ledger.positionEvents??[];
@@ -39,6 +39,7 @@ export function applyPositionEvent(ledger,command,options={}) {
 const nextDate=date=>{const value=new Date(date+'T00:00:00.000Z');value.setUTCDate(value.getUTCDate()+1);return value.toISOString().slice(0,10);};
 // Declared coverage comes from import runs and quiet periods; see balance-check.mjs.
 const covered=(intervals,start,end)=>uncoveredRanges(intervals,start,end).length===0;
+const overlaps=(ranges,start,end)=>ranges.some(range=>range.start<=end&&range.end>=start);
 // Backfill derives provisional month ends on both sides of one independent balance.
 // It refuses gaps and unresolved activity, and never creates reconciliation events.
 export function planCashBalanceBackfill(ledger,{accountId,anchorEventId,idFactory=()=>globalThis.crypto.randomUUID()}={}) {
@@ -56,6 +57,8 @@ export function planCashBalanceBackfill(ledger,{accountId,anchorEventId,idFactor
   const connectedStart=connectedWindow?.start??null,connectedEnd=connectedWindow?.end??null;
   if(!connectedStart||connectedEnd<anchor.effectiveDate)return {commands:[],snapshots:[],reason:'backfill-coverage-does-not-reach-anchor'};
   const activities=getEffectiveActivities(ledger).filter(activity=>activity.accountId===accountId&&activity.active);
+  if(overlaps(contradictedQuietPeriods(ledger,accountId,activities),connectedStart,connectedEnd))
+    return {commands:[],snapshots:[],reason:'backfill-quiet-period-contradicted'};
   const observations=ledger.observations.filter(observation=>observation.accountId===accountId);
   if(observations.some(observation=>!isCalendarDate(observation.candidate.effectiveDate)||(observation.candidate.postedDate!==null&&!isCalendarDate(observation.candidate.postedDate))))return {commands:[],snapshots:[],reason:'backfill-unknown-source-date'};
   const earliestDate=connectedStart;
@@ -190,9 +193,15 @@ function derivedBalanceFresh(ledger,event,activities,seen=new Set()) {
   if(!anchor||!derivedBalanceFresh(ledger,anchor,activities,seen))return false;
   const anchorSelection=selectBalance(eventsFor(ledger),event.accountId,anchor.effectiveDate);
   if(!supportsBalanceAnchor(anchorSelection,anchor.eventId))return false;
+  const bounds=monthBounds(event.effectiveDate.slice(0,7));
+  const start=bounds.start<anchor.effectiveDate?bounds.start:anchor.effectiveDate;
+  const end=event.effectiveDate>anchor.effectiveDate?event.effectiveDate:anchor.effectiveDate;
+  if(!covered(coverageIntervals(ledger,event.accountId),start,end))return false;
+  const active=activities.filter(activity=>activity.accountId===event.accountId&&activity.active);
+  if(overlaps(contradictedQuietPeriods(ledger,event.accountId,active),start,end))return false;
   if(ledger.observations.some(observation=>observation.accountId===event.accountId&&(!isCalendarDate(observation.candidate.effectiveDate)||(observation.candidate.postedDate!==null&&!isCalendarDate(observation.candidate.postedDate))||(!observation.resolved&&['review','rejected'].includes(observation.disposition)&&[observation.candidate.effectiveDate,observation.candidate.postedDate].some(date=>date&&date>=d.movementStart&&date<=d.movementEnd)))))return false;
-  if(activities.some(activity=>activity.accountId===event.accountId&&activity.active&&movementDate(activity)===null))return false;
-  const movement=activities.filter(activity=>activity.accountId===event.accountId&&activity.active&&movementDate(activity)!==null&&movementDate(activity)>=d.movementStart&&movementDate(activity)<=d.movementEnd);
+  if(active.some(activity=>movementDate(activity)===null))return false;
+  const movement=active.filter(activity=>movementDate(activity)>=d.movementStart&&movementDate(activity)<=d.movementEnd);
   if(movement.some(activity=>!['posted','corrected'].includes(activity.lifecycleStatus)||exactSignedDecimal(activity)===null||activity.currency!==event.currency||(activity.activityKind==='refund'&&activity.postedDate===null)))return false;
   const account=ledger.accounts.find(value=>value.accountId===event.accountId),beforeAnchor=event.effectiveDate<anchor.effectiveDate;
   const movementAmount=movement.reduce((sum,activity)=>addExact(sum,account.accountType==='credit-card'?negateExact(exactSignedDecimal(activity)):exactSignedDecimal(activity)),'0');
@@ -201,11 +210,16 @@ function derivedBalanceFresh(ledger,event,activities,seen=new Set()) {
 }
 export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
   validateLedger(ledger);const {start,end,opening}=monthBounds(month),selected=selectedAccounts(ledger,accountIds),events=eventsFor(ledger),activities=getEffectiveActivities(ledger);
+  const balancesById=new Map(events.filter(e=>e.eventType==='balance-snapshot').map(e=>[e.eventId,e]));
   const accounts=selected.map(account=>{
-    const request=events.filter(e=>e.eventType==='reconciliation'&&e.accountId===account.accountId&&e.month===month).at(-1);
+    const recorded=events.filter(e=>e.eventType==='reconciliation'&&e.accountId===account.accountId&&e.month===month).at(-1);
+    const estimateBased=recorded?.method==='cash-rollforward'&&[recorded.openingBalanceEventId,recorded.closingBalanceEventId]
+      .some(id=>balancesById.get(id)?.basis==='derived');
+    // An estimate-based record is audit evidence, not a veto on a later independent check.
+    const balanceChecked=(!recorded||estimateBased)&&CASH_CHECK_TYPES.includes(account.accountType)
+      &&checkedThrough(buildBalanceChecks(ledger,account.accountId).checks,start,end);
+    const request=balanceChecked?null:recorded;
     const declared=covered(coverageIntervals(ledger,account.accountId),start,end)||request?.statementCoverage!==undefined;
-    // Matching balance checks that cover the whole month stand in for a month-end reconciliation.
-    const balanceChecked=!request&&CASH_CHECK_TYPES.includes(account.accountType)&&checkedThrough(buildBalanceChecks(ledger,account.accountId).checks,start,end);
     const unknownSourceDate=o=>!isCalendarDate(o.candidate.effectiveDate)||(o.candidate.postedDate!=null&&!isCalendarDate(o.candidate.postedDate));
     const sourceDatesInMonth=o=>[o.candidate.effectiveDate,o.candidate.postedDate].some(date=>isCalendarDate(date)&&date>=start&&date<=end);
     const observations=ledger.observations.filter(o=>o.accountId===account.accountId&&(unknownSourceDate(o)||sourceDatesInMonth(o)));
@@ -214,6 +228,7 @@ export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
     const observed=observations.some(sourceDatesInMonth);
     const reasons=[];
     if(!declared)reasons.push('missing-declared-coverage');
+    if(overlaps(contradictedQuietPeriods(ledger,account.accountId,accountActivities),start,end))reasons.push('quiet-period-contradicted');
     if(accountActivities.some(a=>a.activityKind==='refund'&&a.postedDate===null))reasons.push('missing-refund-posted-date');
     if(observations.some(unknownSourceDate))reasons.push('unknown-source-date');
     if(observations.some(o=>!o.resolved&&['review','rejected'].includes(o.disposition)))reasons.push('unresolved-source-observation');
@@ -231,7 +246,7 @@ export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
       const open=selectBalance(events,account.accountId,opening),close=selectBalance(events,account.accountId,end);
       if(open.conflict||close.conflict)reasons.push('conflicting-balance-anchors');
       if(!supportsBalanceAnchor(open,request.openingBalanceEventId)||!supportsBalanceAnchor(close,request.closingBalanceEventId))reasons.push('superseded-balance-anchors');
-      const first=events.find(e=>e.eventId===request.openingBalanceEventId),last=events.find(e=>e.eventId===request.closingBalanceEventId);
+      const first=balancesById.get(request.openingBalanceEventId),last=balancesById.get(request.closingBalanceEventId);
       const derivedAnchors=[first,last].filter(event=>event?.basis==='derived');
       if(derivedAnchors.length)reasons.push(derivedAnchors.some(event=>!derivedBalanceFresh(ledger,event,activities))?'stale-derived-balance':'derived-balance-anchor');
       let movement='0';
@@ -264,8 +279,8 @@ export function buildAccountMonthCoverage(ledger,{month,accountIds}={}) {
 /**
  * Home's question for one month: is every transaction that feeds money in and
  * out confirmed complete? It holds when every checking, savings and credit card
- * account tracked during the month is complete for it, and every other account
- * with income, spending or refunds in the month is complete too. A month no
+ * account tracked for the report currency is complete for that month. Every
+ * account whose income, spending or refunds enter the report must be complete too. A month no
  * tracked account reaches is never checked. Memoized for one ledger.
  */
 export function monthCheckReader(ledger) {
@@ -274,18 +289,32 @@ export function monthCheckReader(ledger) {
     if(!envelopes.has(accountId)) {const intervals=coverageIntervals(ledger,accountId);envelopes.set(accountId,intervals.length?{start:intervals[0].start,end:intervals.at(-1).end}:null);}
     return envelopes.get(accountId);
   };
-  let flows=null;
-  const flowAccounts=(start,end)=>{
-    flows??=getEffectiveActivities(ledger).filter(a=>a.active&&['income','spending','refund'].includes(a.activityKind));
-    return new Set(flows.filter(a=>{const date=movementDate(a)??a.effectiveDate;return date>=start&&date<=end;}).map(a=>a.accountId));
+  let flows;
+  const flowAccounts=(month,currency)=>{
+    if(!flows) {
+      flows=new Map();
+      const accounts=new Map(ledger.accounts.map(account=>[account.accountId,account]));
+      for(const activity of getEffectiveActivities(ledger)) {
+        if(!activity.active||!['income','spending','refund'].includes(activity.activityKind))continue;
+        const date=reportingDate(activity);
+        if(!isCalendarDate(date)||reportActivityContribution(activity,accounts.get(activity.accountId),activity.currency).reason)continue;
+        const key=date.slice(0,7)+'|'+activity.currency;
+        if(!flows.has(key))flows.set(key,new Set());
+        flows.get(key).add(activity.accountId);
+      }
+    }
+    return flows.get(month+'|'+currency);
   };
-  return (month,accountId='')=>{
-    const key=month+'|'+accountId;
+  return (month,accountId,currency)=>{
+    const key=month+'|'+accountId+'|'+currency;
     if(!memo.has(key)) {
-      const {start,end}=monthBounds(month),withFlows=flowAccounts(start,end);
-      const relevant=(accountId?ledger.accounts.filter(a=>a.accountId===accountId):ledger.accounts).filter(account=>{
+      const {start,end}=monthBounds(month),withFlows=flowAccounts(month,currency);
+      const relevant=ledger.accounts.filter(account=>{
+        if(accountId&&account.accountId!==accountId)return false;
+        if(withFlows?.has(account.accountId))return true;
+        if(account.currency!==currency||!CASH_CHECK_TYPES.includes(account.accountType))return false;
         const range=envelope(account.accountId);
-        return CASH_CHECK_TYPES.includes(account.accountType)?Boolean(range&&range.start<=end&&range.end>=start):withFlows.has(account.accountId);
+        return Boolean(range&&range.start<=end&&range.end>=start);
       });
       memo.set(key,relevant.length>0&&buildAccountMonthCoverage(ledger,{month,accountIds:relevant.map(a=>a.accountId)}).accounts.every(item=>item.complete));
     }

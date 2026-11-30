@@ -828,7 +828,7 @@ function summarizePeriod({ledger,replay,accounts,active,unresolved},{start,end,c
     if(!isCalendarDate(o.candidate.effectiveDate)||(o.candidate.effectiveDate>=start&&o.candidate.effectiveDate<=end)) reasons.add('unresolved-observations');
   }
   for(const original of active.filter(a=>selected.has(a.accountId))) {
-    const a=replay.get(original.activityId), date=a.activityKind==='refund'?a.postedDate:a.effectiveDate;
+    const a=replay.get(original.activityId), date=reportingDate(a);
     // A source activity date is not proof of a refund's posting period.
     // Its unknown posting date can affect any requested period for this account.
     if(a.activityKind==='refund'&&a.lifecycleStatus==='posted'&&a.postedDate===null) {
@@ -847,6 +847,8 @@ function summarizePeriod({ledger,replay,accounts,active,unresolved},{start,end,c
   }
   return {start,end,currency,income,spending,cash,complete:false,reasons:[...reasons],excluded};
 }
+
+export const reportingDate = activity => activity.activityKind === 'refund' ? activity.postedDate : activity.effectiveDate;
 
 /** Shared financial meaning for the full report and derived month index.
  * The caller owns validated activity/account input and reporting-date selection.
