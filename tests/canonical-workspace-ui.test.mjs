@@ -14,6 +14,7 @@ import {createWorkspacePersistenceController} from '../js/workspace-persistence-
 import {createWorkspaceViewReader, getWorkspaceActivity} from '../js/canonical-workspace-model.mjs';
 import {createSyntheticFinancialYear} from '../js/synthetic-financial-year.mjs';
 import {googleStartupMessage} from '../js/google-startup-diagnostics.mjs';
+import {recentReports} from '../js/error-reporting.mjs';
 import {registerAccount, prepareCanonicalImport, applyReviewDecision, getEffectiveActivities} from '../js/canonical-import.mjs';
 import {exactSignedDecimal, isCalendarDate} from '../js/import-reconciliation.mjs';
 import {replayFixture, replayInput, replayRow} from './helpers/ledger-replay-fixtures.mjs';
@@ -2608,6 +2609,17 @@ test('Match transfers opens from Needs review, previews Link all, and links ever
   await findText(h.get('transfer-pairs').children[0], node => node.tagName === 'BUTTON' && node.textContent === 'Link').click();
   assert.equal(h.get('transfer-pairs').children.length, 35);
   assert.equal(h.modelSession.stagedHistory.length, 1);
+});
+
+test('a failed Match transfers action records the existing diagnostic action ID', async () => {
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#transfers');
+  const before = new Set(recentReports().map(report => report.id));
+  h.modelSession.linkTransfers = () => { throw Object.assign(new Error('Invented transfer failure'), {code:'transfer-pair-unavailable'}); };
+  await findText(h.get('transfer-pairs').children[0], node => node.tagName === 'BUTTON' && node.textContent === 'Link').click();
+  const diagnostic = recentReports().find(report => !before.has(report.id) && report.code === 'transfer-pair-unavailable');
+  assert.ok(diagnostic, 'a rejected link records a diagnostic');
+  assert.equal(JSON.parse(diagnostic.report).where.actionId, 'link-transfer');
+  assert.equal(h.state.writes, 0);
 });
 
 test('Workbook history lists migrated months apart from imported transactions, without changing either', async () => {

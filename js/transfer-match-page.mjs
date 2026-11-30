@@ -36,7 +36,7 @@ export function mountTransferMatchPage({$, node, session, run, render, announce,
       for (const pair of pairs) chosen.delete(pair.outgoing.activityId);
       render();
       announce(message + undoOrSave, 'success');
-    }, 'transfer-form-status', 'transfer-link');
+    }, 'transfer-form-status', 'link-transfer');
   }
   function pairItem(pair) {
     const li = node('li', undefined, 'transfer-pair');
