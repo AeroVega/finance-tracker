@@ -10,6 +10,7 @@ const workspace = {
   'invalid-budget-target': 'Enter a budget target above zero for one category and currency.',
   'budget-target-before-current-month': 'A budget change applies from the current month on. Earlier months keep their targets.',
   'invalid-projection-exclusion': 'Give a reason for excluding or restoring this row in the projection average.',
+  'invalid-insight-dismissal': 'That finding is already dismissed or already shown. Reload Insights and try again.',
   'category-name-required': 'Enter a category name of up to 60 characters.',
   'duplicate-category-name': 'A category with that name already exists in the same place. Choose another name.',
   'category-has-subcategories': 'Move or delete its subcategories first. A category with subcategories cannot be deleted or become a subcategory.',
@@ -374,7 +375,7 @@ const codeGroups = {
     liability-balance-must-be-positive negative-holding-value new-empty-folder-required no-staged-changes
     position-command-conflict position-source-required reconciliation-requires-selected-anchors
     budget-target-before-current-month invalid-budget-target invalid-planning-event invalid-planning-events
-    invalid-projection-exclusion planning-command-conflict unknown-planning-activity
+    invalid-projection-exclusion invalid-insight-dismissal planning-command-conflict unknown-planning-activity
     category-command-conflict category-has-subcategories category-name-required duplicate-category-name
     invalid-category-event invalid-category-events invalid-category-parent retired-category unknown-category
     invalid-legacy-rule-retirement invalid-rule-accounts invalid-rule-action invalid-rule-event invalid-rule-events

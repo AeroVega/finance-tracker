@@ -58,7 +58,7 @@
       <div class="scope-bar">
         <div id="month-scope" class="period-bar" hidden>
           <div class="period-kinds" role="group" aria-label="Period length">
-            <button id="period-month" type="button" aria-pressed="true">Month</button><button id="period-year" type="button" aria-pressed="false">Year</button><button id="period-lifetime" type="button" aria-pressed="false">Lifetime</button>
+            <button id="period-month" type="button" aria-pressed="true">Month</button><button id="period-year" type="button" aria-pressed="false">Year</button><button id="period-lifetime" type="button" aria-pressed="false">Lifetime</button><button id="period-range" type="button" aria-pressed="false" aria-expanded="false" aria-controls="period-range-form">Range</button>
           </div>
           <div class="period-step">
             <button id="period-prev" class="icon-button" type="button" aria-label="Previous month"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
@@ -66,6 +66,12 @@
             <button id="period-next" class="icon-button" type="button" aria-label="Next month"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
           </div>
           <select id="month-filter" hidden disabled aria-hidden="true" tabindex="-1"><option value="all">Lifetime</option></select>
+          <form id="period-range-form" class="period-range" hidden novalidate aria-label="Custom range of whole months">
+            <label for="range-start">From<input id="range-start" type="month" required></label>
+            <label for="range-end">Through<input id="range-end" type="month" required></label>
+            <button id="range-apply" class="secondary-button" type="submit">Show range</button>
+            <p id="range-error" class="field-help" role="alert"></p>
+          </form>
         </div>
         <details class="scope-panel" id="workspace-scope"><summary><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span id="scope-period-title">All accounts</span><span id="scope-position-title" hidden>All accounts · Dated balances</span><span class="scope-edit">Change</span></summary><div class="scope-controls" aria-describedby="scope-help">
           <label for="account-filter">Account<select id="account-filter" disabled><option value="all">All accounts</option></select></label>
@@ -125,11 +131,18 @@
           </div>
 
           <div class="home-side">
+            <section class="home-block home-insights" aria-labelledby="home-insights-heading">
+              <h2 id="home-insights-heading">Insights</h2>
+              <div id="home-insights-body" class="home-insights-body"><p class="block-meta">Open a ledger to see what stands out.</p></div>
+              <div class="link-list"><a href="#insights"><span>Open Insights</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></div>
+            </section>
+
             <section class="home-block home-attention" aria-labelledby="attention-heading">
               <h2 id="attention-heading">Needs attention</h2>
               <p class="attention-line"><span id="attention-count" class="attention-count">Unavailable</span><span id="overview-review-title">Open a ledger to see what needs review.</span></p>
               <div class="link-list">
                 <a href="#review"><span>Review what needs a decision</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+                <a href="#quality" id="home-quality-link"><span id="home-quality-link-text">Data quality</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
                 <a href="#position"><span>Check balances against your bank</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
                 <a href="#position"><span>Accounts and balances</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
                 <a href="#migration" id="home-migration-link" hidden><span>Migrate your old workbook</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
@@ -140,6 +153,12 @@
               <h2 id="home-budget-heading">Budgets</h2>
               <div id="home-budget-body" class="home-budget-body"><p class="block-meta">Open a ledger to see this month's budgets.</p></div>
               <div class="link-list"><a href="#planning"><span>Open Planning</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></div>
+            </section>
+
+            <section class="home-block home-net-worth" aria-labelledby="home-net-worth-heading">
+              <h2 id="home-net-worth-heading">Net worth</h2>
+              <div id="home-net-worth-body" class="home-net-worth-body"><p class="block-meta">Open a ledger to see net worth.</p></div>
+              <div class="link-list"><a href="#position"><span>Accounts and balances</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></div>
             </section>
 
             <section class="home-block home-import" aria-labelledby="home-import-heading">
@@ -156,6 +175,23 @@
             </section>
           </div>
         </div>
+      </section>
+
+      <section id="insights" class="workspace-page insights-page" aria-labelledby="page-title" hidden>
+        <p id="insights-meta" class="block-meta">Open a ledger to see insights.</p>
+        <div id="insights-list" class="insights-list"></div>
+        <section id="insights-withheld-wrap" class="insights-withheld" aria-labelledby="insights-withheld-heading" hidden>
+          <h2 id="insights-withheld-heading">Checks that could not run</h2>
+          <ul id="insights-withheld"></ul>
+        </section>
+        <details id="insights-dismissed" class="disclosure insights-dismissed" hidden><summary>Dismissed (<span id="insights-dismissed-count">0</span>)</summary>
+          <div class="disclosure-body"><p class="field-help">A dismissed finding stays here while its inputs are unchanged. If they change, it shows again.</p><div id="insights-dismissed-list" class="insights-list"></div></div>
+        </details>
+      </section>
+
+      <section id="quality" class="workspace-page quality-page" aria-labelledby="page-title" hidden>
+        <p id="quality-meta" class="block-meta">Open a ledger to check data quality.</p>
+        <div id="quality-list" class="quality-list"></div>
       </section>
 
       <section id="import" class="workspace-page" aria-labelledby="page-title" hidden>

@@ -3,8 +3,8 @@
    selection inspects in place; only an explicit button navigates. */
 import {getHistoricalMonthlySummaryView} from './historical-monthly-summary.mjs';
 import {monthCheckReader} from './financial-position.mjs';
-import {buildPeriodReport, periodKind, stepPeriod, sourceTag, shareOf, signOf, subtractExact, negateExact, addExact,
-  NO_CATEGORY, NOT_BROKEN_DOWN, currentMonth} from './home-period-report.mjs';
+import {buildPeriodReport, periodKind, parseRange, stepPeriod, sourceTag, shareOf, signOf, subtractExact, negateExact, addExact,
+  savingsRate, rateLabel, NO_CATEGORY, NOT_BROKEN_DOWN, currentMonth} from './home-period-report.mjs';
 
 const SMALL_SHARE = 3;
 const SVG = 'http://www.w3.org/2000/svg';
@@ -20,7 +20,7 @@ function chartUnits(value) {
 const percent = value => value >= 10 || value === 0 ? `${Math.round(value)}%` : `${value.toFixed(1)}%`;
 
 export function mountHomeDashboard({document, $, node, money, monthLabel, shortMonth, today = () => currentMonth(),
-  onChoosePeriod = () => {}, onOpenMonth = null, onOpenCategory = null}) {
+  onChoosePeriod = () => {}, onOpenMonth = null, onOpenCategory = null, onDrawn = () => {}}) {
   let current = null, history = null, load = null, selection = null, report = null, checks = null;
   let chosenColumn = null, chosenCategory = null, smallerOpen = false;
   const svg = tag => document.createElementNS?.(SVG, tag) ?? null;
@@ -30,6 +30,7 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
     : `${shortMonth(first)} ${first.slice(0, 4)} to ${shortMonth(last)} ${last.slice(0, 4)}`;
   function periodTitle(period) {
     const kind = periodKind(period);
+    if (kind === 'range') { const {first, last} = parseRange(period); return shortRange(first, last); }
     return kind === 'month' ? monthLabel(period) : kind === 'year' ? period : 'Lifetime';
   }
   function comparisonTitle(comparison) {
@@ -48,11 +49,11 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
   // The period bar is shared with Activity; it is drawn from the same report.
   function drawPeriodBar(period, bounds) {
     const kind = periodKind(period);
-    for (const [id, value] of [['period-month', 'month'], ['period-year', 'year'], ['period-lifetime', 'lifetime']]) $(id).setAttribute('aria-pressed', String(kind === value));
+    for (const [id, value] of [['period-month', 'month'], ['period-year', 'year'], ['period-lifetime', 'lifetime'], ['period-range', 'range']]) $(id).setAttribute('aria-pressed', String(kind === value));
     $('period-title').textContent = kind === 'lifetime' && bounds ? `Lifetime · ${shortRange(bounds.first, bounds.last)}` : periodTitle(period);
     for (const [id, direction, word] of [['period-prev', -1, 'Previous'], ['period-next', 1, 'Next']]) {
       const button = $(id);
-      button.hidden = kind === 'lifetime';
+      button.hidden = kind === 'lifetime' || kind === 'range';
       const edge = !bounds || stepPeriod(period, direction, bounds) === null;
       button.dataset.edge = String(edge);
       if (edge) button.disabled = true;
@@ -116,8 +117,22 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
     };
     cards.append(figure('Money in', money(summary.income, report.currency), compared('income')),
       figure('Money out', money(summary.spending, report.currency), compared('spending')),
+      savingsFigure(summary, comparison, title),
       figure('Cash movement', money(summary.cash, report.currency), summary.cash === null ? 'No checking or savings detail in this period'
         : summary.cashMonths < summary.dataMonths ? `Imported months only, ${summary.cashMonths} of ${summary.dataMonths}` : 'Checking and savings only, not a balance'));
+  }
+  // Savings rate over the same months as money in and out.
+  function savingsFigure(summary, comparison, title) {
+    const rate = savingsRate(summary.income, summary.spending);
+    if (rate.state === 'unavailable') return figure('Savings rate', 'Unavailable', 'Needs both money in and money out for this period', 'unavailable');
+    if (rate.state === 'not-applicable') return figure('Savings rate', 'Not applicable', 'Money in is zero or less, so there is no rate', 'not-applicable');
+    const before = comparison?.available ? savingsRate(comparison.summary.income, comparison.summary.spending) : null;
+    let note = '(Money in − money out) ÷ money in';
+    if (before?.state === 'rate') {
+      const change = rate.tenths - before.tenths;
+      note = change ? `${(Math.abs(change) / 10).toFixed(1)} points ${change > 0 ? 'higher' : 'lower'} than ${title}` : `Same as ${title}`;
+    } else if (comparison?.available) note = `No rate for ${title} to compare`;
+    return figure('Savings rate', rateLabel(rate.tenths), note, rate.tenths < 0 ? 'negative' : null);
   }
 
   // Categories: the largest first; slices under 3% fold into one expandable row.
@@ -293,7 +308,8 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
   function drawTrend() {
     const months = $('home-trend-months');
     const {unit, columns} = report.trend;
-    $('home-trend-title').textContent = report.kind === 'lifetime' ? 'By year' : report.kind === 'year' ? `${report.period} by month` : 'Last six months';
+    $('home-trend-title').textContent = unit === 'year' ? 'By year' : report.kind === 'year' ? `${report.period} by month`
+      : report.kind === 'range' ? `${periodTitle(report.period)} by month` : 'Last six months';
     $('home-trend-context').textContent = report.context;
     months.dataset.count = String(columns.length);
     months.dataset.unit = unit;
@@ -346,6 +362,8 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
     drawSummary(view);
     drawCategories();
     drawTrend();
+    // Insights and data quality read the same ledger, history and month checks.
+    onDrawn({ledger:current, history, view, reader, checkedMonth:checks});
   }
   return {
     /** Redraw for the current ledger, account and period. History loads once per ledger. */

@@ -21,12 +21,17 @@ import { mountProviderImportWorkflow } from './provider-csv-import-workflow.mjs'
 import { mountHistoricalMonthlySummaryWorkflow } from './historical-monthly-summary-workflow.mjs';
 import { mountHomeDashboard } from './home-dashboard.mjs';
 import { mountPlanning } from './planning-page.mjs';
-import { currentMonth, isMonthPeriod, periodKind, stepPeriod } from './home-period-report.mjs';
+import { buildInsights } from './insights.mjs';
+import { mountInsightsPage } from './insights-page.mjs';
+import { buildDataQuality } from './data-quality.mjs';
+import { mountDataQuality } from './data-quality-page.mjs';
+import { currentMonth, currentDate, isMonthPeriod, periodKind, stepPeriod, parseRange, rangePeriod } from './home-period-report.mjs';
 import { buildCoverageHistory, balanceObservations, institutionCoverage, mostUrgentMonth, monthEnd } from './account-history.mjs';
 import { INSTITUTIONS, ACCOUNT_TYPES, COVERAGE_STATES, COVERAGE_REASONS, POSITION_REASONS, freshness, coverageCounts, miniStrip, coverageStrip, markSelected, observationPlot, markColumn, stripLabels, dateLabel, dayLabel, monthLong } from './accounts-view.mjs';
 
 const $ = id => document.getElementById(id);
 let providerImportWorkflow = null, historicalSummaryWorkflow = null, planningPage = null;
+let insightsPage = null, qualityPage = null, insightsKey = null;
 let balanceBackfillPreview = null;
 let sourceReviewPage = 0, sourceReviewScope = null;
 const sourceReviewUpdates = [];
@@ -83,9 +88,13 @@ function chevron() {
   return svg;
 }
 let freshYearLedger = null;
-// The period is the #month-filter value: '' lifetime, 'YYYY' a year, 'YYYY-MM' a month.
+// The period is the #month-filter value: '' lifetime, 'YYYY' a year, 'YYYY-MM' a
+// month, 'YYYY-MM..YYYY-MM' a custom range of whole months.
 // The period bar and Home's links change it only through choosePeriod.
-const periodLabel = period => periodKind(period) === 'month' ? monthLabel(period) : period || 'Lifetime';
+const periodLabel = period => {
+  const kind = periodKind(period), range = parseRange(period);
+  return kind === 'month' ? monthLabel(period) : range ? `${monthLabel(range.first)} to ${monthLabel(range.last)}` : period || 'Lifetime';
+};
 let lastMonth = null;
 function ensurePeriodOption(period) {
   if (period && !Array.from($('month-filter').children).some(option => option.value === period)) {
@@ -98,6 +107,7 @@ function choosePeriod(period, destination = null) {
   if (period !== prior) {
     ensurePeriodOption(period); $('month-filter').value = period;
     if (!changeReconciliationScope('month-filter', prior)) return false;
+    setRangeFormOpen(false);
     updateStatementEditor(); page = 0; listLimit = PAGE_ROWS; render();
   }
   if (destination) pages.go(destination);
@@ -111,6 +121,16 @@ const homeDashboard = mountHomeDashboard({document, $, node, money, monthLabel, 
     if (busy || !session.ledger) return;
     resetActivityFilters(); activityFilters.categories.add(categoryId);
     page = 0; listLimit = PAGE_ROWS; render(); pages.go('transactions');
+  },
+  // Insights and Data quality are recomputed once per ledger and day, from the history Home drew.
+  onDrawn: ({ledger, history, view, reader, checkedMonth}) => {
+    const today = currentDate(), key = [ledger, today];
+    if (insightsKey?.[0] === ledger && insightsKey[1] === today) return;
+    insightsKey = key;
+    try { insightsPage?.render(buildInsights({ledger, history, view, reader, today, checkedMonth})); }
+    catch (error) { insightsPage?.clear(); announce(showDiagnostic(error, {surface:'workspace', target:$('action-status'), page:pages.current}), 'error'); }
+    try { qualityPage?.render(buildDataQuality(ledger, {today})); }
+    catch (error) { qualityPage?.clear(); announce(showDiagnostic(error, {surface:'workspace', target:$('action-status'), page:pages.current}), 'error'); }
   }});
 $('period-month').addEventListener('click', () => {
   const period = $('month-filter').value, today = currentMonth();
@@ -123,6 +143,30 @@ $('period-year').addEventListener('click', () => {
   if (periodKind(period) !== 'year') choosePeriod((periodKind(period) === 'month' ? period : lastMonth ?? currentMonth()).slice(0, 4));
 });
 $('period-lifetime').addEventListener('click', () => choosePeriod(''));
+// Range opens a two-field form; the period changes only when a valid range is shown.
+function setRangeFormOpen(open) {
+  $('period-range-form').hidden = !open;
+  $('period-range').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  const period = $('month-filter').value, range = parseRange(period), bounds = homeDashboard.bounds;
+  const fallback = periodKind(period) === 'month' ? period : lastMonth ?? currentMonth();
+  $('range-start').value = range?.first ?? (periodKind(period) === 'year' ? `${period}-01` : fallback);
+  $('range-end').value = range?.last ?? (periodKind(period) === 'year' ? `${period}-12` : fallback);
+  for (const id of ['range-start', 'range-end']) { $(id).min = bounds?.first ?? ''; $(id).max = bounds?.last ?? ''; }
+  $('range-error').textContent = '';
+  $('range-start').focus();
+}
+$('period-range').addEventListener('click', () => setRangeFormOpen($('period-range-form').hidden));
+$('period-range-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const first = $('range-start').value, last = $('range-end').value;
+  const problem = !isMonthPeriod(first) || !isMonthPeriod(last) ? 'Choose a first and last month.'
+    : first > last ? 'The first month must come before or match the last month.' : '';
+  $('range-error').textContent = problem;
+  if (problem) return;
+  // A one-month range is that month, so the arrows still work.
+  if (choosePeriod(first === last ? first : rangePeriod(first, last))) setRangeFormOpen(false);
+});
 for (const [id, direction] of [['period-prev', -1], ['period-next', 1]]) $(id).addEventListener('click', () => {
   const next = homeDashboard.bounds && stepPeriod($('month-filter').value, direction, homeDashboard.bounds);
   if (next) choosePeriod(next);
@@ -367,6 +411,7 @@ function refresh() {
   $('revert-all-changes').disabled = busy || !session.canRevertAll();
   categoriesPage?.refresh(editable);
   rulesPage?.refresh(editable);
+  insightsPage?.refresh(editable);
   $('link-transfer').disabled = busy || !editable || !selectedActivity || !$('transfer-counterparty').value || !$('transfer-link-rationale').value.trim();
   $('reopen-ledger').disabled = busy || !ready;
   $('release-ledger').disabled = busy || navigator.onLine === false || Boolean(releaseUnavailableReason());
@@ -397,7 +442,7 @@ function refresh() {
   $('transactions').setAttribute('aria-busy', String(busy));
   for (const id of ['account-filter', 'month-filter', 'transaction-search', 'review-only', 'pending-only', 'activity-sort', 'open-filters', 'type-facet-toggle', 'category-facet-toggle', 'show-more', 'clear-activity-filters', 'clear-sheet-filters']) $(id).disabled = busy || !session.ledger;
   for (const input of facetInputs()) input.disabled = busy || !session.ledger;
-  for (const id of ['period-month', 'period-year', 'period-lifetime']) $(id).disabled = busy || !session.ledger;
+  for (const id of ['period-month', 'period-year', 'period-lifetime', 'period-range', 'range-start', 'range-end', 'range-apply']) $(id).disabled = busy || !session.ledger;
   // The dashboard marks an arrow at the first or last reachable period as an edge.
   for (const id of ['period-prev', 'period-next']) $(id).disabled = busy || !session.ledger || $(id).dataset.edge !== 'false';
   for (const id of ['correction-type', 'classification', 'transfer-account', 'category', 'category-new-name', 'category-new-parent', 'category-rule', 'amount', 'posting-status', 'correction-rationale', 'transfer-counterparty', 'transfer-link-rationale']) $(id).disabled = !editable;
@@ -544,7 +589,8 @@ function addOptions(select, options, selected, first) {
 function clearLoadedWorkspace() {
   historicalSummaryWorkflow?.reset();
   planningPage?.clear();
-  homeDashboard.clear(); lastMonth = null;
+  homeDashboard.clear(); lastMonth = null; setRangeFormOpen(false);
+  insightsKey = null; insightsPage?.clear(); qualityPage?.clear();
   cancelSearch();
   view = null; viewLedger = null; viewReader = null; homeView = null; positionRender = null;
   renderedPositionDate = null; selectedActivity = null; detailEditorBaseline = null; detailActivity = null;
@@ -1367,7 +1413,7 @@ function renderSourceReviews() {
   for (const decision of session.ledger.reviewDecisions) latest.set(decision.observationId, decision);
   const resolved = session.ledger.observations.filter(o => o.resolved && latest.has(o.observationId) &&
     (!view.scope.accountId || o.accountId === view.scope.accountId) &&
-    (!view.scope.month || !o.candidate.effectiveDate || o.candidate.effectiveDate.startsWith(view.scope.month)));
+    (!view.scope.month || !o.candidate.effectiveDate || (o.candidate.effectiveDate >= view.scope.start && o.candidate.effectiveDate <= view.scope.end)));
   const entries = [...unresolved, ...resolved];
   if (!entries.length) return;
   const pagesCount = Math.ceil(entries.length / 10);
@@ -2005,6 +2051,36 @@ planningPage = mountPlanning({document, root: $('planning-root'), homeRoot: $('h
     selectAccount(accountId, {navigate:true});
     selectedCoverageMonth = month; paneKey = null; renderAccountPane();
   }});
+// Opens one account in Accounts, at a month when the issue names one.
+function openAccountIssue(accountId, month) {
+  pages.go('position');
+  if (!positionReport?.accounts.some(account => account.accountId === accountId)) return;
+  selectAccount(accountId, {navigate:true});
+  if (month) { selectedCoverageMonth = month; paneKey = null; renderAccountPane(); }
+}
+function stageInsight(finding, dismissed) {
+  if (busy || !session.canEdit()) return;
+  void run(dismissed ? 'Dismissing the finding.' : 'Showing the finding again.', () => {
+    session.recordPlanning({type:'insight-dismissal', insightKey:finding.key, fingerprint:finding.fingerprint, dismissed});
+    render();
+    announce((dismissed ? 'Finding moved to Dismissed. It returns if its inputs change.' : 'Finding shown again.') + UNDO_OR_SAVE, 'success');
+  }, null, dismissed ? 'insight-dismiss' : 'insight-restore');
+}
+insightsPage = mountInsightsPage({$, node, money, monthLabel, dateLabel,
+  onDismiss: finding => stageInsight(finding, true),
+  onRestore: finding => stageInsight(finding, false),
+  onOpenCategory: (categoryId, month) => {
+    if (busy || !session.ledger) return;
+    resetActivityFilters(); activityFilters.categories.add(categoryId); $('account-filter').value = '';
+    if (!choosePeriod(month)) return;
+    page = 0; listLimit = PAGE_ROWS; render(); pages.go('transactions');
+  },
+  onOpenActivity: activityId => inspectActivity(activityId),
+  onOpenMonth: month => { $('account-filter').value = ''; choosePeriod(month, 'transactions'); },
+  onOpenPlanning: () => pages.go('planning')});
+qualityPage = mountDataQuality({$, node, money, monthLabel, dateLabel,
+  onOpenAccount: openAccountIssue,
+  onImport: () => pages.go('import')});
 refresh();
 // Prepare only invented data ahead of the click so OAuth starts within the
 // user's create-button gesture, without awaiting fixture generation first.
