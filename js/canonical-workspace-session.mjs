@@ -7,7 +7,7 @@ import { canonicalizeJcs } from './transaction-protocol.mjs';
 import { buildFinancialPosition } from './financial-position.mjs';
 import { FULL_SNAPSHOT_LIMITS } from './full-snapshot-storage.mjs';
 import { utf8ByteLength } from './utf8-length.mjs';
-import { encodeFullSnapshotBackup, decodeFullSnapshotBackup } from './full-snapshot-backup.mjs';
+import { encodeFullSnapshotBackup, decodeFullSnapshotBackup, fullSnapshotBackupDataClass } from './full-snapshot-backup.mjs';
 
 const same = (a, b) => canonicalizeJcs(a) === canonicalizeJcs(b);
 const reportContents = ledger => ({activities:getEffectiveActivities(ledger),periods:summarizeLedgerPeriods(ledger,[...new Set(ledger.accounts.map(a=>a.currency))].sort().map(currency=>({start:'0100-01-01',end:'9999-12-31',currency}))),position:buildFinancialPosition(ledger,{asOf:'9999-12-31'})});
@@ -34,7 +34,8 @@ export class CanonicalWorkspaceSession {
 
   invalidate() { if (this.mode === 'saved') this.needsReopen = true; }
 
-  // One class per session, fixed by the storage bridge before connection.
+  // One class per session. The storage bridge sets it from the folder title when
+  // it connects, or from a backup header before a preview, and keeps it until release.
   get dataClass() { return this.storage.dataClass ?? 'synthetic'; }
   #validate(ledger) {
     if (ledgerDataClass(ledger) !== this.dataClass) appFail('data-class-mismatch');
@@ -124,14 +125,32 @@ export class CanonicalWorkspaceSession {
       fail('verified-preview-required');
     }
     // Reject a cross-class or oversized ledger before connecting, which may
-    // initialize the destination.
+    // initialize the destination. The folder title must select the same class.
     this.#validate(this.ledger);
     if (utf8ByteLength(canonicalizeJcs(this.ledger)) > FULL_SNAPSHOT_LIMITS.snapshotBytes) appFail('byte-limit');
     const proposal = structuredClone(this.ledger);
+    return this.#writeNewCopy({ dataClass: this.dataClass }, () => proposal);
+  }
+
+  /** Create a new copy in a new empty folder. The folder title selects the class;
+   * `initialLedger(dataClass)` then gives the first ledger, which must be of that
+   * class. Any unsaved draft in this tab is replaced only after the copy verifies. */
+  async createNewCopy(initialLedger) {
+    if (typeof initialLedger !== 'function' || this.busy || this.unverified || this.storage.lifecycle || this.pendingSave) fail('verified-preview-required');
+    return this.#writeNewCopy({}, async dataClass => {
+      const ledger = await initialLedger(dataClass);
+      this.#validate(ledger);
+      if (utf8ByteLength(canonicalizeJcs(ledger)) > FULL_SNAPSHOT_LIMITS.snapshotBytes) appFail('byte-limit');
+      return structuredClone(ledger);
+    });
+  }
+
+  #writeNewCopy(connectOptions, proposalFor) {
     return this.operation(async () => {
       let store = null, writeStarted = false, writeVerified = false;
       try {
-        await this.storage.connect({ requireEmpty: true, canonicalLayout: 'full-snapshot-v1' });
+        await this.storage.connect({ requireEmpty: true, canonicalLayout: 'full-snapshot-v1', ...connectOptions });
+        const proposal = await proposalFor(this.dataClass);
         const lifecycle = this.storage.lifecycle;
         if (!this.ready() || !lifecycle) fail('reconnect-required');
         const genesis = await lifecycle.readManifest();
@@ -168,6 +187,7 @@ export class CanonicalWorkspaceSession {
         this.savedEventCount = reopened.events.length;
         this.pendingSave=null;this.recoveryOutcome=null;
         if(this.restoreExpected)return this.#verifyRestoredCopy();
+        this.backupPreview=false;this.backupSource=null;
         this.#designateVerifiedFolder();
         return reopened;
       } catch (error) {
@@ -277,9 +297,13 @@ export class CanonicalWorkspaceSession {
   async importBackup(raw,{password}={}){
     if(this.busy||this.storage.lifecycle)fail('release-before-preview');
     return this.operation(async()=>{
-      // The archive class must match this session before any preview changes.
-      const ledger=await decodeFullSnapshotBackup(raw,{password,dataClass:this.dataClass});
+      // With no folder connected, the archive's cleartext header selects the
+      // class. The decoder checks the header, then the inner ledger, again.
+      const dataClass=fullSnapshotBackupDataClass(raw);
+      const ledger=await decodeFullSnapshotBackup(raw,{password,dataClass});
       if(this.storage.lifecycle)fail('release-before-preview');
+      // The session takes the backup's class only once it decoded and validated.
+      if(dataClass!==this.dataClass)this.storage.setDataClass(dataClass);
       // Validation completes before replacing any in-memory preview.
       this.ledger=structuredClone(ledger);this.baselineLedger=structuredClone(ledger);this.mode='preview';this.store=null;this.dirty=false;this.unverified=false;this.needsReopen=false;this.stagedHistory=[];this.savedEventCount=ledger.events.length;
       this.pendingSave=null;this.recoveryOutcome=null;this.restoreExpected=null;this.restoreFolderId=null;this.backupPreview=true;this.backupSource=structuredClone(ledger);

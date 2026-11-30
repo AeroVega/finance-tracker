@@ -347,6 +347,12 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .link-list a:hover .icon, .row-link:hover .icon { color: var(--accent); }
 .home-import .primary-button { width: 100%; margin-top: var(--s4); }
 .home-import .icon { width: 18px; height: 18px; }
+/* Start screen: until a folder is open only Home (Open, Create, Restore) and More
+   (App settings: diagnostics and build identity) are offered. */
+body[data-start="true"] :is(#nav-transactions, #nav-position, #nav-planning) { display: none; }
+body[data-start="true"] #storage > :not(#recovery-tools, .more-footer) { display: none; }
+body[data-start="true"] #more-drawer :is(#drawer-import, #drawer-workspace, #drawer-migration, #drawer-backup, #drawer-workbook) { display: none; }
+.restore-entry { margin-top: var(--s4); }
 /* Insights and net worth on Home: one lead line or figure, then the link to the page. */
 .home-insight-lead { margin-top: var(--s2); color: var(--text); font-size: var(--fs-md); font-weight: 600; text-wrap: pretty; }
 .home-net-worth-body .figures { border-top: 0; }

@@ -66,4 +66,4 @@ stop and reconnect after correcting the folder's sharing settings.
 
 ## Unreleased session handoff
 
-Use **Release** for immediate orderly handoff. If the old device cannot release, wait for the heartbeat window to expire, then explicitly **Open saved synthetic year**. Only a verified stale marker qualifies; live or unverifiable ownership blocks the new session. Folder/account verification, marker read-back, pending-publication checks, and saved-ledger verification still apply. See [session coordination](SESSION_COORDINATION.md#heartbeats-crashes-and-handoff).
+Use **Release** for immediate orderly handoff. If the old device cannot release, wait for the heartbeat window to expire, then explicitly **Open a folder**. Only a verified stale marker qualifies; live or unverifiable ownership blocks the new session. Folder/account verification, marker read-back, pending-publication checks, and saved-ledger verification still apply. See [session coordination](SESSION_COORDINATION.md#heartbeats-crashes-and-handoff).

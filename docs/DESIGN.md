@@ -16,7 +16,7 @@ A calm, information-dense dark finance app (owner choice, 2026-11-24). The scree
 | Activity | `#transactions`, `#categories`, `#rules`, `#activity-detail` | Search, filters, sort and month sections; Needs review with inline decisions and imported rows awaiting a decision; the category list; rules; transaction detail |
 | Accounts | `#position`, `#account`, `#reconciliation` | Accounts grouped by institution with 12 months of coverage each; one account's balance check, dated balances, coverage gaps, holdings and evidence editors; the Statement check for investment and loan months |
 | Planning | `#planning` | The shared month, budgets with remaining, estimates and the Not budgeted row, the budget editor, and the cash projection or the months it is missing |
-| More | `#storage`, `#migration` (through the More drawer) | Session and save actions, connect panel once something is open, historical summaries, backup and restore, recovery and diagnostics, sample data, build identity. The temporary History migration page sits under More and is linked from Home's Needs attention list until every month is saved. |
+| More | `#storage`, `#migration` (through the More drawer) | Session and save actions, connect panel once something is open, historical summaries, backup, recovery and diagnostics data, build identity. The temporary History migration page sits under More and is linked from Home's Needs attention list until every month is saved. |
 
 Route names are unchanged so existing links, history and tests keep working; only titles and grouping changed. The separate Review page was folded into Activity: `#review` still resolves, opening Activity with Needs review on. Holdings were folded into account detail: `#holdings` still resolves, opening the first investment account in scope. If nothing is open yet, the request waits and applies when accounts first render. Hashes name pages only, never an account. Phones use a five-item bottom bar, 761–1199px a labelled rail, and wider screens a sidebar.
 
@@ -24,7 +24,7 @@ Route names are unchanged so existing links, history and tests keep working; onl
 
 The More tab opens a side drawer at every width instead of navigating (owner decision, 2026-11-28). The drawer lists only what More covers and never repeats a page the bottom bar already has. New destinations that do not earn a tab go here. The code is [more-drawer.mjs](../js/more-drawer.mjs); without it, More still opens the More page.
 
-- **Rows.** Import a CSV (the drawer's one primary action), This workspace, History migration, then, below a hairline, Backup and restore, Workbook history, Recovery and diagnostics and Sample data. A row that names a More section opens that disclosure and scrolls to it, so reaching Backup and restore is two taps instead of a tab, a scroll and a disclosure. The head repeats the save state and the foot repeats the mode pill. Both are copies of what the controller shows, never a second source.
+- **Rows.** Import a CSV (the drawer's one primary action), This workspace, History migration, then, below a hairline, Backup, Workbook history, and Recovery and diagnostics. Until a folder is open, only Recovery and diagnostics shows. A row that names a More section opens that disclosure and scrolls to it, so reaching Backup is two taps instead of a tab, a scroll and a disclosure. The head repeats the save state and the foot repeats the mode pill. Both are copies of what the controller shows, never a second source.
 - **Origin.** The drawer is a circular reveal centred on the More tab, so it visibly comes out of the tab. On phones it sits on the right edge above the tab bar, with its rows at the bottom near the thumb. Elsewhere it opens beside the rail or sidebar. The More icon crossfades into a close icon while the drawer is open.
 - **Focus.** A scrim dims the page but never the navigation. Another tab navigates and closes the drawer in the same tap. The scrim, Escape, the More tab and browser Back close it. While it is open the page is inert and Tab cycles between the More tab and the rows.
 
@@ -79,12 +79,16 @@ Planning is a Plan surface (owner decisions, 2026-11-26). Rules are in [Planning
 ## Workspace status
 
 - **Mode pill** (top right, links to the More page): synthetic or private, preview, saved, or read-only.
-- **Save bar** (`#draft-bar`): sticky at the bottom of the content, above the phone tab bar. It appears only when there is something to save, wait for, or recover. It says how many changes are unsaved ("3 unsaved changes"). It carries one primary action, Save changes or Save preview in a local preview, and Undo for the last change beside it. Undo is why deletes ask no confirmation. In recovery states the bar becomes a link straight to Recovery, with Verify focused. Short landscape windows keep it in the page flow. Its status mark crossfades between a dot (unsaved), a spinner with a progress line (working) and an alert (recovery).
+- **Save bar** (`#draft-bar`): sticky at the bottom of the content, above the phone tab bar. It appears only when there is something to save, wait for, or recover. It says how many changes are unsaved ("3 unsaved changes"). It carries one primary action, Save changes, and Undo for the last change beside it. Undo is why deletes ask no confirmation. In recovery states the bar becomes a link straight to Recovery, with Verify focused. Short landscape windows keep it in the page flow. Its status mark crossfades between a dot (unsaved), a spinner with a progress line (working) and an alert (recovery).
 - **Saved receipt** (`#save-receipt`): after a verified save the bar is replaced for two seconds by "Saved and verified" with a drawn check. It repeats nothing the action status does not already announce, so it is hidden from assistive tech.
 - **Action status** (`#action-status`): the outcome of the last action. Info and success messages clear on navigation; errors stay until the next action.
 - **Connect panel** (`#ledger-entry`): on Home while nothing is open, then moved into More, so Open/Reconnect never disappears while a ledger is loaded.
 
 Disabled actions keep their reason beside them. Actions that cannot apply in the current mode are hidden, for example Release without a session.
+
+## Start screen
+
+Until a folder is open, Home shows only the connect panel: **Open a folder**, **Create a new folder**, a **Restore from a backup** disclosure, and an **App settings** link to diagnostics and build identity in More (Q2, Q5). `body[data-start="true"]` hides the Activity, Accounts and Planning tabs and every More section except Recovery and diagnostics. The folder title decides the class; see [Persistence data class](PERSISTENCE_DATA_CLASS.md#class-from-the-folder-title). Once a folder or a backup preview is open, the connect panel moves to More.
 
 ## Home
 

@@ -156,3 +156,9 @@ test('admission rejection does not release an existing claim with an unresolved 
   await store.recover();
  }finally{http.respond=original;await store.release().catch(()=>{});}
 });
+
+test('a folder title containing "synthetic" in any case selects synthetic; any other title selects production', async () => {
+  const {folderTitleClass} = await import('../js/dashboard-synthetic-storage.mjs');
+  for (const title of ['synthetic', 'Invented SYNTHETIC test', 'my-Synthetic-copy']) assert.equal(folderTitleClass(title), 'synthetic', title);
+  for (const title of ['Finance Tracker', 'finance-tracker-database', 'synth', '', undefined]) assert.equal(folderTitleClass(title), 'production', String(title));
+});
