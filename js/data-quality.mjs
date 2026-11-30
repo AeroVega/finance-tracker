@@ -29,7 +29,9 @@ export function buildDataQuality(ledger, {today}) {
   const position = buildFinancialPosition(ledger, {asOf:today});
   const open = position.accounts.filter(account => account.status !== 'closed');
   const netWorth = position.currencies.map(item => ({
-    currency:item.currency, complete:item.complete, amount:item.complete ? item.netWorth : item.knownNetWorth,
+    // With no dated balance at all there is no subtotal to show: unavailable, never $0.
+    currency:item.currency, complete:item.complete,
+    amount:item.complete ? item.netWorth : open.some(account => account.currency === item.currency && account.balance !== null) ? item.knownNetWorth : null,
     knownAssets:item.knownAssets, knownLiabilities:item.knownLiabilities,
     accounts:open.filter(account => account.currency === item.currency && account.reasons.length)
       .map(account => ({accountId:account.accountId, name:account.displayName, balanceDate:account.balanceDate,

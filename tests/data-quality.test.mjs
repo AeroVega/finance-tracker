@@ -39,6 +39,9 @@ test('a missing balance is not counted as zero and is named', () => {
   assert.deepEqual(quality.netWorth[0].accounts.map(account => [account.name, account.counted, account.state]), [['Invented card', false, 'missing']]);
   assert.deepEqual(quality.issues.map(issue => [issue.kind, issue.accountName, issue.state]), [['balance', 'Invented card', 'missing'], ['import', 'Invented card', 'none']]);
   assert.equal(buildDataQuality(createLedger(), {today:'2026-11-20'}).empty, true);
+  // With no dated balance anywhere there is no subtotal: unavailable, not $0.
+  const none = planningLedger({accounts:[{key:'card', type:'credit-card'}], coverage:{}, rows:[]}).ledger;
+  assert.deepEqual(buildDataQuality(none, {today:'2026-11-20'}).netWorth.map(item => [item.complete, item.amount]), [[false, null]]);
 });
 
 test('a coverage gap and months that need a fix are listed once per account', () => {

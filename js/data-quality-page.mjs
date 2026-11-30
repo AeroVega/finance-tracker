@@ -43,11 +43,13 @@ export function mountDataQuality({$, node, money, monthLabel, dateLabel, onOpenA
     if (result.empty) { body.append(node('p', 'No accounts yet. Net worth is unavailable, not $0.', 'block-meta')); return; }
     for (const item of result.netWorth) {
       const figure = node('article', undefined, 'metric-card');
-      figure.dataset.state = item.complete ? 'complete' : 'subtotal';
-      const title = item.complete ? 'Net worth' : 'Known subtotal';
+      const none = item.amount === null;
+      figure.dataset.state = item.complete ? 'complete' : none ? 'unavailable' : 'subtotal';
+      const title = item.complete || none ? 'Net worth' : 'Known subtotal';
       figure.append(node('p', `${title}${result.netWorth.length > 1 ? ' · ' + item.currency : ''}`, 'metric-label'),
         node('p', money(item.amount, item.currency), 'metric-value'),
         node('p', item.complete ? `Every balance is from the last 35 days, as of ${dateLabel(result.asOf)}.`
+          : none ? 'Unavailable: no account has a dated balance yet. A missing balance is not $0.'
           : `Not a complete total. ${item.accounts.length} ${item.accounts.length === 1 ? 'account is' : 'accounts are'} missing, stale or qualified.`, 'metric-note'));
       const figures = node('div', undefined, 'figures'); figures.append(figure);
       body.append(figures);

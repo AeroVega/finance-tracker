@@ -7,7 +7,7 @@ import {INSIGHT_LIMIT} from './insights.mjs';
 const points = tenths => `${(Math.abs(tenths) / 10).toFixed(1)} points`;
 const WITHHELD = {
   currency:() => 'Insights need one currency. Your accounts use more than one, and currencies are never combined.',
-  'missing-months':item => `Spending, savings and large-transaction checks need money in and out for every compared month. Missing: ${item.months.join(', ')}. Missing data is not zero.`,
+  'missing-months':(item, monthLabel) => `Spending, savings and large-transaction checks need money in and out for every compared month. Missing: ${[...item.months].sort().map(monthLabel).join(', ')}. Missing data is not zero.`,
   'not-broken-down':() => 'Category checks need category detail for every compared month. Some history months are not broken down by category.',
   'savings-not-applicable':() => 'No savings-rate check: money in was zero or less in the month or the three months before.',
   'projection-blocked':() => 'No cash-flow check: the cash projection is blocked. Planning lists what it needs.'
@@ -115,7 +115,7 @@ export function mountInsightsPage({$, node, money, monthLabel, dateLabel, onDism
     if (result.shown.length) for (const finding of result.shown) list.append(card(finding, false));
     else list.append(node('p', 'Nothing stands out. No finding meets its rule, or every finding is dismissed.', 'quiet-placeholder'));
     if (result.more) list.append(node('p', `${result.more} smaller ${result.more === 1 ? 'finding is' : 'findings are'} not shown. Dismiss one to see the next.`, 'field-help'));
-    for (const item of result.withheld) notes.append(node('li', WITHHELD[item.reason](item)));
+    for (const item of result.withheld) notes.append(node('li', WITHHELD[item.reason](item, monthLabel)));
     $('insights-withheld-wrap').hidden = !result.withheld.length;
     $('insights-dismissed').hidden = !result.dismissed.length;
     $('insights-dismissed-count').textContent = String(result.dismissed.length);

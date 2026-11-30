@@ -41,6 +41,7 @@ The owner selected **full-snapshot v1** after live synthetic testing. Each save 
 
 One line per feature, newest first. The PR holds the detail and evidence; the focused contract holds the rules.
 
+- **Scope gaps: reporting** (2026-11-29) are on branch `t3/complete-product-scope-gaps`, not merged: Insights, the Savings rate figure, the Net worth card, the Data quality page and a custom month Range. See [Design § Home](DESIGN.md#home) and [Design § Insights](DESIGN.md#insights).
 - **Onboarding review** (2026-11-29) is on branch `t3/onboarding-usability-audit` ([PR 90](https://github.com/AeroVega/finance-tracker/pull/90)), not merged. It adds the balance check with quiet periods and moves Reconcile into Accounts ([Financial position](FINANCIAL_POSITION.md#balance-check-for-checking-savings-and-credit-cards)). Import suggests the file's dates and preselects the only account. Planning follows the shared period. The interface says "unsaved changes" instead of "staged". See [the review](ONBOARDING_REVIEW_2026-11-29.md).
 - **Unique CSV overlaps** auto-match when exactly one existing row fits an incoming row and their posting details agree ([PR 89](https://github.com/AeroVega/finance-tracker/pull/89)). The owner used `036efdb` for several hours on 2026-11-29 and reported it stable.
 - **Provisional balance backfill** ([PR 85](https://github.com/AeroVega/finance-tracker/pull/85), [PR 87](https://github.com/AeroVega/finance-tracker/pull/87)): estimated month-end balances from one bank balance. Estimates never complete a month.

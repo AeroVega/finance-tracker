@@ -20,12 +20,14 @@ Every record has `eventId` (UUID v4), `eventType`, `commandId`, `recordedAt` and
 | --- | --- | --- |
 | `budget-target` | `categoryId`, `currency`, `effectiveMonth`, `amountText` | Sets one category's monthly target from `effectiveMonth` onward. `amountText` is an exact positive decimal in the currency, or `null` to remove the budget. |
 | `projection-exclusion` | `activityId`, `excluded`, `reason` | Leaves one activity out of the projection average (`excluded: true`) or puts it back (`false`). A reason is required. |
+| `insight-dismissal` | `insightKey`, `fingerprint`, `dismissed` | Dismisses one Insights finding (`dismissed: true`) or shows it again (`false`). The fingerprint names the finding's inputs, so a finding whose inputs change shows again. A dismissal needs that finding shown, and a restore needs that exact finding dismissed; otherwise validation refuses it with `invalid-insight-dismissal`. See [Design § Insights](DESIGN.md#insights). |
 
 Validation rules:
 
 - `categoryId` uses the category slug shape that `categoryIdFromText` produces.
 - `effectiveMonth` may not be earlier than the month before the UTC month of `recordedAt`. The page itself only offers the local current month and later months. The one-month allowance covers a user west of UTC on the first day of a month.
 - An exclusion names an existing activity. It must change that activity's state: excluding an excluded activity, or restoring one that is not excluded, is refused.
+- A dismissal key is 1 to 200 characters and its fingerprint 1 to 500. A build older than the `insight-dismissal` type refuses a ledger that holds one, as it does any unknown planning record.
 
 A planning record never changes an activity, a balance, a category or a report total. Saving, reopening and the encrypted backup carry the collection with the rest of the ledger. Forecast snapshots (§ 5.4) are deferred past v1.0.0 and would be a new `eventType`.
 
