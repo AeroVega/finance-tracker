@@ -12,8 +12,16 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const YEAR = /^\d{4}$/;
 export const isMonthPeriod = value => typeof value === 'string' && MONTH.test(value);
 export const isYearPeriod = value => typeof value === 'string' && YEAR.test(value);
-/** '' is lifetime, 'YYYY' a calendar year, 'YYYY-MM' a calendar month. */
-export const periodKind = period => period === '' ? 'lifetime' : isYearPeriod(period) ? 'year' : 'month';
+const RANGE = /^(\d{4}-(?:0[1-9]|1[0-2]))\.\.(\d{4}-(?:0[1-9]|1[0-2]))$/;
+/** A custom range of whole calendar months, 'YYYY-MM..YYYY-MM', first month first. */
+export function parseRange(value) {
+  const match = typeof value === 'string' ? RANGE.exec(value) : null;
+  return match && match[1] <= match[2] ? {first:match[1], last:match[2]} : null;
+}
+export const isRangePeriod = value => parseRange(value) !== null;
+export const rangePeriod = (first, last) => `${first}..${last}`;
+/** '' is lifetime, 'YYYY' a calendar year, 'YYYY-MM' a calendar month, 'YYYY-MM..YYYY-MM' a custom range. */
+export const periodKind = period => period === '' ? 'lifetime' : isYearPeriod(period) ? 'year' : isRangePeriod(period) ? 'range' : 'month';
 
 export const SOURCES = Object.freeze({
   reconciled:'Reconciled transaction detail',
@@ -55,6 +63,20 @@ export function shareOf(part, whole) {
   return wn > 0n && pn > 0n ? Number(pn * 1000n / wn) / 10 : 0;
 }
 
+/**
+ * Savings rate, (income − spending) ÷ income, in tenths of a percent rounded half
+ * away from zero. Negative when spending exceeds income. Not applicable when income
+ * is zero or negative, and unavailable when either total is missing (Q12).
+ */
+export function savingsRate(income, spending) {
+  if (income === null || income === undefined || spending === null || spending === undefined) return {state:'unavailable', tenths:null};
+  if (signOf(income) <= 0) return {state:'not-applicable', tenths:null};
+  const p = scaled(subtractExact(income, spending)), w = scaled(income), s = Math.max(p.s, w.s);
+  const twice = p.n * 10n ** BigInt(s - p.s) * 2000n / (w.n * 10n ** BigInt(s - w.s));
+  return {state:'rate', tenths:Number(twice >= 0n ? (twice + 1n) / 2n : -((-twice + 1n) / 2n))};
+}
+export const rateLabel = tenths => `${tenths < 0 ? '−' : ''}${(Math.abs(tenths) / 10).toFixed(1)}%`;
+
 const monthIndex = month => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
 const monthAt = index => `${String(Math.floor(index / 12)).padStart(4, '0')}-${String(index % 12 + 1).padStart(2, '0')}`;
 export function monthRange(first, last) {
@@ -66,6 +88,8 @@ export const shiftMonth = (month, by) => monthAt(monthIndex(month) + by);
 export function currentMonth(now = new Date()) {
   return `${String(now.getFullYear()).padStart(4, '0')}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
+/** The local calendar date, YYYY-MM-DD. */
+export const currentDate = (now = new Date()) => `${currentMonth(now)}-${String(now.getDate()).padStart(2, '0')}`;
 
 function historyScope(row) {
   const {scope, provenance = {}} = row.record;
@@ -182,6 +206,8 @@ export function summarizeRows(rows) {
 export function periodMonths(period, bounds) {
   const kind = periodKind(period);
   if (kind === 'month') return [period];
+  // A custom range keeps exactly the months chosen; months without evidence are gaps.
+  if (kind === 'range') { const {first, last} = parseRange(period); return monthRange(first, last); }
   if (kind === 'year') {
     const last = `${period}-12` < bounds.last ? `${period}-12` : bounds.last;
     return monthRange(`${period}-01`, last);
@@ -197,16 +223,18 @@ export function periodBounds({basis, view, today}) {
 }
 export function stepPeriod(period, direction, bounds) {
   const kind = periodKind(period);
-  if (kind === 'lifetime') return null;
+  if (kind === 'lifetime' || kind === 'range') return null;
   const next = kind === 'month' ? shiftMonth(period, direction) : String(Number(period) + direction).padStart(4, '0');
   const lo = kind === 'month' ? bounds.first : bounds.first.slice(0, 4), hi = kind === 'month' ? bounds.last : bounds.last.slice(0, 4);
   return next < lo || next > hi ? null : next;
 }
 
-/** The comparison period: the previous month, or the same data months a year earlier. */
+/** The comparison period: the previous month, the same data months a year earlier,
+    or for a custom range the same number of months just before it. */
 function comparisonMonths(period, rows) {
   const kind = periodKind(period);
   if (kind === 'month') return {months:[shiftMonth(period, -1)], kind};
+  if (kind === 'range') return {months:rows.map(row => shiftMonth(row.month, -rows.length)), kind};
   if (kind === 'year') return {months:rows.filter(hasData).map(row => shiftMonth(row.month, -12)), kind};
   return null;
 }
@@ -235,15 +263,18 @@ export function buildPeriodReport({history, view, reader, period, today, checked
     .slice(0, 6).map((item, i) => [item.key, i + 1]));
   const kind = periodKind(period);
   let trend;
-  if (kind === 'lifetime') {
-    const years = [...new Set(monthRange(bounds.first, bounds.last).map(value => value.slice(0, 4)))];
+  // Lifetime and a range longer than a year draw one column per calendar year.
+  if (kind === 'lifetime' || (kind === 'range' && rows.length > 12)) {
+    const span = kind === 'lifetime' ? monthRange(bounds.first, bounds.last) : rows.map(row => row.month);
+    const years = [...new Set(span.map(value => value.slice(0, 4)))];
     trend = {unit:'year', columns:years.map(year => {
-      const months = periodMonths(year, bounds);
+      // A lifetime column is its whole calendar year; a range column only its chosen months.
+      const months = kind === 'lifetime' ? periodMonths(year, bounds) : span.filter(value => value.startsWith(year + '-'));
       const totals = summarizeRows(months.map(month));
       return {key:year, income:totals.income, spending:totals.spending, dataMonths:totals.dataMonths, months:months.length, sources:totals.sources};
     })};
   } else {
-    const months = kind === 'year' ? periodMonths(period, bounds) : monthRange(shiftMonth(period, -5), period);
+    const months = kind === 'month' ? monthRange(shiftMonth(period, -5), period) : periodMonths(period, bounds);
     trend = {unit:'month', columns:months.map(value => {
       const row = month(value);
       return {key:value, income:row.income, spending:row.spending, source:row.source};

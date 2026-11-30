@@ -151,11 +151,13 @@ export function createCanonicalMonthIndex(ledger) {
   const index = Object.freeze({
     matches(source) { return canonicalizeJcs(source) === canonicalizeJcs(snapshot); },
     effectiveActivities() { return structuredClone(effective); },
-    // A month (YYYY-MM) or calendar year (YYYY) selects its buckets plus undated entries.
+    // A month (YYYY-MM), calendar year (YYYY) or month range (YYYY-MM..YYYY-MM)
+    // selects its buckets plus undated entries.
     activities({accountIds = allAccountIds, month = ''} = {}) {
       const year = /^\d{4}$/.test(month);
-      if (month && !year) monthBounds(month);
-      const inPeriod = key => key === '' || (year ? key.startsWith(month + '-') : key === month);
+      const [first, last = first, extra] = year ? [] : month.split('..');
+      if (month && !year) { monthBounds(first); monthBounds(last); if (extra !== undefined || first > last) fail('invalid-workspace-month'); }
+      const inPeriod = key => key === '' || (year ? key.startsWith(month + '-') : key >= first && key <= last);
       const entries = selectedAccounts(accountIds).flatMap(account => month
         ? [...account.buckets].filter(([key]) => inPeriod(key)).flatMap(([, bucket]) => bucket.entries) : account.all);
       return structuredClone(entries.map(entry => entry.activity));

@@ -123,6 +123,44 @@ test('period bounds and steps stay between the first evidence and the later of t
   assert.equal(currentMonth(new Date(2026, 10, 30, 23, 30)), '2026-11', 'the local month, not UTC');
 });
 
+test('a custom range keeps its whole months, compares with the months just before it and has no arrows', async () => {
+  const {parseRange, rangePeriod, periodMonths} = await import('../js/home-period-report.mjs');
+  assert.deepEqual(parseRange('2025-02..2025-04'), {first:'2025-02', last:'2025-04'});
+  for (const invalid of ['2025-04..2025-02', '2025-13..2025-14', '2025-01..2025-02..2025-03', '2025', '']) assert.equal(parseRange(invalid), null, invalid);
+  assert.equal(periodKind(rangePeriod('2025-02', '2025-04')), 'range');
+  const bounds = {first:'2025-01', last:'2025-06'};
+  assert.deepEqual(periodMonths('2025-02..2025-04', bounds), ['2025-02', '2025-03', '2025-04']);
+  assert.equal(stepPeriod('2025-02..2025-04', 1, bounds), null);
+  const months = {'2024-11':{income:'5.00', spending:'1.00', cash:null}, '2024-12':{income:'5.00', spending:'2.00', cash:null},
+    '2025-01':{income:'10.00', spending:'4.00', cash:null}, '2025-02':{income:'10.00', spending:'6.00', cash:null}};
+  const report = buildPeriodReport({history:[], view:view(['2024-11', '2025-02']), reader:reader(months), period:'2025-01..2025-02', today:'2025-02'});
+  assert.deepEqual([report.kind, report.summary.income, report.summary.spending], ['range', '20.00', '10.00']);
+  assert.deepEqual(report.comparison.months, ['2024-11', '2024-12']);
+  assert.equal(report.comparison.summary.income, '10.00');
+  assert.deepEqual(report.trend.columns.map(column => column.key), ['2025-01', '2025-02']);
+  // An empty range is a gap: no figures and no comparison, never zero.
+  const empty = buildPeriodReport({history:[], view:view(['2025-02']), reader:reader({}), period:'2025-03..2025-04', today:'2025-04'});
+  assert.deepEqual([empty.summary.dataMonths, empty.summary.income, empty.comparison], [0, null, null]);
+  // A range longer than a year draws one column per calendar year, each with only its chosen months.
+  const long = buildPeriodReport({history:[], view:view(['2024-11', '2025-02']), reader:reader(months), period:'2024-11..2025-12', today:'2025-02'});
+  assert.deepEqual(long.trend.columns.map(column => [column.key, column.months]), [['2024', 2], ['2025', 12]]);
+});
+
+test('savings rate is (income - spending) / income, negative when spending is larger, not applicable at zero or negative income', async () => {
+  const {savingsRate, rateLabel} = await import('../js/home-period-report.mjs');
+  assert.deepEqual(savingsRate('3000.00', '2100.00'), {state:'rate', tenths:300});
+  assert.deepEqual(savingsRate('1000.00', '1250.00'), {state:'rate', tenths:-250});
+  assert.deepEqual(savingsRate('3.00', '2.00'), {state:'rate', tenths:333});
+  assert.deepEqual(savingsRate('20.00', '19.99'), {state:'rate', tenths:1}, '0.05% rounds half away from zero to 0.1%');
+  assert.deepEqual(savingsRate('20.00', '20.01'), {state:'rate', tenths:-1});
+  assert.deepEqual(savingsRate('0.00', '10.00'), {state:'not-applicable', tenths:null});
+  assert.deepEqual(savingsRate('-5.00', '10.00'), {state:'not-applicable', tenths:null});
+  assert.deepEqual(savingsRate(null, '10.00'), {state:'unavailable', tenths:null});
+  assert.deepEqual(savingsRate('10.00', null), {state:'unavailable', tenths:null});
+  assert.equal(rateLabel(-250), '−25.0%');
+  assert.equal(rateLabel(333), '33.3%');
+});
+
 test('Home checks the card behind a refund posted in the next month', () => {
   const makeFixture = card => planningLedger({accounts:[{key:'checking',type:'checking'},{key:'card',type:'credit-card'}],
     coverage:{checking:{'2026-11':'2026-11-30'},card},
@@ -167,6 +205,11 @@ test('a checked zero month stays in the same-month annual comparison', () => {
   const report = buildPeriodReport({history:[],view:reader.view({}),reader,period:'2026',today:'2026-02',checkedMonth:monthCheckReader(fixture.ledger)});
   assert.deepEqual(report.comparison.months, ['2025-01','2025-02']);
   assert.equal(report.comparison.summary.income, '300.00');
+  const custom = buildPeriodReport({history:[],view:reader.view({}),reader,period:'2026-01..2026-02',
+    today:'2026-02',checkedMonth:monthCheckReader(fixture.ledger)});
+  assert.deepEqual([custom.kind, custom.summary.dataMonths, custom.summary.income, custom.summary.spending],
+    ['range', 2, '100.00', '0']);
+  assert.deepEqual(custom.trend.columns.map(column => column.key), ['2026-01','2026-02']);
 });
 
 function addBankBalances(fixture, key, entries) {
