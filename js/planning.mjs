@@ -18,6 +18,9 @@ function payload(command) {
     return {eventType:type, commandId, activityId:data.activityId, excluded:data.excluded,
       reason:typeof data.reason === 'string' ? data.reason.trim() : data.reason};
   }
+  if (type === 'insight-dismissal') {
+    return {eventType:type, commandId, insightKey:data.insightKey, fingerprint:data.fingerprint, dismissed:data.dismissed};
+  }
   return fail('invalid-planning-event');
 }
 

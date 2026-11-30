@@ -6,6 +6,23 @@ const base = process.env.FINANCE_UI_URL || 'http://127.0.0.1:4173/finance-tracke
 // The More tab opens the More drawer; its This workspace row opens the More page.
 // The drawer locks page scroll until it has closed, so wait for that before scrolling More.
 const openMore = async page => { await page.click('#nav-storage'); await page.click('#drawer-workspace'); await page.waitForFunction(() => !document.getElementById('more-drawer').open && !document.documentElement.classList.contains('drawer-open')); await page.waitForTimeout(300); };
+// Google is blocked here, so open invented records the one way that needs no Drive:
+// a local synthetic backup checked and opened as a preview from the start screen.
+const openInventedBackup = async (page, kind) => {
+ const bytes = await page.evaluate(async kind => {
+  const {encodeFullSnapshotBackup} = await import('./js/full-snapshot-backup.mjs');
+  const recipe = kind === 'position'
+   ? await (await import('./js/synthetic-financial-position.mjs')).createSyntheticFinancialPosition()
+   : await (await import('./js/synthetic-financial-year.mjs')).createSyntheticFinancialYear();
+  return Array.from(await encodeFullSnapshotBackup(recipe.ledger));
+ }, kind);
+ if (!await page.locator('#restore-tools').evaluate(el => el.open)) await page.click('#restore-tools > summary');
+ await page.setInputFiles('#backup-file', {name:'invented-backup.json', mimeType:'application/json', buffer:Buffer.from(bytes)});
+ await page.click('#stage-backup');
+ await page.waitForFunction(() => document.querySelector('#data-mode').dataset.mode === 'preview');
+ // A ledger opens on the current month; show the invented month that has records, as the period bar would.
+ await page.evaluate(() => { const select = document.getElementById('month-filter'); if (![...select.options].some(option => option.value === '2025-01')) select.add(new Option('January 2025', '2025-01')); select.value = '2025-01'; select.dispatchEvent(new Event('change')); });
+};
 (async () => {
  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',args:['--no-sandbox']});
  for (const [width,height,large,safe] of [[320,568,false,false],[390,844,false,true],[740,390,false,true],[844,390,false,true],[820,1180,false,false],[1024,768,false,false],[1440,900,false,false],[320,700,true,false],[568,320,true,true]]) {
@@ -15,8 +32,7 @@ const openMore = async page => { await page.click('#nav-storage'); await page.cl
   await page.goto(base);
   if (large) await page.addStyleTag({content:'html {font-size:200%}'});
   if (safe) await page.addStyleTag({content:':root {--safe-top:24px;--safe-right:24px;--safe-bottom:34px;--safe-left:24px}'});
-  await page.click('#start-preview');
-  await page.waitForFunction(()=>document.querySelector('#data-mode').dataset.mode==='preview');
+  await openInventedBackup(page, 'position');
   assert.equal(await page.evaluate(()=>location.hash), '#overview');
   if (width === 390) {
    await page.locator('#recent-activities button').first().click();
@@ -81,7 +97,7 @@ const openMore = async page => { await page.click('#nav-storage'); await page.cl
   await page.waitForTimeout(100);
   if (width<=760) {
    const inFlow = await page.locator('#draft-bar').evaluate(el=>getComputedStyle(el).position!=='sticky');
-   if (inFlow) await page.locator('#draft-bar .primary-button:visible').first().scrollIntoViewIfNeeded();
+   if (inFlow) await page.locator('#draft-bar').scrollIntoViewIfNeeded();
    const nav=await page.locator('.primary-nav').boundingBox(),draft=await page.locator('#draft-bar').boundingBox();
    assert(draft.y+draft.height<=nav.y-6,`draft overlaps navigation ${width}/${large}`);
    if (height<=450) {
@@ -116,8 +132,7 @@ const openMore = async page => { await page.click('#nav-storage'); await page.cl
  }
  const p=await browser.newPage();
  await p.route('https://**/*',r=>r.abort());
- await p.goto(base); await p.click('#nav-storage'); await p.click('#drawer-sample'); await p.click('#preview-year');
- await p.waitForFunction(()=>document.querySelector('#data-mode').dataset.mode==='preview');
+ await p.goto(base); await openInventedBackup(p, 'year');
  await p.locator('#workspace-scope > summary').click();
  await p.selectOption('#account-filter', {label:'Invented investment'});
  // The period bar drives the hidden #month-filter; set it the way the period bar does.

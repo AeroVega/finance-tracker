@@ -2,6 +2,8 @@
    writes financial storage. Hashes contain page names only, never record IDs. */
 const pages = {
   overview: {title:'Home', description:'Money in and out, and what needs your attention.', group:'overview', period:true},
+  insights: {title:'Insights', description:'What stands out in the last full month, and whether cash may run short.', group:'overview'},
+  quality: {title:'Data quality', description:'Stale balances, stale imports, coverage gaps and months that need a fix.', group:'overview'},
   import: {title:'Import', description:'Add a Wells Fargo, SoFi or Fidelity CSV. The file is read on this device.', group:'overview'},
   transactions: {title:'Activity', description:'Find, filter and inspect transactions.', group:'transactions', period:true},
   // Investment and loan statements; checking, savings and cards use the balance check in Accounts.

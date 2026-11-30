@@ -16,5 +16,5 @@ export function googleStartupMessage(error) {
       : "one or more required Google scripts";
     return messages[code].replace("{components}", components);
   }
-  return messages[code] || "Google startup could not be completed. Local preview still works; saved copies are unavailable.";
+  return messages[code] || "Google startup could not be completed. Saved copies are unavailable.";
 }

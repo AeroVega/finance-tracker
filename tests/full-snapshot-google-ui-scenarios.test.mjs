@@ -35,7 +35,7 @@ for (const oauthFailure of ['access_denied','popup_failed_to_open','popup_closed
  const h=await setup({oauthFailure});try{
   await h.page.until(()=>!h.page.get('create-ledger').disabled);await h.page.click('create-ledger');
   assert.equal(h.http.mutations,0);assert.equal(h.storage.lifecycle,null);assert.equal(h.session.busy,false);
-  assert.equal(h.session.mode,'preview');assert.equal(h.page.get('create-ledger').disabled,false);
+  assert.equal(h.session.mode,'empty');assert.equal(h.session.ledger,null);assert.equal(h.page.get('create-ledger').disabled,false);
  }finally{await h.close();}
 });
 for (const pickerAction of ['cancel','error']) test('create handles Picker '+pickerAction+' without writes or stuck busy state', async()=>{
@@ -43,7 +43,7 @@ for (const pickerAction of ['cancel','error']) test('create handles Picker '+pic
   await h.page.until(()=>!h.page.get('create-ledger').disabled);
   let timer;try{await Promise.race([h.page.click('create-ledger'),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Picker terminal event left create pending')),200);})]);}finally{clearTimeout(timer);}
   assert.equal(h.http.mutations,0);assert.equal(h.storage.lifecycle,null);assert.equal(h.session.busy,false);
-  assert.equal(h.session.mode,'preview');assert.equal(h.page.get('create-ledger').disabled,false);
+  assert.equal(h.session.mode,'empty');assert.equal(h.session.ledger,null);assert.equal(h.page.get('create-ledger').disabled,false);
  }finally{await h.close();}
 });
 

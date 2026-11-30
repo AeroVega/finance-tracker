@@ -40,9 +40,15 @@ function monthBounds(month) {
   return {start:`${month}-01`, end:`${month}-${[31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][number - 1]}`};
 }
 
-/** A period is a month (YYYY-MM) or a calendar year (YYYY). Empty means every saved date. */
+/** A period is a month (YYYY-MM), a calendar year (YYYY) or a range of whole
+    months (YYYY-MM..YYYY-MM). Empty means every saved date. */
 function periodBounds(period) {
   if (typeof period === 'string' && /^\d{4}$/.test(period)) return {start:`${period}-01-01`, end:`${period}-12-31`};
+  if (typeof period === 'string' && period.includes('..')) {
+    const [first, last, extra] = period.split('..');
+    if (extra !== undefined || !(first <= last)) fail('invalid-workspace-month');
+    return {start:monthBounds(first).start, end:monthBounds(last).end};
+  }
   return monthBounds(period);
 }
 

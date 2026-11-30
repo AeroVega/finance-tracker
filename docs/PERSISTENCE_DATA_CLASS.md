@@ -1,10 +1,12 @@
 # Persistence data class and release gate
 
 **Status (2026-11-24):** implemented and tested with invented
-data in Node simulation. The shipped [release profile](../js/release-profile.mjs)
+data in Node simulation. **Folder-title class (2026-11-29):** on branch
+`t3/folder-title-data-class`, not merged; see
+[Class from the folder title](#class-from-the-folder-title). The shipped [release profile](../js/release-profile.mjs)
 lists `synthetic` and `production`; the owner's GO for real financial data takes
 effect on merge of PR 61 (see [current state](CURRENT_STATE.md#owner-decision-go-for-real-financial-data)).
-The UI defaults to synthetic and offers the private-database class. See the
+There is no class selector. The folder title or a backup header selects the class. See the
 [archived owner checklist](archive/OWNER_ACCEPTANCE_2026-11-24.md).
 
 ## Two classes, one per session
@@ -20,7 +22,8 @@ The [header discriminator](../js/persistence-data-class.mjs) recognizes exactly
 these headers. Mixed markers, missing markers and unknown versions are refused.
 A header does not prove that data is invented or real, and it authorizes nothing.
 
-A session has exactly one class, chosen before connection and fixed until
+A session has exactly one class, selected when a folder is connected (see
+[Class from the folder title](#class-from-the-folder-title)) and fixed until
 verified release. The class is threaded through the
 [storage engine](../js/full-snapshot-storage.mjs) (manifest, envelope and
 snapshot validation), the [application](../js/full-snapshot-application.mjs),
@@ -55,6 +58,38 @@ before touching the destination or replacing the current session or draft:
 
 Existing synthetic ledgers, manifests and backups are unchanged and remain
 readable by synthetic sessions only.
+
+## Class from the folder title
+
+Owner decision Q2 (2026-11-27). The app has no class selector and no invented-data
+preview. Until a folder is open, Home offers only **Open a folder**, **Create a new
+folder**, **Restore from a backup** and **App settings** (diagnostics and build
+identity in More, Q5). The Activity, Accounts and Planning tabs are hidden.
+
+- **Title rule.** [`folderTitleClass`](../js/dashboard-synthetic-storage.mjs) reads
+  the title from the Picker metadata read, before the privacy proof and before any
+  folder-content read. A title that contains "synthetic" in any case selects
+  synthetic; any other title selects production. The release profile must list the
+  selected class, or the bridge refuses with `data-class-not-released`.
+- **Fixed class.** While a folder is connected, and while a restore holds a backup
+  of one class, a title that selects the other class is refused with
+  `data-class-mismatch` before any read of that folder. The bridge commits the
+  new class only with the folder selection, after admission and verified release
+  of any previous session.
+- **Header check.** The read-only manifest inspection still refuses a ledger of
+  the other class, so a private ledger in a folder titled "synthetic", or a
+  synthetic copy in a folder with another title, is refused with
+  `data-class-mismatch`. A title never authorizes a folder: the designated account,
+  the private-folder proof, the production folder designation and the manifest
+  checks all still run.
+- **Create.** **Create a new folder** connects an empty folder first. A synthetic
+  title seeds the invented 2025 year; any other title starts an empty private
+  database, never seeded with invented data. The session validates the first
+  ledger against the selected class before writing, then verifies an independent
+  reopen.
+- **Restore.** With no folder open, the backup's cleartext header selects the class.
+  The session takes that class only after the archive decodes and validates. The
+  restore destination's title must select the same class.
 
 Workbook historical-summary staging stays synthetic-only and is refused in a
 production session; that workstream is separate (see PR 58).
@@ -98,8 +133,8 @@ lists the classes this exact source revision can construct. It is checked when
 the storage engine, application and bridge are constructed and when the class
 is changed. Those constructors accept a substitute profile only so tests can
 stand in for a future approved release; the shipped controller always passes
-the checked-in profile. The
-class selector is hidden and disabled unless the profile lists `production`.
+the checked-in profile. A
+private-database folder title is refused unless the profile lists `production`.
 
 **Enforced by code:** an ordinary build cannot open, create, restore or import
 a private database, and cannot be switched by page input.

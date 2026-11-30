@@ -112,7 +112,7 @@ Changed JavaScript modules passed `node --check`; `git diff --check` and changed
 
 Owner acceptance should cover:
 
-1. Choose **Explore a synthetic preview** from Overview, or **More → Sample data → Load invented balances and reconciliation**, without Google access. Select January 31, 2025 and inspect dates, sources, amounts and January coverage.
+1. Open a synthetic backup of the invented balances with **Restore from a backup → Check and open backup preview**, without Google access. Select January 31, 2025 and inspect dates, sources, amounts and January coverage.
 2. Move the as-of date before the first balance and beyond the freshness threshold. Confirm missing and stale labels. Change account scope without letting transaction search change totals.
 3. Stage conflicting same-date balance evidence. Confirm the conflict withholds the affected amount until an explicit reasoned selection. Inspect all original evidence after resolution.
 4. Add an invented mortgage or auto-loan account and stage a dated balance. Enter a complete or partial holdings set, then correct and resolve same-date conflicting holdings. Stage statement components using separate evidence references and an explicit full-month declaration. Confirm a discrepancy or unresolved source still prevents completeness. Undo these changes and revert a mixed activity/position draft. No operation should write before explicit save.

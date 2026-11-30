@@ -23,7 +23,7 @@ const dayAfter = date => { const d = new Date(date + 'T00:00:00.000Z'); d.setUTC
 export const categoryKey = (categoryId, catalog) => categoryId ? catalog.label(categoryId).toLowerCase() : NO_CATEGORY;
 
 // value * numerator / denominator, rounded half away from zero to `places`.
-function scale(value, numerator, denominator, places = 2) {
+export function scale(value, numerator, denominator, places = 2) {
   const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
   const s = (m[3] ?? '').length, n = BigInt(m[1] + m[2] + (m[3] ?? ''));
   const top = n * BigInt(numerator) * 10n ** BigInt(places), bottom = BigInt(denominator) * 10n ** BigInt(s);

@@ -22,6 +22,7 @@ import {ruleCatalog} from '../js/rule-catalog.mjs';
 const records = page => page.get('transaction-rows').children.filter(row => row.className === 'transaction-record');
 
 const recipe = await createSyntheticFinancialYear();
+const positionRecipe = await createSyntheticFinancialPosition();
 const text = element => [element.textContent, ...element.children.map(text)].join(' ');
 
 async function workspacePage({ledger = recipe.ledger} = {}) {
@@ -132,35 +133,41 @@ async function workspacePage({ledger = recipe.ledger} = {}) {
       await page.click('stage-correction');
     },
     async replaceSavedLedger(next) { await createCopy(next); storage.lifecycle=lifecycle; },
+    // Opens the invented balances and reconciliation year as a saved copy, at its as-of date and month.
+    async openPosition() {
+      await createCopy(positionRecipe.ledger); await page.click('open-ledger');
+      page.get('position-date').value = positionRecipe.asOf; await page.get('position-date').emit('change');
+      await page.choose('month-filter', positionRecipe.month);
+    },
     async storedLedger() { return lifecycle.createLedgerStore().load(); },
   };
 }
 
-test('main workspace load and local preview cannot connect, persist or silently initialize a copy', async () => {
+test('the start screen connects nothing until Open, which reads the saved copy and saves only on request', async () => {
   const h = await workspacePage();
   assert.equal(h.get('save-ledger').disabled, true);
   assert.equal(h.get('release-ledger').disabled, true);
   assert.deepEqual(h.state.connects, []);
-  await h.click('preview-year'); await h.choose('month-filter', '');
+  assert.equal(h.document.body.dataset.start, 'true');
+  await h.click('open-ledger'); await h.choose('month-filter', '');
+  assert.deepEqual(h.state.connects, [{requireExisting:true}]);
+  assert.equal(h.document.body.dataset.start, 'false');
   assert.match(h.summary(), /\$73,739\.50/);
   assert.match(h.summary(), /\$30,381\.00/);
   assert.equal(h.get('transaction-count').textContent, '253');
   assert.equal(records(h).length, 50);
   assert.equal(h.get('page-status').textContent, 'Showing 50 of 253');
-  assert.match(h.get('save-state').textContent, /Local preview only/);
-  assert.deepEqual(h.state.connects, []);
-  assert.equal(h.state.snapshotReads, 0);
+  assert.match(h.get('save-state').textContent, /All changes saved and verified/);
   assert.equal(h.state.writes, 0);
   assert.equal(h.session.size, 0);
   await h.stageAmount();
-  assert.match(h.get('save-state').textContent, /Unsaved preview changes/);
-  assert.equal(h.get('save-ledger').disabled, true);
-  assert.equal(h.state.writes, 0);
-  assert.equal(h.intervals.size, 0);
+  assert.match(h.get('save-state').textContent, /1 unsaved change/);
+  assert.equal(h.get('save-ledger').disabled, false);
+  assert.equal(h.state.writes, 0, 'staging never writes');
 });
 
 test('account and month change totals while search, review and pagination change only visible rows', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', '');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', '');
   const annual = h.summary();
   await h.search('utility');
   assert.equal(records(h).length, 12);
@@ -244,17 +251,17 @@ test('detail lazily exposes original evidence and staging requires an explicit l
   assert.equal(h.get('action-status').dataset.kind, 'success');
 });
 
-for (const code of ['authorization-cancelled', 'picker-cancelled']) test(`${code} leaves local records unchanged and makes no financial write`, async () => {
-  const h = await workspacePage(); await h.click('preview-year');
-  const before = structuredClone(h.modelSession.ledger);
+for (const code of ['authorization-cancelled', 'picker-cancelled']) test(`${code} on the start screen opens nothing and makes no financial write`, async () => {
+  const h = await workspacePage();
   h.state.connectionError = code; await h.click('open-ledger');
   assert.equal(h.storage.lifecycle, null);
   assert.equal(h.state.snapshotReads, 0);
   assert.equal(h.state.writes, 0);
-  assert.deepEqual(h.modelSession.ledger, before);
+  assert.equal(h.modelSession.ledger, null);
   assert.equal(h.get('action-status').dataset.kind, 'error');
   assert.doesNotMatch(h.get('action-status').textContent, /Private provider/);
-  assert.equal(h.get('preview-year').disabled, false);
+  assert.equal(h.get('welcome-panel').hidden, false);
+  assert.equal(h.get('open-ledger').disabled, false);
   h.state.connectionError = null; await h.click('open-ledger');
   assert.equal(h.get('action-status').dataset.kind, 'success');
   assert.deepEqual(h.modelSession.ledger, recipe.ledger);
@@ -343,10 +350,11 @@ test('failed release remains selected and read-only until verified closure', asy
   h.state.releaseVerified = true; await h.click('release-ledger');
   assert.equal(h.storage.lifecycle, null);
   assert.equal(h.storage.accessToken, '');
-  assert.equal(h.get('preview-year').disabled, false);
+  assert.equal(h.get('open-ledger').disabled, false);
   assert.equal(h.get('save-ledger').disabled, true);
   assert.equal(h.get('stage-correction').disabled, true);
-  assert.equal(h.get('data-mode').textContent, 'Synthetic workspace');
+  assert.equal(h.get('data-mode').textContent, 'No folder open');
+  assert.equal(h.document.body.dataset.start, 'true', 'a released session returns to the start screen');
   assert.equal(h.modelSession.ledger, null);
   for (const id of ['transaction-rows','summary-cards','recent-activities','detail-source','detail-history','position-accounts','position-totals','review-queue']) assert.equal(h.get(id).children.length, 0, id);
   for (const id of ['detail-title','detail-description','detail-amount','amount','correction-rationale','backup-password','restore-password']) assert.equal(h.get(id).value || h.get(id).textContent, '', id);
@@ -438,7 +446,7 @@ test('unknown provider error codes cannot echo identifiers into the workspace st
 });
 
 test('typing coalesces into one search and respects composition without changing financial totals', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', '');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', '');
   const summary = h.summary(), rows = h.get('transaction-rows').children;
   for (const value of ['u', 'ut', 'util', 'utility']) {
     h.get('transaction-search').value = value; await h.get('transaction-search').emit('input');
@@ -460,7 +468,7 @@ test('typing coalesces into one search and respects composition without changing
 });
 
 test('Activity date and amount search look through every date, show as chips, and clear with the other filters', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#transactions'); await h.choose('month-filter', '2025-01');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#transactions'); await h.choose('month-filter', '2025-01');
   const januaryRows = records(h).length;
   assert.equal(h.get('amount-filter-value-field').hidden, true, 'Any amount needs no amount field');
   await h.choose('amount-filter-comparison', 'between');
@@ -493,7 +501,7 @@ test('Activity date and amount search look through every date, show as chips, an
 });
 
 test('account and period selections consume the latest pending search without a delayed stale render', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', '');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', '');
   h.get('transaction-search').value = 'utility'; await h.get('transaction-search').emit('input');
   await h.choose('month-filter', '2025-01');
   assert.equal(h.timeouts.size, 0);
@@ -566,7 +574,7 @@ test('recovery keeps the draft and duplicate clicks cannot repeat recovery befor
 });
 
 test('closing detail returns keyboard focus to its review button, or search if that row was filtered out', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.detail();
+  const h = await workspacePage(); await h.click('open-ledger'); await h.detail();
   assert.equal(h.observed.focused, h.get('detail-title'));
   const review = records(h)[0].children.at(-1).children[0];
   assert.equal(review.attributes['aria-controls'], 'activity-detail');
@@ -619,20 +627,16 @@ test('unresolved source preview reports full scoped count and refreshes after re
 });
 
 
-test('main workspace can explicitly save the exact local preview into a fresh synthetic copy', async () => {
+test('Create a new folder seeds a synthetic folder with the invented year and verifies an independent reopen', async () => {
   const h = await workspacePage();
-  await h.click('preview-year');
-  assert.equal(h.modelSession.mode, 'preview');
-  assert.equal(h.get('save-preview').disabled, false);
-  await h.click('save-preview');
+  await h.click('create-ledger');
   assert.deepEqual(h.state.connects, [{requireEmpty:true,canonicalLayout:'full-snapshot-v1'}]);
   assert.equal(h.state.writes, 1);
   assert.equal(h.modelSession.mode, 'saved');
   assert.equal(h.modelSession.dirty, false);
-  assert.equal(h.get('save-preview').disabled, true);
-  assert.match(h.get('action-status').textContent, /exact preview.*independently verified/i);
-  const stored = await h.storedLedger();
-  assert.deepEqual(stored, recipe.ledger);
+  assert.match(h.get('action-status').textContent, /Synthetic folder created with the invented 2025 year and independently verified/);
+  assert.deepEqual(await h.storedLedger(), recipe.ledger);
+  assert.equal(h.get('create-ledger').disabled, true, 'a connected session must be released before another create');
 });
 
 test('workspace undo-last and revert-all controls only change the local staged proposal', async () => {
@@ -660,19 +664,19 @@ test('workspace undo-last and revert-all controls only change the local staged p
   assert.equal(h.get('action-status').dataset.kind, 'success');
 });
 
-test('preview revert-all restores the original generated year without storage access', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.stageAmount('-150.00');
+test('revert-all restores the saved year without storage writes', async () => {
+  const h = await workspacePage(); await h.click('open-ledger'); await h.stageAmount('-150.00');
   await h.click('revert-all-changes');
-  assert.equal(h.modelSession.mode, 'preview');
+  assert.equal(h.modelSession.mode, 'saved');
   assert.equal(h.modelSession.dirty, false);
   assert.equal(h.get('detail-amount').textContent, '-$160.00');
-  assert.equal(h.state.connects.length, 0);
+  assert.equal(h.state.connects.length, 1);
   assert.equal(h.state.writes, 0);
 });
 
 
 test('financial position is dated separately from activity month and old ledgers show missing balances', async () => {
-  const h = await workspacePage(); await h.click('preview-year');
+  const h = await workspacePage(); await h.click('open-ledger');
   assert.match(text(h.get('position-accounts')), /Unavailable/);
   assert.equal((text(h.get('position-totals')).match(/Unavailable/g) || []).length, 3);
   assert.match(h.get('position-warning').textContent, /Incomplete/);
@@ -683,7 +687,7 @@ test('financial position is dated separately from activity month and old ledgers
 });
 
 test('synthetic position preview stages balances, resolves contradictory evidence and undoes without storage', async () => {
-  const h = await workspacePage(); await h.click('preview-position');
+  const h = await workspacePage(); await h.openPosition();
   assert.equal(h.get('action-status').dataset.kind, 'success');
   assert.match(text(h.get('position-totals')), /9,700.00/);
   const accountId = h.modelSession.ledger.accounts.find(account => account.accountType === 'checking').accountId;
@@ -825,7 +829,7 @@ test('manual loan statements distinguish partial evidence from declared complete
 });
 
 test('a new synthetic mortgage can receive dated evidence and undo each stage without CSV activity', async () => {
-  const h = await workspacePage(); await h.click('preview-year');
+  const h = await workspacePage(); await h.click('open-ledger');
   const initialCount = h.modelSession.ledger.accounts.length;
   h.get('new-account-name').value = 'Invented second mortgage'; h.get('new-account-currency').value = 'USD';
   await h.choose('new-account-type','mortgage'); await h.get('new-account-name').emit('input');
@@ -897,7 +901,7 @@ test('backfill preview stages provisional estimates as one local change',async()
 });
 
 test('holding row add and removal keep keyboard focus in the editor', async () => {
-  const h = await workspacePage(); await h.click('preview-position');
+  const h = await workspacePage(); await h.openPosition();
   await h.click('add-holding');
   assert.equal(h.observed.focused,editorFields(h,'holdings-rows')[0]);
   const row = h.get('holdings-rows').children[0];
@@ -920,7 +924,7 @@ test('holding validation gives local actionable feedback without losing entered 
 });
 
 test('activity search preserves open position evidence and unfinished conflict decisions', async () => {
-  const h = await workspacePage(); await h.click('preview-position');
+  const h = await workspacePage(); await h.openPosition();
   await h.choose('balance-account',h.modelSession.ledger.accounts.find(account => account.accountType === 'checking').accountId);
   h.get('balance-date').value = '2025-01-31'; h.get('balance-amount').value = '2300.00'; h.get('balance-source').value = 'INVENTED conflict';
   await h.get('balance-source').emit('input'); await h.click('stage-balance');
@@ -950,7 +954,7 @@ test('switching the balance account cannot silently reuse another account eviden
 });
 
 test('reconciliation scope changes can be cancelled without losing components or statement evidence', async () => {
-  const h = await workspacePage(); await h.click('preview-position');
+  const h = await workspacePage(); await h.openPosition();
   const mortgage = h.modelSession.ledger.accounts.find(account => account.accountType === 'mortgage').accountId;
   const loan = h.modelSession.ledger.accounts.find(account => account.accountType === 'auto-loan').accountId;
   await h.choose('reconcile-account',mortgage); await h.click('add-component');
@@ -967,7 +971,7 @@ test('reconciliation scope changes can be cancelled without losing components or
 });
 
 test('anchor guidance handles leap February and December rollover', async () => {
-  const h = await workspacePage(); await h.click('preview-position');
+  const h = await workspacePage(); await h.openPosition();
   const account = h.modelSession.ledger.accounts.find(account => account.accountType === 'mortgage').accountId;
   await h.choose('reconcile-account',account);
   for (const [month,opening,closing] of [['2024-02','2024-01-31','2024-02-29'],['2024-12','2024-11-30','2024-12-31'],['2025-01','2024-12-31','2025-01-31']]) {
@@ -978,7 +982,7 @@ test('anchor guidance handles leap February and December rollover', async () => 
 });
 
 test('invalid as-of date and negative debt give actionable feedback without changing the ledger', async () => {
-  const h = await workspacePage(); await h.click('preview-position');
+  const h = await workspacePage(); await h.openPosition();
   const previous=h.get('position-date').value;
   h.get('position-date').value=''; await h.get('position-date').emit('change');
   assert.equal(h.get('position-date').value,previous); assert.match(h.get('action-status').textContent,/valid position date/);
@@ -989,7 +993,7 @@ test('invalid as-of date and negative debt give actionable feedback without chan
 });
 
 test('holding account changes protect row evidence and clear complete-scope declaration only on confirmation', async () => {
-  const h = await workspacePage(); await h.click('preview-position');
+  const h = await workspacePage(); await h.openPosition();
   const account = h.modelSession.ledger.accounts.find(account => account.accountType === 'brokerage').accountId;
   await h.choose('holdings-account',account); await h.choose('holdings-scope','complete'); await h.click('add-holding');
   const [symbol] = editorFields(h,'holdings-rows'); symbol.value='INVENTED-ETF';
@@ -1000,7 +1004,7 @@ test('holding account changes protect row evidence and clear complete-scope decl
 });
 
 test('focused pages preserve pending transaction editor text and selection across navigation and history', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.detail();
+  const h = await workspacePage(); await h.click('open-ledger'); await h.detail();
   await h.choose('correction-type','bank-correction');
   h.get('amount').value = '-123.456'; h.get('correction-rationale').value = 'INVENTED unfinished correction';
   await h.get('correction-rationale').emit('input');
@@ -1021,11 +1025,11 @@ test('focused pages preserve pending transaction editor text and selection acros
   await h.back(); assert.equal(h.get('transactions').hidden, false);
   await h.forward(); assert.equal(h.get('activity-detail').hidden, false);
   assert.equal(h.get('amount').value, '-123.456');
-  assert.equal(h.state.writes, 0); assert.equal(h.state.connects.length, 0);
+  assert.equal(h.state.writes, 0); assert.equal(h.state.connects.length, 1);
 });
 
 test('balances, holdings and statement drafts survive page changes with their distinct scope', async () => {
-  const h = await workspacePage(); await h.click('preview-position');
+  const h = await workspacePage(); await h.openPosition();
   const fixture = h.modelSession.ledger;
   const mortgage = fixture.accounts.find(account => account.accountType === 'mortgage').accountId;
   await h.choose('reconcile-account',mortgage); await h.click('add-component'); await h.click('add-holding');
@@ -1067,15 +1071,15 @@ test('page navigation after automatically recovered save preserves verified ledg
   assert.deepEqual(h.modelSession.ledger,draft);assert.equal(h.state.writes,writes);assert.equal(h.get('save-ledger').disabled,true);assert.equal(h.get('draft-bar').hidden,true);
 });
 
-test('retired review links open the Needs review list and first-run preview opens Home without storage calls', async () => {
+test('retired review links open the Needs review list, and opening a folder leaves the start screen for Home', async () => {
   const h = await workspacePage();
   assert.equal(h.get('workspace-scope').hidden,true);
   assert.equal(h.get('welcome-panel').hidden,false);
-  await h.click('start-preview'); await h.choose('month-filter', '');
+  await h.click('open-ledger'); await h.choose('month-filter', '');
   assert.equal(h.location.hash,'#overview');
   assert.equal(h.get('welcome-panel').hidden,true);
   assert.equal(h.get('workspace-scope').hidden,false);
-  await h.click('preview-year'); await h.choose('month-filter', ''); await h.navigate('#review'); await new Promise(setImmediate);
+  await h.navigate('#review'); await new Promise(setImmediate);
   assert.equal(h.location.hash,'#transactions');
   assert.equal(h.get('transactions').hidden,false);
   assert.equal(h.get('review-only').checked,true);
@@ -1083,17 +1087,17 @@ test('retired review links open the Needs review list and first-run preview open
   assert.equal(records(h).every(row => row.attributes['data-review'] === 'true'),true);
   // Only activity decisions are waiting, so the source-row section stays out of the way.
   assert.equal(h.get('review-section').hidden,true);
-  assert.equal(h.state.writes,0); assert.equal(h.state.connects.length,0);
+  assert.equal(h.state.writes,0); assert.equal(h.state.connects.length,1);
 });
 
 test('closing detail and loading a replacement ledger never leaves a blank detail route', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.detail();
+  const h = await workspacePage(); await h.click('open-ledger'); await h.detail();
   await h.click('close-detail');
   assert.equal(h.location.hash,'#transactions');
   assert.equal(h.get('resume-detail').hidden,true);
   await h.navigate('#activity-detail');
   assert.equal(h.location.hash,'#transactions');
-  await h.detail(); await h.navigate('#storage'); await h.click('preview-position');
+  await h.detail(); await h.navigate('#storage'); await h.openPosition();
   await h.navigate('#activity-detail');
   assert.equal(h.get('transactions').hidden,false);
   assert.equal(h.get('activity-detail').hidden,true);
@@ -1153,7 +1157,7 @@ test('unknown posting status opens the usable editor and explicit evidence clear
 });
 
 test('posting editor preserves unfinished fields across navigation and rejects no-op without staging', async () => {
-  const h=await workspacePage();await h.click('preview-year');await h.detail('INVENTED BROKERAGE FEE');
+  const h=await workspacePage();await h.click('open-ledger');await h.detail('INVENTED BROKERAGE FEE');
   h.get('correction-rationale').value='Invented unchanged unknown status';await h.get('correction-rationale').emit('input');
   const before=structuredClone(h.modelSession.ledger);
   await h.click('stage-correction');
@@ -1168,7 +1172,7 @@ test('posting editor preserves unfinished fields across navigation and rejects n
 });
 
 test('pending or unknown corrections clear effective posting date and never submit a hidden date', async () => {
-  const h=await workspacePage();await h.click('preview-year');await h.detail('INVENTED BROKERAGE FEE');
+  const h=await workspacePage();await h.click('open-ledger');await h.detail('INVENTED BROKERAGE FEE');
   await h.choose('posting-status','posted');h.get('posting-date').value='2025-01-26';await h.get('posting-date').emit('input');
   h.get('correction-rationale').value='Invented confirmation';await h.get('correction-rationale').emit('input');await h.click('stage-correction');
   for(const status of ['pending','unknown']) {
@@ -1185,18 +1189,14 @@ test('pending or unknown corrections clear effective posting date and never subm
   assert.equal(h.state.writes,0);
 });
 
-test('Storage distinguishes the active full-snapshot saved format from local preview', async () => {
+test('Storage names the verified full-snapshot format only while a saved copy is open', async () => {
   const h = await workspacePage();
   assert.match(h.get('storage-format').textContent, /No saved format currently verified/);
-  await h.click('preview-year');
-  assert.match(h.get('storage-format').textContent, /Local preview, no saved format yet/);
-  assert.match(h.get('storage-format').textContent, /new folder will use full-snapshot v1/);
   await h.click('open-ledger');
   assert.match(h.get('storage-format').textContent, /Last verified saved format: full-snapshot-v1/);
   await h.click('release-ledger');
   assert.match(h.get('storage-format').textContent, /No saved format currently verified/);
-  await h.click('preview-year');
-  await h.click('save-preview');
+  await h.click('create-ledger');
   assert.match(h.get('storage-format').textContent, /Last verified saved format: full-snapshot-v1/);
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /one complete canonical ledger snapshot and a small commit envelope/);
@@ -1206,7 +1206,7 @@ test('Storage distinguishes the active full-snapshot saved format from local pre
 
 
 test('Home recent activity ignores Activity search, review filter and pagination, and returns focus after inspection', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', '');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', '');
   const recent = h.get('recent-activities');
   assert.equal(recent.children.length, 4);
   const original = text(recent), count = h.get('attention-count').textContent;
@@ -1222,11 +1222,11 @@ test('Home recent activity ignores Activity search, review filter and pagination
   assert.match(h.get('detail-description').textContent, /Invented/i);
   await h.click('close-detail');
   assert.equal(h.location.hash, '#overview'); assert.equal(h.observed.focused, button);
-  assert.equal(h.state.writes, 0); assert.equal(h.state.connects.length, 0);
+  assert.equal(h.state.writes, 0); assert.equal(h.state.connects.length, 1);
 });
 
 test('Home recent records follow account and month scope and preserve exact displayed source amounts', async () => {
-  const h = await workspacePage(); await h.click('preview-year');
+  const h = await workspacePage(); await h.click('open-ledger');
   await h.choose('month-filter', '2025-01');
   const account = h.get('account-filter').children.find(option => option.value && /checking/i.test(option.textContent));
   await h.choose('account-filter', account.value);
@@ -1243,7 +1243,7 @@ test('Home recent records follow account and month scope and preserve exact disp
 
 
 test('transaction rows open from their text while selection and bubbled button clicks remain safe', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', ''); await h.navigate('#transactions');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', ''); await h.navigate('#transactions');
   const row = records(h)[0], button = row.children.at(-1).children[0];
   h.window.getSelection = () => ({toString: () => 'Selected source description'});
   await row.emit('click', {target:row.children[1]});
@@ -1259,7 +1259,7 @@ test('transaction rows open from their text while selection and bubbled button c
 });
 
 test('an account with no activity shows an honest Home empty state and a separate coverage action', async () => {
-  const h = await workspacePage(); await h.click('start-preview');
+  const h = await workspacePage(); await h.openPosition();
   const loan = h.get('account-filter').children.find(option => /auto loan/i.test(option.textContent));
   await h.choose('account-filter', loan.value);
   assert.match(text(h.get('recent-activities')), /No activity/);
@@ -1270,7 +1270,7 @@ test('an account with no activity shows an honest Home empty state and a separat
 });
 
 test('adversarial: reopening the same Home record preserves an unfinished transaction edit', async () => {
-  const h = await workspacePage(); await h.click('start-preview');
+  const h = await workspacePage(); await h.openPosition();
   await h.get('recent-activities').children[0].click();
   h.get('correction-rationale').value = 'INVENTED unfinished explanation';
   await h.get('correction-rationale').emit('input');
@@ -1281,7 +1281,7 @@ test('adversarial: reopening the same Home record preserves an unfinished transa
 });
 
 test('adversarial: cancelling replacement or close keeps the unfinished editor and staged graph', async () => {
-  const h = await workspacePage(); await h.click('start-preview');
+  const h = await workspacePage(); await h.openPosition();
   const recent = h.get('recent-activities'); await recent.children[0].click();
   const title = h.get('detail-title').textContent, graph = structuredClone(h.modelSession.ledger);
   h.get('correction-rationale').value = 'INVENTED keep this unfinished edit';
@@ -1299,7 +1299,7 @@ test('adversarial: cancelling replacement or close keeps the unfinished editor a
 });
 
 test('adversarial: Home identifies unknown posting status as excluded rather than just needing review', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.detail('INVENTED BROKERAGE FEE');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.detail('INVENTED BROKERAGE FEE');
   const broker = h.modelSession.ledger.accounts.find(account => account.accountType === 'brokerage');
   await h.choose('account-filter', broker.accountId); await h.navigate('#overview');
   assert.match(text(h.get('recent-activities')), /Unknown status · excluded/);
@@ -1307,7 +1307,7 @@ test('adversarial: Home identifies unknown posting status as excluded rather tha
 });
 
 test('adversarial: pending classified spending is labeled as excluded in both Home and Activity', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.detail('INVENTED BROKERAGE FEE');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.detail('INVENTED BROKERAGE FEE');
   await h.choose('posting-status', 'pending');
   h.get('correction-rationale').value = 'INVENTED pending evidence'; await h.get('correction-rationale').emit('input');
   await h.click('stage-correction');
@@ -1322,7 +1322,7 @@ test('adversarial: pending classified spending is labeled as excluded in both Ho
 });
 
 test('adversarial: unstaged editor text participates in replacement and unload guards, clean editors do not', async () => {
-  const h = await workspacePage(); await h.click('start-preview');
+  const h = await workspacePage(); await h.openPosition();
   await h.get('recent-activities').children[0].click();
   let prevented = false;
   await h.event('beforeunload', {preventDefault() { prevented = true; }});
@@ -1332,7 +1332,7 @@ test('adversarial: unstaged editor text participates in replacement and unload g
   await h.event('beforeunload', {preventDefault() { prevented = true; }});
   assert.equal(prevented, true);
   const graph = structuredClone(h.modelSession.ledger);
-  h.observed.confirm = false; await h.click('preview-year');
+  h.observed.confirm = false; await h.click('open-ledger');
   assert.deepEqual(h.modelSession.ledger, graph);
   assert.equal(h.get('correction-rationale').value, 'INVENTED unsent explanation');
   h.observed.confirm = true; await h.click('close-detail');
@@ -1343,7 +1343,7 @@ test('adversarial: unstaged editor text participates in replacement and unload g
 
 
 test('Home reads stay cached during Activity filtering and invalidate with scope or ledger changes', async () => {
-  const h = await workspacePage(); await h.click('preview-year');
+  const h = await workspacePage(); await h.click('open-ledger');
   const initial = h.state.homeReads;
   await h.search('INVENTED'); await h.click('show-more');
   await h.choose('review-only', true); await h.search('UTILITY');
@@ -1454,7 +1454,7 @@ for (const action of ['release-ledger','open-ledger']) test(`${action} protects 
 
 test('unavailable storage actions stay visible, explain prerequisites and reject activation', async () => {
   const h = await workspacePage();
-  const actions = ['export-backup','backup-save-first','backup-saved-only','restore-backup','verify-save-outcome','retry-save','recover-ledger','recover-stale','save-ledger','draft-storage-link'];
+  const actions = ['export-backup','backup-save-first','backup-saved-only','restore-backup','verify-save-outcome','retry-save','recover-ledger','recover-stale','save-ledger'];
   for (const id of actions) {
     assert.equal(Boolean(h.get(id).hidden), false, id + ' stays visible within its contextual panel');
     assert.equal(h.get(id).disabled, true, id + ' is disabled');
@@ -1463,11 +1463,9 @@ test('unavailable storage actions stay visible, explain prerequisites and reject
     await h.get(id).emit('click');
   }
   assert.equal(h.state.connects.length, 0); assert.equal(h.state.writes, 0); assert.equal(h.state.recovers, 0);
-  await h.click('preview-year');
+  await h.click('open-ledger');
   assert.equal(h.get('save-ledger').hidden, false); assert.equal(h.get('save-ledger').disabled, true);
-  assert.match(h.get('save-ledger-help').textContent, /preview/i);
-  assert.equal(h.get('draft-storage-link').hidden, false); assert.equal(h.get('draft-storage-link').disabled, false);
-  await h.click('draft-storage-link'); assert.equal(h.location.hash, '#storage');
+  assert.match(h.get('save-ledger-help').textContent, /make a change before saving/i);
 });
 
 test('visible recovery actions keep state and offline gates, with readable explanations', async () => {
@@ -1689,42 +1687,6 @@ async function chooseHistoricalReview(h, index, value) {
   field.value = value; await field.emit('input');
 }
 
-test('canceling candidate authorization preserves a paged history review in the unchanged local preview', async () => {
-  const h = await workspacePage();
-  await h.navigate('#storage'); await h.click('preview-year'); await h.navigate('#storage');
-  const input = inventedHistory();
-  input.expectedMonthRange.end = '2024-01';
-  input.records = Array.from({length:13},(_,index) => ({
-    ...structuredClone(input.records[0]),month:new Date(Date.UTC(2023,index,1)).toISOString().slice(0,7)
-  }));
-  const file = historyTestFile(input);
-  await selectHistoryFile(h,file);
-  await h.click('historical-summary-preview');
-  await chooseHistoricalReview(h,0,'First page reviewed');
-  await h.click('historical-next');
-  await chooseHistoricalReview(h,12,'Second page reviewed');
-  const original = h.modelSession.ledger;
-  h.state.connectionError = 'authorization-cancelled';
-  h.state.publishCandidateFailure = true;
-  await h.click('save-preview');
-  assert.equal(h.modelSession.ledger,original);
-  assert.equal(h.modelSession.mode,'preview');
-  assert.equal(h.state.writes,0);
-  assert.match(h.get('action-status').textContent,/cancelled/i);
-  assert.equal(h.get('historical-summary-file').files[0],file);
-  assert.equal(h.get('historical-summary-file').value,'invented.json');
-  assert.match(h.get('historical-review-range').textContent,/Showing records 13–13 of 13/);
-  assert.equal(h.get('historical-record-12-reason').value,'Second page reviewed');
-  await h.click('historical-prev');
-  assert.equal(h.get('historical-record-0-action').value,'accept');
-  assert.equal(h.get('historical-record-0-reason').value,'First page reviewed');
-  h.state.connectionError = null;
-  await h.click('save-preview');
-  assert.equal(h.modelSession.mode,'saved');
-  assert.equal(h.state.writes,1);
-  assert.equal(h.get('historical-summary-file').value,'');
-  assert.equal(h.get('historical-preview-rows').children.length,0);
-});
 
 for (const saveAction of ['save-ledger','backup-save-first']) test(saveAction + ' preserves unfinished history review when it verifies the same ledger in the same folder',async () => {
   const {ledger} = replayFixture();
@@ -1815,16 +1777,14 @@ test('a file read pending during an equivalent verified save refreshes against t
 test('redesigned shell keeps one connect panel, one save action per mode, and a trend that drills into Activity', async () => {
   const h = await workspacePage();
   assert.equal(h.get('draft-bar').hidden, true, 'nothing to save before a ledger opens');
-  await h.click('start-preview');
+  await h.click('open-ledger');
   assert.ok(h.get('more-connect').children.includes(h.get('ledger-entry')), 'open ledger: Open and Reconnect stay reachable in More');
-  assert.equal(h.get('create-ledger').hidden, true, 'a loaded preview offers one save-to-new-folder action');
+  assert.equal(h.get('create-ledger').disabled, true, 'release the open folder before creating another');
   assert.equal(h.get('save-ledger-option').hidden, true);
-  assert.equal(h.get('draft-storage-option').hidden, false);
-  assert.equal(h.get('draft-bar').hidden, true, 'an unchanged preview has nothing to save');
-  assert.equal(h.get('month-filter').value, '2025-01', 'the first-run preview opens on an invented month with data');
+  assert.equal(h.get('draft-bar').hidden, true, 'an unchanged copy has nothing to save');
   // A ledger otherwise opens on the current calendar month. The invented year has
   // no data there, so Home says so and offers the latest month that has data.
-  await h.click('preview-year');
+  await h.click('open-ledger');
   assert.equal(h.get('month-filter').value, currentMonth());
   assert.equal(h.get('period-month').attributes['aria-pressed'], 'true');
   assert.equal(h.get('summary-empty').hidden, false);
@@ -1900,7 +1860,7 @@ const findText = (root, predicate) => {
 };
 
 test('type and category facets, status chips and sort change rows only and clear back to the full list', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', ''); await h.navigate('#transactions');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', ''); await h.navigate('#transactions');
   const annual = h.summary();
   const typeOption = id => h.get('type-options').children.find(option => option.children[0].value === id).children[0];
   const spending = typeOption('spending'); spending.checked = true; await spending.emit('change');
@@ -1930,7 +1890,7 @@ test('type and category facets, status chips and sort change rows only and clear
 });
 
 test('month headers total posted rows with the report rule and Show more continues the list', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', ''); await h.navigate('#transactions');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', ''); await h.navigate('#transactions');
   const header = h.get('transaction-rows').children[0];
   assert.match(text(header), /December 2025.*21 activities.*In.*\$7,613\.00.*Out.*\$2,826\.75.*4 not counted/);
   assert.doesNotMatch(text(header), /Shown/, 'an unfiltered header is the month total for this scope');
@@ -1953,7 +1913,7 @@ test('month headers total posted rows with the report rule and Show more continu
 });
 
 test('inline decision stages type and category without leaving the list, then moves to the next flagged row', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', ''); await h.navigate('#transactions');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', ''); await h.navigate('#transactions');
   await h.choose('review-only', true); await onlyUnclassified(h);
   const first = records(h)[0];
   const decide = findText(first, node => node.className === 'decide-button');
@@ -1993,7 +1953,7 @@ test('inline decision stages type and category without leaving the list, then mo
 });
 
 test('Cancel closes an inline decision and discards its draft', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', ''); await h.navigate('#transactions');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', ''); await h.navigate('#transactions');
   await h.choose('review-only', true); await onlyUnclassified(h);
   await findText(records(h)[0], node => node.className === 'decide-button').click();
   h.get('quick-category').value = 'groceries'; await h.get('quick-category').emit('change');
@@ -2022,7 +1982,7 @@ test('verified release clears facet labels, counts, chips and filters that could
 });
 
 test('inline notes follow the change until edited, and Make a rule opens the rule editor filled in', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', ''); await h.navigate('#transactions');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', ''); await h.navigate('#transactions');
   await h.choose('review-only', true); await onlyUnclassified(h);
   await findText(records(h)[0], node => node.className === 'decide-button').click();
   const panel = h.get('quick-review');
@@ -2064,7 +2024,7 @@ test('inline notes follow the change until edited, and Make a rule opens the rul
 });
 
 test('the full correction form suggests a note from the change and defaults to no rule', async () => {
-  const h = await workspacePage(); await h.click('preview-year');
+  const h = await workspacePage(); await h.click('open-ledger');
   await h.detail('GROCER 1');
   assert.equal(h.get('category-rule-field').hidden, true);
   await h.choose('correction-type', 'category-correction');
@@ -2172,7 +2132,7 @@ test('an investment gap with both balances opens the statement check for that ac
 });
 
 test('reviewing a month from Accounts sets the period and review filter but keeps the account scope', async () => {
-  const h = await workspacePage(); await h.click('preview-year');
+  const h = await workspacePage(); await h.click('open-ledger');
   h.get('position-date').value = '2025-12-31'; await h.get('position-date').emit('change');
   await h.navigate('#position');
   assert.equal(h.get('account-filter').value, '');
@@ -2287,7 +2247,7 @@ const categoryRow = (h, direction, name) => h.get(`category-list-${direction}`).
 const button = (root, name) => findText(root, node => node.tagName === 'BUTTON' && node.textContent === name);
 
 test('Categories adds a subcategory that review offers under its parent', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#categories');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#categories');
   assert.equal(h.get('activity-navigation').hidden, false, 'Categories is an Activity view');
   assert.ok(categoryRow(h, 'income', 'Paycheck'), 'income has its own list');
   assert.equal(h.get('category-add').disabled, true, 'a category needs a name');
@@ -2311,7 +2271,7 @@ test('Categories adds a subcategory that review offers under its parent', async 
 });
 
 test('Categories renames in place and deletes in one tap, sending its transactions to Needs review, and the save bar undoes it', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#categories');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#categories');
   await button(categoryRow(h, 'spending', 'Dining'), 'Edit').click();
   const name = h.get('category-edit-name');
   name.value = 'Eating out'; await name.emit('input');
@@ -2336,7 +2296,7 @@ test('Categories renames in place and deletes in one tap, sending its transactio
 });
 
 test('Categories hide and show subcategories, search names, lists, colors and rule text, and save a chosen color', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#categories');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#categories');
   h.get('category-add-name').value = 'Invented pets'; await h.get('category-add-name').emit('input');
   await h.choose('category-add-parent', 'household');
   await h.click('category-add');
@@ -2384,7 +2344,7 @@ test('Categories hide and show subcategories, search names, lists, colors and ru
 });
 
 test('the full correction form picks from the list or creates a category in the same step', async () => {
-  const h = await workspacePage(); await h.click('preview-year');
+  const h = await workspacePage(); await h.click('open-ledger');
   await h.detail('GROCER 1');
   await h.choose('correction-type', 'category-correction');
   assert.equal(h.get('category').children[0].textContent, 'Keep Groceries');
@@ -2404,7 +2364,7 @@ test('the full correction form picks from the list or creates a category in the 
 const ruleRow = (h, position) => h.get('rule-list').children[position - 1];
 
 test('Rules saves a rule, previews what it would file, and changes nothing until Apply', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#rules');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#rules');
   assert.equal(h.get('activity-navigation').hidden, false, 'Rules is an Activity view');
   assert.equal(h.get('rule-empty').hidden, false);
   await h.click('rule-new');
@@ -2429,7 +2389,7 @@ test('Rules saves a rule, previews what it would file, and changes nothing until
 });
 
 test('Rules run first to last, move, turn off, delete in one tap, and come back with Undo', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#rules');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#rules');
   for (const [contains, category] of [['brokerage', 'other'], ['brokerage fee', 'fees-and-interest']]) {
     await h.click('rule-new');
     h.get('rule-contains').value = contains; await h.get('rule-contains').emit('input');
@@ -2460,7 +2420,7 @@ test('Rules run first to last, move, turn off, delete in one tap, and come back 
 });
 
 test('Rules can be searched and filtered without changing run order or positions', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#categories');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#categories');
   h.get('category-add-name').value = 'Rule filter category'; await h.get('category-add-name').emit('input');
   await h.click('category-add');
   await h.navigate('#rules');
@@ -2523,7 +2483,7 @@ test('Rules can be searched and filtered without changing run order or positions
 });
 
 test('Rules move to the top or bottom of the full run order, even while a filter hides rules', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#rules');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#rules');
   for (const contains of ['Invented alpha', 'Invented beta', 'Invented gamma', 'Invented delta']) {
     await h.click('rule-new');
     h.get('rule-contains').value = contains; await h.get('rule-contains').emit('input');
@@ -2558,7 +2518,7 @@ test('Rules move to the top or bottom of the full run order, even while a filter
 });
 
 test('a rule with an amount condition shows it, and the editor needs a valid amount before saving', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#rules');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#rules');
   await h.click('rule-new');
   h.get('rule-contains').value = 'brokerage fee'; await h.get('rule-contains').emit('input');
   assert.equal(h.get('rule-amount-field').hidden, true, 'any amount needs no amount field');
@@ -2584,7 +2544,7 @@ test('a rule with an amount condition shows it, and the editor needs a valid amo
 });
 
 test('an inline transfer decision names the other account and links the matching row', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.choose('month-filter', '2025-12'); await h.navigate('#transactions');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.choose('month-filter', '2025-12'); await h.navigate('#transactions');
   await h.choose('review-only', true);
   const row = records(h).find(item => /INVENTED SAVINGS TRANSFER OUT/.test(text(item)));
   assert.match(text(row), /Transfer needs its other account/);
@@ -2615,7 +2575,7 @@ test('an inline transfer decision names the other account and links the matching
 });
 
 test('Match transfers opens from Needs review, previews Link all, and links every pair as one undoable step', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#transactions');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#transactions');
   assert.equal(h.get('transfer-match-open').hidden, true, 'the button belongs to the Needs review list');
   await h.choose('review-only', true);
   assert.equal(h.get('transfer-match-open').hidden, false);
@@ -2651,7 +2611,7 @@ test('Match transfers opens from Needs review, previews Link all, and links ever
 });
 
 test('Workbook history lists migrated months apart from imported transactions, without changing either', async () => {
-  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#transactions'); await h.choose('month-filter', '');
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#transactions'); await h.choose('month-filter', '');
   assert.equal(h.get('sub-history').hidden, true, 'no workbook months, no Workbook view');
   const transactions = h.modelSession.ledger.activities.length, rows = h.get('filter-count').textContent;
   const fixture = JSON.parse(await readFile(new URL('../fixtures/historical-monthly-summary.synthetic.json', import.meta.url), 'utf8'));

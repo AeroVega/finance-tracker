@@ -152,6 +152,12 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .period-kinds button[aria-pressed="true"] { color: var(--text); background: var(--surface-2); box-shadow: 0 1px 2px rgb(0 0 0 / .35); }
 .period-step { display: flex; align-items: center; gap: var(--s1); }
 .period-title { min-width: 10.5rem; color: var(--text); font-size: var(--fs-md); font-weight: 650; text-align: center; font-variant-numeric: tabular-nums; }
+/* Custom range: two whole-month fields and one button, on their own row. */
+.period-range { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: end; gap: var(--s2) var(--s3); }
+.period-range[hidden] { display: none; }
+.period-range label { display: grid; flex: 1 1 9rem; gap: var(--s1); min-width: 0; color: var(--text-2); font-size: var(--fs-sm); font-weight: 550; }
+.period-range .field-help { flex: 1 1 100%; }
+.period-range .field-help:empty { display: none; }
 .icon-button { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--text); cursor: pointer; }
 .icon-button:hover:not(:disabled) { border-color: var(--line-strong); background: var(--surface); }
 .icon-button:disabled { color: var(--line-strong); cursor: not-allowed; }
@@ -198,7 +204,7 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .inline-action { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; font-size: var(--fs-sm); font-weight: 600; text-decoration: none; }
 .inline-action .icon { width: 18px; height: 18px; }
 .canonical-workspace label { display: grid; gap: 6px; min-width: 0; color: var(--text-2); font-size: var(--fs-sm); font-weight: 550; }
-.canonical-workspace :is(select, input[type="text"], input[type="search"], input[type="date"], input[type="password"], textarea) { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--input); color: var(--text); font: inherit; font-size: var(--fs-md); font-weight: 400; line-height: 1.4; }
+.canonical-workspace :is(select, input[type="text"], input[type="search"], input[type="date"], input[type="month"], input[type="password"], textarea) { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--input); color: var(--text); font: inherit; font-size: var(--fs-md); font-weight: 400; line-height: 1.4; }
 .canonical-workspace input[type="file"] { width: 100%; min-height: 44px; padding: 6px 0; color: var(--text-2); font: inherit; font-size: var(--fs-sm); }
 .canonical-workspace input[type="file"]::file-selector-button { min-height: 40px; margin-right: var(--s3); padding: 8px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 .canonical-workspace select { padding-right: 32px; text-overflow: ellipsis; }
@@ -341,6 +347,37 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .link-list a:hover .icon, .row-link:hover .icon { color: var(--accent); }
 .home-import .primary-button { width: 100%; margin-top: var(--s4); }
 .home-import .icon { width: 18px; height: 18px; }
+/* Start screen: until a folder is open only Home (Open, Create, Restore) and More
+   (App settings: diagnostics and build identity) are offered. */
+body[data-start="true"] :is(#nav-transactions, #nav-position, #nav-planning) { display: none; }
+body[data-start="true"] #storage > :not(#recovery-tools, .more-footer) { display: none; }
+body[data-start="true"] #more-drawer :is(#drawer-import, #drawer-workspace, #drawer-migration, #drawer-backup, #drawer-workbook) { display: none; }
+.restore-entry { margin-top: var(--s4); }
+/* Insights and net worth on Home: one lead line or figure, then the link to the page. */
+.home-insight-lead { margin-top: var(--s2); color: var(--text); font-size: var(--fs-md); font-weight: 600; text-wrap: pretty; }
+.home-net-worth-body .figures { border-top: 0; }
+.home-net-worth-body .metric-card[data-state="subtotal"] .metric-label { color: var(--warning); }
+.net-worth-omitted { display: grid; gap: var(--s1); margin: var(--s2) 0 0; padding-left: var(--s5); color: var(--text-2); font-size: var(--fs-sm); }
+/* Insights and Data quality pages: a list of finding cards and issue rows. */
+.insights-page, .quality-page { display: grid; gap: var(--s5); max-width: 52rem; }
+.insights-list { display: grid; gap: var(--s4); }
+.insight { display: grid; gap: var(--s3); padding: var(--s5); border-radius: var(--radius); background: var(--surface); }
+.insight h3 { font-size: var(--fs-lg); font-weight: 650; text-wrap: balance; }
+.insight-analysis { color: var(--text-2); font-size: var(--fs-sm); }
+.insight-qualifier { color: var(--warning); font-size: var(--fs-sm); }
+.insight-inputs { display: grid; gap: var(--s2); margin: 0 0 var(--s3); padding: 0; list-style: none; font-size: var(--fs-sm); }
+.insight-inputs li { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); justify-content: space-between; padding-bottom: var(--s2); border-bottom: 1px solid var(--line); }
+.insight-inputs small { flex: 1 1 100%; color: var(--muted); }
+.insight-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
+.insight-actions .link-button { min-height: 44px; }
+.insights-withheld ul { display: grid; gap: var(--s2); margin: var(--s3) 0 0; padding-left: var(--s5); color: var(--text-2); font-size: var(--fs-sm); }
+.insights-withheld h2, .quality-group h2 { font-size: var(--fs-lg); font-weight: 650; }
+.quality-list { display: grid; gap: var(--s6); }
+.quality-group { display: grid; gap: var(--s2); }
+.quality-issues { display: grid; margin: var(--s2) 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.quality-issue { display: grid; gap: var(--s1); padding: var(--s3) 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.quality-issue p { color: var(--text-2); font-size: var(--fs-sm); }
+.quality-issue .link-button { justify-self: start; min-height: 44px; }
 
 /* Six-month trend: paired columns, gaps labelled, exact values in the readout. */
 .legend { display: flex; gap: var(--s4); margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-xs); }
@@ -1106,6 +1143,8 @@ body[data-drawer="open"] .sidebar { z-index: 42; }
   .home-side .home-trend { margin-top: 0; }
   .home-summary { order: 1; }
   .home-attention { order: 2; }
+  .home-insights { order: 2; }
+  .home-net-worth { order: 3; }
   .home-budget { order: 3; }
   .home-categories { order: 4; }
   .home-trend { order: 5; }

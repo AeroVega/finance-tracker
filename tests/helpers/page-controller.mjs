@@ -8,7 +8,11 @@ import { leaveBreadcrumb, registerContextProvider, recentReports } from '../../j
 import { installDiagnosticSelfTest } from '../../js/diagnostic-selftest.mjs';
 import { mountProviderImportWorkflow } from '../../js/provider-csv-import-workflow.mjs';
 import { mountHomeDashboard } from '../../js/home-dashboard.mjs';
-import { currentMonth, isMonthPeriod, periodKind, stepPeriod } from '../../js/home-period-report.mjs';
+import { currentMonth, currentDate, isMonthPeriod, periodKind, stepPeriod, parseRange, rangePeriod } from '../../js/home-period-report.mjs';
+import { buildInsights } from '../../js/insights.mjs';
+import { mountInsightsPage } from '../../js/insights-page.mjs';
+import { buildDataQuality } from '../../js/data-quality.mjs';
+import { mountDataQuality } from '../../js/data-quality-page.mjs';
 import { mountHistoricalMonthlySummaryWorkflow } from '../../js/historical-monthly-summary-workflow.mjs';
 import { categoryCatalog } from '../../js/category-catalog.mjs';
 import { ruleCatalog, amountInput, validAmountCondition } from '../../js/rule-catalog.mjs';
@@ -82,7 +86,7 @@ export async function pageController(name, imports, { source = 'a'.repeat(40), s
   } } };
   const document = { getElementById: id => nodes.get(id) || null, createElement: element, body: element('body'),
     addEventListener(type, callback) { if (!documentListeners.has(type)) documentListeners.set(type, []); documentListeners.get(type).push(callback); } };
-  imports = {RELEASE_PROFILE,createLedger,FULL_SNAPSHOT_BACKUP_LIMITS,fail,successfulActionSummary,leaveBreadcrumb, registerContextProvider, recentReports, installDiagnosticSelfTest, mountProviderImportWorkflow, mountHistoricalMonthlySummaryWorkflow, mountHomeDashboard, mountPlanning: planningStub, mountRulesPage, mountCategoriesPage, mountBalanceCheckPage, mountTransferMatchPage, mountWorkbookHistoryPage, currentMonth, isMonthPeriod, periodKind, stepPeriod, categoryCatalog, ruleCatalog, amountInput, validAmountCondition, ruleTargets, transferCandidates, fidelityActivityIds, ...accountHistory, ...accountsView, showDiagnostic: (error, options) => showDiagnostic(error, {...options, document, navigator}), clearDiagnostic, diagnosticMessage, ...imports};
+  imports = {RELEASE_PROFILE,createLedger,FULL_SNAPSHOT_BACKUP_LIMITS,fail,successfulActionSummary,leaveBreadcrumb, registerContextProvider, recentReports, installDiagnosticSelfTest, mountProviderImportWorkflow, mountHistoricalMonthlySummaryWorkflow, mountHomeDashboard, mountPlanning: planningStub, mountRulesPage, mountCategoriesPage, mountBalanceCheckPage, mountTransferMatchPage, mountWorkbookHistoryPage, currentMonth, currentDate, isMonthPeriod, periodKind, stepPeriod, parseRange, rangePeriod, buildInsights, mountInsightsPage, buildDataQuality, mountDataQuality, categoryCatalog, ruleCatalog, amountInput, validAmountCondition, ruleTargets, transferCandidates, fidelityActivityIds, ...accountHistory, ...accountsView, showDiagnostic: (error, options) => showDiagnostic(error, {...options, document, navigator}), clearDiagnostic, diagnosticMessage, ...imports};
   const executable = script.replace(/^import \{([^}]+)\} from '[^']+';$/gm, (_, names) => {
     for (const name of names.split(',').map(name => name.trim())) assert.ok(name in imports, `Missing import ${name}`);
     return '';
@@ -97,7 +101,7 @@ export async function pageController(name, imports, { source = 'a'.repeat(40), s
   vm.runInNewContext(executable, context, { filename: `${name}.mjs` });
   await new Promise(setImmediate);
   return {
-    get, observed, session, navigator, intervals, location, window,
+    get, observed, session, navigator, intervals, location, window, document,
     diagnostics: () => document.body.children.filter(node => node.className === 'app-diagnostics' && !node.hidden),
     async navigate(hash) { history.pushState(null, "", hash); for (const callback of listeners.get("hashchange") || []) await callback(); },
     async back() { if (historyIndex > 0) { location.hash = historyEntries[--historyIndex]; for (const callback of listeners.get("popstate") || []) await callback(); } },

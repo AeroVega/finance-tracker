@@ -15,7 +15,7 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 - Trusted app file/line/column plus a stamped commit locate source. Function names are omitted. Unminified static modules need no source maps; if bundling/minification is ever adopted, retain source maps before relying on those frames.
 - The literal-code audit reports computed/forwarded calls separately. Zero unknown literal codes is not proof that every dynamic path was exercised.
 
-## Registered codes (716)
+## Registered codes (717)
 
 ### backup / integrity
 
@@ -294,13 +294,13 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 `category-has-subcategories` · `closure-requires-selected-zero-balance` · `invalid-amount`
 `invalid-balance-resolution` · `invalid-budget-target` · `invalid-category-event`
 `invalid-category-events` · `invalid-category-parent` · `invalid-derived-balance` · `invalid-holding`
-`invalid-holdings-snapshot` · `invalid-legacy-rule-retirement` · `invalid-planning-event`
-`invalid-planning-events` · `invalid-position-account-scope` · `invalid-position-amount`
-`invalid-position-as-of` · `invalid-position-basis` · `invalid-position-command`
-`invalid-position-date` · `invalid-position-event` · `invalid-position-events`
-`invalid-position-money` · `invalid-position-month` · `invalid-position-source`
-`invalid-position-source-import` · `invalid-projection-exclusion` · `invalid-quiet-period`
-`invalid-quiet-period-withdrawal` · `invalid-reconciliation-anchors`
+`invalid-holdings-snapshot` · `invalid-insight-dismissal` · `invalid-legacy-rule-retirement`
+`invalid-planning-event` · `invalid-planning-events` · `invalid-position-account-scope`
+`invalid-position-amount` · `invalid-position-as-of` · `invalid-position-basis`
+`invalid-position-command` · `invalid-position-date` · `invalid-position-event`
+`invalid-position-events` · `invalid-position-money` · `invalid-position-month`
+`invalid-position-source` · `invalid-position-source-import` · `invalid-projection-exclusion`
+`invalid-quiet-period` · `invalid-quiet-period-withdrawal` · `invalid-reconciliation-anchors`
 `invalid-reconciliation-component` · `invalid-reconciliation-method` · `invalid-rule-accounts`
 `invalid-rule-action` · `invalid-rule-event` · `invalid-rule-events` · `invalid-rule-order`
 `invalid-statement-coverage` · `invalid-transfer-account` · `invalid-workspace-month`

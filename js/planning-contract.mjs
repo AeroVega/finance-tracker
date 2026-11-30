@@ -1,5 +1,5 @@
-/* Planning records: monthly category budget targets and the projection's
-   explicit one-off exclusions. They are optional, append-only `planningEvents`
+/* Planning records: monthly category budget targets, the projection's
+   explicit one-off exclusions and Insights dismissals. They are optional, append-only `planningEvents`
    in the canonical ledger, validated in append order like `positionEvents`.
    A planning record never changes an activity, a balance or a report total.
    See docs/PLANNING.md. */
@@ -12,7 +12,9 @@ const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const common = ['eventId', 'eventType', 'commandId', 'recordedAt', 'appendOnly'];
 const fields = {
   'budget-target': ['categoryId', 'currency', 'effectiveMonth', 'amountText'],
-  'projection-exclusion': ['activityId', 'excluded', 'reason']
+  'projection-exclusion': ['activityId', 'excluded', 'reason'],
+  // "Got it" on one Insights finding, or restoring it from the Dismissed list.
+  'insight-dismissal': ['insightKey', 'fingerprint', 'dismissed']
 };
 export const PLANNING_EVENT_TYPES = Object.freeze(Object.keys(fields));
 const nonempty = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
@@ -44,7 +46,7 @@ export function validatePlanningEvents(ledger, ids = new Set(), commands = new M
   if (!Array.isArray(ledger.planningEvents)) fail('invalid-planning-events');
   const seenIds = new Set(ids), seenCommands = new Set(commands.keys());
   const activities = new Set(ledger.activities.map(activity => activity.activityId));
-  const excluded = new Set();
+  const excluded = new Set(), dismissals = new Map();
   for (const e of ledger.planningEvents) {
     if (!e || typeof e !== 'object' || Array.isArray(e) || !Object.hasOwn(fields, e.eventType) ||
       !exactKeys(e, [...common, ...fields[e.eventType]]) || !uuid.test(e.eventId) || seenIds.has(e.eventId) ||
@@ -57,6 +59,12 @@ export function validatePlanningEvents(ledger, ids = new Set(), commands = new M
         typeof e.effectiveMonth !== 'string' || !MONTH.test(e.effectiveMonth)) fail('invalid-budget-target');
       if (e.amountText !== null && budgetAmount(e.amountText, e.currency) !== e.amountText) fail('invalid-budget-target');
       if (monthIndex(e.effectiveMonth) < monthIndex(earliestTargetMonth(e.recordedAt))) fail('budget-target-before-current-month');
+    } else if (e.eventType === 'insight-dismissal') {
+      if (!nonempty(e.insightKey, 200) || !nonempty(e.fingerprint, 500) || typeof e.dismissed !== 'boolean') fail('invalid-insight-dismissal');
+      // A restore needs that exact finding dismissed; a dismissal needs it shown.
+      const current = dismissals.get(e.insightKey);
+      if (e.dismissed === (current === e.fingerprint)) fail('invalid-insight-dismissal');
+      if (e.dismissed) dismissals.set(e.insightKey, e.fingerprint); else dismissals.delete(e.insightKey);
     } else {
       if (!activities.has(e.activityId)) fail('unknown-planning-activity');
       if (typeof e.excluded !== 'boolean' || !nonempty(e.reason, 500)) fail('invalid-projection-exclusion');
@@ -82,6 +90,19 @@ export function budgetTargetsFor(ledger, month) {
   return [...latest.values()].filter(e => e.amountText !== null)
     .map(e => ({categoryId:e.categoryId, currency:e.currency, amountText:e.amountText, effectiveMonth:e.effectiveMonth, eventId:e.eventId}))
     .sort((a, b) => a.categoryId.localeCompare(b.categoryId));
+}
+
+/**
+ * Dismissed Insights findings: insight key to the fingerprint of the inputs it was
+ * dismissed with. A finding whose inputs changed has a new fingerprint and shows again.
+ */
+export function insightDismissals(ledger) {
+  const current = new Map();
+  for (const e of ledger.planningEvents ?? []) {
+    if (e.eventType !== 'insight-dismissal') continue;
+    if (e.dismissed) current.set(e.insightKey, e.fingerprint); else current.delete(e.insightKey);
+  }
+  return current;
 }
 
 /** Activities currently excluded from the projection average, with their latest reason. */
