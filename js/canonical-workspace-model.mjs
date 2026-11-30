@@ -1,5 +1,5 @@
 import {createCanonicalMonthIndex,isCanonicalMonthIndexFor} from './canonical-month-index.mjs';
-import {getEffectiveActivities, summarizeLedgerPeriods, reportActivityContribution} from './canonical-import.mjs';
+import {getEffectiveActivities, summarizeLedgerPeriods, reportActivityContribution, reportingDate} from './canonical-import.mjs';
 import {exactSignedDecimal, isCalendarDate} from './import-reconciliation.mjs';
 import {buildFinancialPosition, buildAccountMonthCoverage} from './financial-position.mjs';
 import {categoryCatalog} from './category-catalog.mjs';
@@ -7,7 +7,6 @@ import {amountMatches, validAmountCondition} from './rule-catalog.mjs';
 
 const knownKinds = new Set(['income', 'spending', 'transfer', 'refund']);
 const fail = message => { throw new TypeError(message); };
-const reportingDate = activity => activity.activityKind === 'refund' ? activity.postedDate : activity.effectiveDate;
 const pendingSource = observation => !observation.resolved && ['review', 'rejected'].includes(observation.disposition);
 const newest = values => values.filter(Boolean).sort().at(-1) ?? null;
 const investmentKinds = new Set(['trade', 'dividend', 'interest', 'fee', 'contribution', 'distribution', 'valuation-change']);
@@ -295,7 +294,8 @@ export function createWorkspaceViewReader(ledger, {monthlyIndex = null} = {}) {
     const {report,availability} = index.report({start,end,currency,accountIds:accountScope(accountId)}, {includeExcluded:false});
     return {income:availability.incomeAvailable ? report.income : null,
       spending:availability.spendingAvailable ? report.spending : null,
-      cash:availability.cashAvailable ? report.cash : null};
+      cash:availability.cashAvailable ? report.cash : null,
+      hasUnreportedFlow:report.reasons.some(reason => !['coverage-not-reconciled', 'missing-declared-coverage', 'different-currency'].includes(reason))};
   }, spendingByCategory({month, currency, accountId = ''}) {
     // The same per-activity rule as monthlyReport, so the categories sum to its
     // spending. A refund counts against its original purchase's category. A

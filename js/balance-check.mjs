@@ -33,6 +33,12 @@ export function quietPeriods(ledger, accountId) {
   return events.filter(event => event.eventType === 'quiet-period' && event.accountId === accountId && !withdrawn.has(event.eventId));
 }
 
+/** Active declarations contradicted by an effective or posting date. */
+export function contradictedQuietPeriods(ledger, accountId, activities) {
+  return quietPeriods(ledger, accountId).filter(period => activities.some(activity =>
+    [activity.effectiveDate, movementDate(activity)].some(date => date && date >= period.start && date <= period.end)));
+}
+
 /** Declared coverage for one account, from import runs and quiet periods, merged into sorted disjoint intervals. */
 export function coverageIntervals(ledger, accountId) {
   const intervals = [
@@ -94,8 +100,8 @@ export function buildBalanceChecks(ledger, accountId) {
   const supported = Boolean(account) && CASH_CHECK_TYPES.includes(account.accountType);
   const balances = supported ? independentBalances(ledger, accountId) : [];
   const intervals = supported ? coverageIntervals(ledger, accountId) : [];
-  const quiet = supported ? quietPeriods(ledger, accountId) : [];
   const activities = supported ? getEffectiveActivities(ledger).filter(activity => activity.accountId === accountId && activity.active) : [];
+  const contradicted = supported ? contradictedQuietPeriods(ledger, accountId, activities) : [];
   const observations = supported ? ledger.observations.filter(observation => observation.accountId === accountId) : [];
   const unknownSourceDate = observations.some(observation => !isCalendarDate(observation.candidate.effectiveDate) ||
     (observation.candidate.postedDate != null && !isCalendarDate(observation.candidate.postedDate)));
@@ -122,9 +128,7 @@ export function buildBalanceChecks(ledger, accountId) {
       if (value === null || activity.currency !== account.currency) { reasons.push('unknown-activity-amount'); continue; }
       movement = addExact(movement, account.accountType === 'credit-card' ? negateExact(value) : value);
     }
-    const contradicted = quiet.some(period => period.start <= end && period.end >= start &&
-      activities.some(activity => [activity.effectiveDate, movementDate(activity)].some(date => inRange(date, period.start, period.end))));
-    if (contradicted) reasons.push('quiet-period-contradicted');
+    if (contradicted.some(period => period.start <= end && period.end >= start)) reasons.push('quiet-period-contradicted');
     const unique = [...new Set(reasons)];
     const difference = from.conflict || to.conflict || unique.includes('unknown-activity-amount') ? null
       : addExact(addExact(from.amountText, movement), negateExact(to.amountText));

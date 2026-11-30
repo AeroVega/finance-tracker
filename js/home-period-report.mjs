@@ -144,8 +144,11 @@ export function resolveMonth({basis, reader}, month) {
       income:incomeTotal.amount, spending:expenseTotal.amount, cash:null, categories:workbookCategories(row.record, basis.currency)};
   }
   const values = reader.monthlyReport({month, currency:basis.currency, accountId:basis.accountId});
-  if (values.income === null && values.spending === null) return gap(SOURCES.none);
-  return {month, source:basis.checkedMonth?.(month, basis.accountId ?? '') ? SOURCES.checked : SOURCES.partial, income:values.income, spending:values.spending, cash:values.cash ?? null,
+  const checked = !values.hasUnreportedFlow && basis.checkedMonth?.(month, basis.accountId ?? '', basis.currency);
+  if (values.income === null && values.spending === null) {
+    return checked ? {month, source:SOURCES.checked, income:'0', spending:'0', cash:null, categories:[]} : gap(SOURCES.none);
+  }
+  return {month, source:checked ? SOURCES.checked : SOURCES.partial, income:values.income, spending:values.spending, cash:values.cash ?? null,
     categories:values.spending === null ? [] : transactionCategories(reader, month, basis, values.spending)};
 }
 export const hasData = row => row.income !== null || row.spending !== null;
