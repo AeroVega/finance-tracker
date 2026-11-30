@@ -157,6 +157,11 @@ function transferPath(row) {
 // The open ledger's categories. Reads are cached per ledger object.
 const catalog = () => categoryCatalog(session.ledger);
 const categoryLabel = id => catalog().path(id);
+// The category's palette color, always beside its name. See docs/CATEGORIES.md.
+function categorySwatch(id) {
+  const mark = node('span', undefined, 'category-swatch'); mark.dataset.color = catalog().colorOf(id); mark.setAttribute('aria-hidden', 'true');
+  return mark;
+}
 const NEW_CATEGORY = '__new';
 // Income gets the income list; spending, refunds and transfers get the spending list.
 const directionFor = kind => kind === 'income' ? 'income' : 'spending';
@@ -1106,7 +1111,10 @@ function transactionRow(row) {
   description.append(node('strong', row.sourceDescription), metadata);
   const classification = node('td');
   const detailText = row.activityKind === 'transfer' ? transferPath(row) : categoryLabel(row.categoryId);
-  classification.append(node('span', label(row.activityKind), 'classification-badge'), node('small', detailText, 'transaction-detail'));
+  const detail = node('small', undefined, 'transaction-detail');
+  if (row.activityKind !== 'transfer' && row.categoryId) detail.append(categorySwatch(row.categoryId));
+  detail.append(node('span', detailText));
+  classification.append(node('span', label(row.activityKind), 'classification-badge'), detail);
   if (postingLabel(row)) classification.append(node('span', postingLabel(row), 'posting-state'));
   if (row.needsReview) classification.append(node('small', 'Needs review: ' + row.reviewReasons.map(reviewReason).join(', '), 'transaction-detail review-reasons'));
   if (row.reviewReasons.some(reason => INLINE_REASONS.has(reason)) && session.canEdit()) {
@@ -1287,7 +1295,9 @@ function facetOption(container, set, {id, count}, text) {
     if (input.checked) set.add(id); else set.delete(id);
     listLimit = PAGE_ROWS; render();
   });
-  option.append(input, node('span', text, 'facet-option-label'), node('span', String(count), 'facet-option-count'));
+  option.append(input);
+  if (container === $('category-options') && id) option.append(categorySwatch(id));
+  option.append(node('span', text, 'facet-option-label'), node('span', String(count), 'facet-option-count'));
   container.append(option);
 }
 function renderFacets() {

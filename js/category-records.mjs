@@ -12,7 +12,7 @@ function isRetry(prior, command) {
   const label = typeof command.label === 'string' ? command.label.trim().replaceAll(/\s+/g, ' ') : null;
   return !prior.deleted && prior.label === label && prior.parentId === (command.parentId ?? null) &&
     (command.categoryId === undefined || prior.categoryId === command.categoryId) &&
-    (command.direction === undefined || prior.direction === command.direction);
+    (command.direction === undefined || prior.direction === command.direction) && (prior.color ?? null) === (command.color ?? null);
 }
 
 export function applyCategoryEvents(ledger, commands, options = {}) {

@@ -1,10 +1,23 @@
 /* Categories page: one list each for spending and income, parents first with
-   their subcategories under them. Every change goes into the unsaved draft.
-   The workspace controller owns the session, rendering and actions; this module
-   owns the open inline editor and the per-ledger use counts. */
+   their subcategories under them. A parent's subcategories can be hidden, and
+   search narrows the lists. Every change goes into the unsaved draft. The
+   workspace controller owns the session, rendering and actions; this module
+   owns the open inline editor, the hidden parents, and the per-ledger use counts.
+
+   Search matches a category's name, its parent's name, its list (Spending or
+   Income), its color name, and the description text of every rule that files
+   into it. See docs/CATEGORIES.md. */
+import { CATEGORY_COLORS, automaticCategoryColor as automaticColor } from './category-catalog.mjs';
+import { ruleCatalog } from './rule-catalog.mjs';
+
+const COLOR_NAMES = Object.fromEntries(CATEGORY_COLORS.map(color => [color, color[0].toUpperCase() + color.slice(1)]));
+const LIST_NAMES = {spending:'Spending', income:'Income'};
+
 export function mountCategoriesPage({$, node, document, session, run, action, render, refresh, announce, addOptions, catalog, plural,
   fillParentSelect, undoOrSave, currentMonth, getEffectiveActivities}) {
-  let editing = null, counts = {ledger:null, counts:new Map()};
+  let editing = null, counts = {ledger:null, counts:new Map()}, ruleTexts = {ledger:null, texts:new Map()}, focusToggle = null;
+  // Parents whose subcategories are hidden. Viewer state only: never saved, cleared when the ledger closes.
+  const collapsed = new Set();
   const controls = [];
 
   const button = (text, accessibleName, className = 'text-button') => {
@@ -21,14 +34,40 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
     }
     return counts.counts;
   }
-  function categoryItem(item) {
+  // The description text of every rule, and every correction rule, that files into each category.
+  function rulesByCategory() {
+    if (ruleTexts.ledger !== session.ledger) {
+      const texts = new Map(), add = (id, text) => { if (id) texts.set(id, [...(texts.get(id) ?? []), text]); };
+      const {rules, legacy} = ruleCatalog(session.ledger);
+      for (const rule of rules) add(rule.categoryId, rule.descriptionContains);
+      for (const rule of legacy) add(rule.categoryId, rule.description);
+      ruleTexts = {ledger:session.ledger, texts};
+    }
+    return ruleTexts.texts;
+  }
+  /** Why a category matches the search: null when it does not, '' for its own name, list or color, or the rule text that matched. */
+  function searchMatch(item, terms) {
+    if (!terms.length) return '';
+    const own = [item.label, item.parentId ? catalog().label(item.parentId) : '', LIST_NAMES[item.direction], COLOR_NAMES[catalog().colorOf(item.id)]].join(' ').toLocaleLowerCase('en');
+    const rules = rulesByCategory().get(item.id) ?? [];
+    if (terms.every(term => own.includes(term))) return '';
+    const rule = rules.find(text => terms.every(term => (own + ' ' + text.toLocaleLowerCase('en')).includes(term)));
+    return rule === undefined ? null : rule;
+  }
+  const swatch = item => {
+    const mark = node('span', undefined, 'category-swatch'); mark.dataset.color = catalog().colorOf(item.id); mark.setAttribute('aria-hidden', 'true');
+    return mark;
+  };
+  function categoryItem(item, {match = '', searching = false} = {}) {
     const li = node('li', undefined, item.parentId ? 'category-item subcategory' : 'category-item');
     if (editing === item.id) return categoryEditor(li, item);
     const used = useCounts().get(item.id) ?? 0, children = catalog().childrenOf(item.id).length;
     const text = node('div', undefined, 'category-text');
-    text.append(node('span', item.label, 'category-name'),
-      node('small', [plural(used, 'transaction'), children ? plural(children, 'subcategory', 'subcategories') : ''].filter(Boolean).join(' · ')));
-    if (children) text.append(node('small', 'Delete its subcategories first.', 'field-help'));
+    const name = node('span', undefined, 'category-title'); name.append(swatch(item), node('span', item.label, 'category-name'));
+    text.append(name,
+      node('small', [plural(used, 'transaction'), children ? plural(children, 'subcategory', 'subcategories') : '', `${COLOR_NAMES[catalog().colorOf(item.id)]}${item.color ? '' : ' (automatic)'}`].filter(Boolean).join(' · ')));
+    if (match) text.append(node('small', `Rule text: "${match}"`, 'category-match'));
+    if (children && !searching) text.append(node('small', 'Delete its subcategories first.', 'field-help'));
     const edit = button('Edit', `Edit ${item.path}`), remove = button('Delete', `Delete ${item.path}`, 'text-button danger-text');
     edit.addEventListener('click', () => { if (edit.disabled) return; editing = item.id; render(); document.getElementById('category-edit-name')?.focus(); });
     // Deleting is undoable, so it asks nothing; Undo in the save bar reverses it.
@@ -45,6 +84,18 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
     });
     controls.push(editable => { edit.disabled = !editable; remove.disabled = !editable || children > 0; });
     const actions = node('div', undefined, 'category-actions'); actions.append(edit, remove);
+    // A parent shows or hides its subcategories. Search shows every match, so it hides the toggle.
+    if (children && !searching) {
+      const open = !collapsed.has(item.id);
+      const toggle = button(open ? 'Hide' : 'Show', `${open ? 'Hide' : 'Show'} the ${plural(children, 'subcategory', 'subcategories')} of ${item.label}`, 'text-button category-toggle');
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.addEventListener('click', () => {
+        if (open) collapsed.add(item.id); else collapsed.delete(item.id);
+        focusToggle = item.id; render();
+      });
+      toggle.dataset.categoryId = item.id;
+      li.append(toggle);
+    }
     li.append(text, actions);
     return li;
   }
@@ -56,6 +107,11 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
     const direction = node('select');
     for (const [value, text] of [['spending', 'Spending'], ['income', 'Income']]) { const option = node('option', text); option.value = value; direction.append(option); }
     direction.value = item.direction;
+    const color = node('select');
+    for (const [value, text] of [['', `Automatic (${COLOR_NAMES[item.parentId ? catalog().colorOf(item.parentId) : automaticColor(item.id)]})`], ...CATEGORY_COLORS.map(name => [name, COLOR_NAMES[name]])]) {
+      const option = node('option', text); option.value = value; color.append(option);
+    }
+    color.value = item.color ?? '';
     const parent = node('select');
     // A category with subcategories stays a top-level category in its list.
     const fillParents = () => addOptions(parent, hasChildren ? [] : catalog().choices(direction.value).filter(other => !other.parentId && other.id !== item.id).map(other => [other.id, other.label]),
@@ -63,23 +119,24 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
     fillParents();
     direction.disabled = hasChildren;
     const save = button('Save', `Save ${item.label}`, 'primary-button'), cancel = button('Cancel', 'Cancel editing');
-    const changed = () => name.value.trim() && (name.value.trim() !== item.label || direction.value !== item.direction || (parent.value || null) !== item.parentId);
-    const update = editable => { save.disabled = !editable || !changed(); for (const control of [name, direction, parent, cancel]) control.disabled = !editable; };
+    const changed = () => name.value.trim() && (name.value.trim() !== item.label || direction.value !== item.direction || (parent.value || null) !== item.parentId ||
+      (color.value || null) !== item.color);
+    const update = editable => { save.disabled = !editable || !changed(); for (const control of [name, direction, parent, color, cancel]) control.disabled = !editable; };
     controls.push(update);
-    name.addEventListener('input', refresh); parent.addEventListener('change', refresh);
+    name.addEventListener('input', refresh); parent.addEventListener('change', refresh); color.addEventListener('change', refresh);
     direction.addEventListener('change', () => { fillParents(); refresh(); });
     cancel.addEventListener('click', () => { editing = null; render(); });
     save.addEventListener('click', () => {
       if (save.disabled) return;
       return run('Changing the category.', () => {
-        session.manageCategories({type:'define', categoryId:item.id, label:name.value, direction:direction.value, parentId:parent.value || null}, currentMonth());
+        session.manageCategories({type:'define', categoryId:item.id, label:name.value, direction:direction.value, parentId:parent.value || null, color:color.value || null}, currentMonth());
         editing = null; render();
         announce(`${catalog().path(item.id)} updated. Save changes to keep it.`, 'success');
       }, 'category-form-status', 'category-edit');
     });
     const actions = node('div', undefined, 'category-actions'); actions.append(save, cancel);
     const fields = node('div', undefined, 'category-editor');
-    fields.append(field('Name', name), field('List', direction), field('Inside', parent), actions);
+    fields.append(field('Name', name), field('List', direction), field('Inside', parent), field('Color', color), actions);
     li.append(fields);
     return li;
   }
@@ -93,15 +150,35 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
     announce(`${created.path} added. Save changes to keep it.`, 'success');
   });
   $('category-add-name').addEventListener('input', refresh);
+  $('category-search').addEventListener('input', () => render());
   $('category-add-direction').addEventListener('change', () => { fillParentSelect($('category-add-parent'), $('category-add-direction').value); refresh(); });
 
   return {
     render() {
       controls.length = 0;
       fillParentSelect($('category-add-parent'), $('category-add-direction').value, $('category-add-parent').value);
+      const terms = $('category-search').value.trim().toLocaleLowerCase('en').split(/\s+/).filter(Boolean), searching = terms.length > 0;
+      let shown = 0;
       for (const direction of ['spending', 'income']) {
         const list = $(`category-list-${direction}`); list.replaceChildren();
-        for (const item of catalog().choices(direction)) list.append(categoryItem(item));
+        const items = catalog().choices(direction), matches = new Map();
+        for (const item of items) { const match = searchMatch(item, terms); if (match !== null) matches.set(item.id, match); }
+        for (const item of items) {
+          // While searching, a matching subcategory brings its parent along so it reads in place.
+          const visible = !searching ? !item.parentId || !collapsed.has(item.parentId)
+            : matches.has(item.id) || items.some(child => child.parentId === item.id && matches.has(child.id));
+          if (!visible) continue;
+          list.append(categoryItem(item, {match:matches.get(item.id) ?? '', searching}));
+          if (matches.has(item.id)) shown++;
+        }
+        $(`category-section-${direction}`).hidden = searching && !list.children.length;
+      }
+      $('category-search-empty').hidden = !searching || shown > 0;
+      $('category-search-count').textContent = searching ? `${plural(shown, 'category', 'categories')} match.` : '';
+      if (focusToggle) {
+        const target = [...$('category-list-spending').children, ...$('category-list-income').children]
+          .map(item => item.children[0]).find(child => child?.dataset?.categoryId === focusToggle);
+        focusToggle = null; target?.focus?.();
       }
     },
     refresh(editable) {
@@ -110,7 +187,8 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
       for (const update of controls) update(editable);
     },
     clear() {
-      editing = null; controls.length = 0; counts = {ledger:null, counts:new Map()};
+      editing = null; controls.length = 0; counts = {ledger:null, counts:new Map()}; ruleTexts = {ledger:null, texts:new Map()};
+      collapsed.clear(); focusToggle = null; $('category-search').value = ''; $('category-search-count').textContent = '';
       for (const id of ['category-list-spending', 'category-list-income', 'category-add-parent']) $(id).replaceChildren();
       $('category-add-name').value = ''; $('category-form-status').textContent = '';
     }

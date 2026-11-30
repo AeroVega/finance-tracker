@@ -2293,6 +2293,54 @@ test('Categories renames in place and deletes in one tap, sending its transactio
   assert.ok(categoryRow(h, 'spending', 'Eating out'));
 });
 
+test('Categories hide and show subcategories, search names, lists, colors and rule text, and save a chosen color', async () => {
+  const h = await workspacePage(); await h.click('preview-year'); await h.navigate('#categories');
+  h.get('category-add-name').value = 'Invented pets'; await h.get('category-add-name').emit('input');
+  await h.choose('category-add-parent', 'household');
+  await h.click('category-add');
+  const toggle = () => categoryRow(h, 'spending', 'Household').children[0];
+  assert.equal(toggle().getAttribute?.('aria-expanded') ?? toggle().attributes['aria-expanded'], 'true', 'subcategories start shown');
+  assert.equal(toggle().attributes['aria-label'], 'Hide the 1 subcategory of Household');
+  await toggle().click();
+  assert.equal(categoryRow(h, 'spending', 'Invented pets'), undefined, 'hidden under its parent');
+  assert.equal(toggle().attributes['aria-expanded'], 'false');
+  assert.equal(h.observed.focused, toggle(), 'focus stays on the toggle');
+  // Search finds a hidden subcategory by its parent's name, and brings the parent along.
+  h.get('category-search').value = 'household'; await h.get('category-search').emit('input');
+  assert.ok(categoryRow(h, 'spending', 'Invented pets'));
+  assert.equal(categoryRow(h, 'spending', 'Household').children[0].className.includes('category-toggle'), false, 'search shows every match, so no toggle');
+  assert.equal(h.get('category-section-income').hidden, true, 'a list with no match is hidden');
+  h.get('category-search').value = 'income'; await h.get('category-search').emit('input');
+  assert.ok(categoryRow(h, 'income', 'Paycheck'), 'the list name is searchable');
+  assert.equal(h.get('category-section-spending').hidden, true);
+  // A rule's description text finds the category it files into.
+  await h.navigate('#rules');
+  await h.click('rule-new');
+  h.get('rule-contains').value = 'invented kibble'; await h.get('rule-contains').emit('input');
+  await h.choose('rule-category', 'invented-pets');
+  await h.click('rule-save');
+  await h.navigate('#categories');
+  h.get('category-search').value = 'kibble'; await h.get('category-search').emit('input');
+  assert.match(text(categoryRow(h, 'spending', 'Invented pets')), /Rule text: "invented kibble"/);
+  assert.equal(h.get('category-search-count').textContent, '1 category match.');
+  h.get('category-search').value = 'no such invented text'; await h.get('category-search').emit('input');
+  assert.equal(h.get('category-search-empty').hidden, false);
+  h.get('category-search').value = ''; await h.get('category-search').emit('input');
+  assert.equal(categoryRow(h, 'spending', 'Invented pets'), undefined, 'clearing the search keeps the parent hidden');
+  await toggle().click();
+  // A chosen color is saved with the category and shown beside its name.
+  await button(categoryRow(h, 'spending', 'Invented pets'), 'Edit').click();
+  const color = findText(h.get('category-list-spending'), node => node.tagName === 'SELECT' && node.children.some(option => option.value === 'violet'));
+  assert.match(color.children[0].textContent, /^Automatic \(/, 'automatic names the color it gives');
+  color.value = 'violet'; await color.emit('change');
+  await button(h.get('category-list-spending'), 'Save').click();
+  assert.equal(h.modelSession.ledger.categoryEvents.at(-1).color, 'violet');
+  const swatch = findText(categoryRow(h, 'spending', 'Invented pets'), node => node.className === 'category-swatch');
+  assert.equal(swatch.dataset.color, 'violet');
+  assert.equal(swatch.attributes['aria-hidden'], 'true', 'the name carries the meaning; the color is decoration');
+  assert.match(text(categoryRow(h, 'spending', 'Invented pets')), /Violet/, 'the color is also named in words');
+});
+
 test('the full correction form picks from the list or creates a category in the same step', async () => {
   const h = await workspacePage(); await h.click('preview-year');
   await h.detail('GROCER 1');
