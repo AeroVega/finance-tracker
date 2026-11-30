@@ -30,6 +30,15 @@ async function saved({release=true}={}){
 
 test('an admitted open reads history before its session claim completes and returns the serial result',async()=>{
  const {http,ledger}=await saved(),admission=await admit(http),store=make(http),start=http.requests.length;
+ // The audit reads four objects in sequence and the claim takes fewer requests, so
+ // their order depends on scheduling. Hold the claim update until the first snapshot
+ // read is dispatched, for at most two seconds, so the overlap is deterministic.
+ // A serial implementation never dispatches that read first and still fails.
+ http.beforeResponse=async({category,row})=>{
+  if(category!=='update'||row.kind!=='session-marker')return;
+  const deadline=Date.now()+2000;
+  while(!http.requests.slice(start).some(r=>r.kind==='snapshot-object'&&r.category==='media')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));
+ };
  try{
   assert.deepEqual(await store.start({admission}),ledger);
   const rows=http.requests.slice(start),claim=rows.findIndex(r=>r.kind==='session-marker'&&r.category==='update');
