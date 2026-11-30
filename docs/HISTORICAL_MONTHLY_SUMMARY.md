@@ -89,6 +89,15 @@ Typed cells that are not staged exist only in this tab. Leaving or releasing the
 
 **Private database.** History staging used to be refused outside the synthetic class. It now follows the session's data class like any other edit. Staging keeps the private ledger header (`version: 3`, `dataClass: "production"`), which already admits the history collections; only synthetic ledgers move from v1 to the history version. The JSON file review under More stays a test-data tool (owner decision, 2026-11-25): in a private session it is disabled, so private history comes in only through the migration page. Reconciliation of an overlapping month remains available in both classes.
 
+## Workbook history view
+
+**Owner request, 2026-11-29.** Activity → **Workbook** (`#history`, [workbook-history-page.mjs](../js/workbook-history-page.mjs)) lists the months moved in from the workbook, apart from transactions imported from CSV files. The view is read only and appears only when the database has workbook months.
+
+- **Source.** The view reads `getHistoricalMonthlySummaryView`, the same accepted months Home's trend and Planning read. It never copies, moves or rewrites a record. Migrated history lives only in `historicalSummaryBatches`, and every activity comes from an import run, so the two sources never mix and need no new provenance field.
+- **Grain.** Each entry is a month total: money in, money out, the income sources and expense categories typed for it, and January 2023's net-worth figure. The page says these are month summaries, not transactions. They never appear in the Activity list, and no transaction appears here.
+- **Source label.** A month reads "Workbook totals" while the workbook is its source in reports. After a complete reconciliation lets imported transactions replace it ([Overlap policy](#overlap-policy)), it reads "Imported transactions used instead", and its workbook figures stay listed.
+- **Provenance.** Each month names its workbook and worksheet, and says whether it was typed on the History migration page (batch version 2) or reviewed from a history file (version 1).
+
 ## Review, save, and portability
 
 Preview never writes storage. The app shows all input rows, gaps and findings. Malformed and out-of-range rows are visible but not admitted. For each eligible row select **Accept** or **Exclude** and give a reason. Only one record per month may be accepted in each batch. Accepting a different record for a previously accepted month replaces the effective workbook summary without erasing the old record. Accepted and valid excluded rows and their reasons remain inspectable. An exact replay with the same range, decisions and current accepted records is a no-op. Malformed source inputs are not copied into the ledger; keep the local input file if the rejection must be revisited.

@@ -15,7 +15,7 @@ The list for a ledger is built in this order:
 2. Every category ID the ledger already uses, in activities, activity events, or budget targets, that has no built-in entry. Its label is the ID's words in sentence case, so `pet-care` reads "Pet care". It is an income category when only income classifications use it. Otherwise it is a spending category.
 3. The category records, replayed in append order.
 
-A category has an ID, a label, a list (`spending` or `income`), and an optional parent.
+A category has an ID, a label, a list (`spending` or `income`), an optional parent, and a color.
 
 ## Stored records
 
@@ -34,8 +34,9 @@ Every record has `eventType: "category-definition"` and these fields:
 | `parentId` | A top-level category's ID, or `null` |
 | `direction` | `spending` or `income` |
 | `deleted` | `true` retires the category |
+| `color` | A palette color name. Present only when the owner chose one; a deletion never has it |
 
-A record with `deleted: false` creates the category, or replaces its label, parent, and list. A record with `deleted: true` restates the category's current label, parent, and list, so the record reads on its own.
+A record with `deleted: false` creates the category, or replaces its label, parent, list, and color. A record without `color` sets the automatic color, so an edit restates the chosen color to keep it. A record with `deleted: true` restates the category's current label, parent, and list, so the record reads on its own.
 
 Validation refuses these records:
 
@@ -44,6 +45,22 @@ Validation refuses these records:
 - A parent that is missing, is itself a subcategory, is the category itself, or is in the other list.
 - A category with subcategories that would gain a parent or move to the other list.
 - A label that matches another category with the same parent and list, ignoring case.
+- A `color` outside the palette, or a `color` on a deletion.
+
+Records without `color` keep the shape they had before colors existed. An app from before colors refuses a ledger with a `color` field, because the record has a field it does not know.
+
+## Colors
+
+The palette has 12 names: blue, cyan, teal, green, gold, orange, brown, red, pink, magenta, violet, and slate (`CATEGORY_COLORS` in `js/category-catalog.mjs`). Each color has at least 3:1 contrast against the app's dark page and surface colors and against white, so a swatch stays visible in a dark or a light context. [Design](DESIGN.md#colors) lists the values.
+
+- **Shown color.** A category shows its chosen color. Without one, a subcategory shows its parent's color, and a top-level category shows an automatic color picked by a fixed hash of its ID. The automatic color is the same on every device and never changes when categories are added, renamed or deleted. Any ID has a color, including a deleted one.
+- **Never color alone.** A swatch always sits beside the category's name and is hidden from assistive technology. The Categories page also names the color in words, with "(automatic)" when nothing was chosen.
+- **Where it shows.** The Categories page, the category filter in Activity, and each Activity row's category. Home's spending donut keeps its own validated slot palette; it does not use category colors.
+
+## Categories page
+
+- **Search.** One search box narrows both lists. It matches, ignoring case, the category's name, its parent's name, its list ("Spending" or "Income"), its color name, and the description text of every rule and earlier correction rule that files into it. Every word must match. A match on rule text shows that text under the category. A matching subcategory brings its parent along. A list with no match is hidden.
+- **Hide and show.** A category with subcategories has a toggle that hides or shows them, with `aria-expanded` and an accessible name that counts them. Subcategories start shown. The choice lasts until the database closes and is never saved. Search shows every match and hides the toggles.
 
 ## Creating a category
 
