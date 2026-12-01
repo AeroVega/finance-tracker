@@ -250,9 +250,14 @@ export class SessionCoordinator {
     if (!options || options.confirm !== true) {
       fail("confirmation-required", "Explicit confirmation is required to recover a stale session.");
     }
+    // Takeover (owner direction, 2026-11-30): an explicit Open also replaces a
+    // live session of another tab or device, so nobody has to release first.
+    // The displaced page fails its next ownership check before any write.
+    // Ambiguous, malformed and unreadable markers still refuse.
+    const takeover = options.takeover === true && options.expectedSessionId === undefined;
     const current = await this.inspect();
     assertCurrent();
-    if (current.status !== "stale") {
+    if (current.status !== "stale" && !(takeover && current.status === "active")) {
       retireOwnership(this);this.ownership = "unknown";
       fail("not-stale", "The session is not conclusively stale. Recovery was refused.");
     }
@@ -277,7 +282,7 @@ export class SessionCoordinator {
       fail("ownership-unknown", "The stale session could not be rechecked. Recovery was refused.", "coordinator-read-failed", cause);
     }
     if (!sameRecord(latest, current.record) ||
-        this.now() - latest.heartbeatAt < this.staleAfterMs ||
+        (!takeover && this.now() - latest.heartbeatAt < this.staleAfterMs) ||
         latest.state !== "active") {
       retireOwnership(this);this.ownership = "unknown";
       fail("ownership-unknown", "The session changed during stale-session recovery. Writes remain disabled.", "coordinator-record-changed");

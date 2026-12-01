@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {planningLedger} from './helpers/planning-fixture.mjs';
 import {applyPositionEvent, monthCheckReader} from '../js/financial-position.mjs';
 import {createWorkspaceViewReader} from '../js/canonical-workspace-model.mjs';
-import {categoryCatalog} from '../js/category-catalog.mjs';
+import {categoryCatalog, automaticCategoryColor} from '../js/category-catalog.mjs';
 import {buildPeriodReport, evidenceBasis, resolveMonth, periodBounds, stepPeriod, periodKind, currentMonth, NOT_BROKEN_DOWN, NO_CATEGORY} from '../js/home-period-report.mjs';
 
 const first = {accountId:'invented-checking',displayName:'Invented checking',currency:'USD'};
@@ -86,7 +86,14 @@ test('a year sums one source per month and merges categories by name across work
   assert.equal(categories['daily living'].spending, '650.00');
   assert.equal(categories[NOT_BROKEN_DOWN].spending, '100.00', 'the unallocated workbook total stays visible, never dropped');
   assert.equal(report.summary.categories.reduce((n, c) => n + Number(c.spending), 0), 1190, 'categories account for all spending');
-  assert.equal(report.slots.get('daily living'), 1, 'colour slots follow lifetime size');
+  assert.equal(report.colors.get('groceries'), categoryCatalog({}).colorOf('groceries'), 'an app category shows its own color on Home');
+  assert.equal(report.colors.get('daily living'), automaticCategoryColor('daily living'), 'a workbook-only name gets the automatic color for its name');
+  assert.equal(report.colors.has(NOT_BROKEN_DOWN), false, 'missing detail has no color');
+  const chosen = {...transactions, catalog:categoryCatalog({categoryEvents:[{eventId:'00000000-0000-4000-8000-000000000001', eventType:'category-definition',
+    commandId:'invented-color', recordedAt:'2026-11-30T00:00:00.000Z', appendOnly:true, categoryId:'groceries', label:'Groceries', parentId:null,
+    direction:'spending', deleted:false, color:'violet'}]})};
+  assert.equal(buildPeriodReport({history, view:view(['2025-03']), reader:chosen, period:'2025', today:'2025-03'}).colors.get('groceries'), 'violet',
+    'a chosen color replaces the automatic one');
 });
 
 test('comparisons need data in every matching month; a gap makes them unavailable rather than smaller', () => {

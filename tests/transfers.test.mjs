@@ -106,3 +106,19 @@ test('a transfer rule names the other account, and only transfer rules touch tra
   ledger = applyRuleEvents(ledger, [{type:'define', commandId:'rule-spend', descriptionContains:'online transfer', activityKind:'spending'}], options);
   assert.equal(ruleTargets(ledger).get(ruleCatalog(ledger).rules[0].ruleId).some(activity => activity.activityId === out.activityId), false);
 });
+
+test('an inline decision on a linked transfer keeps its link: the account shown is the other side, not a new choice', () => {
+  // A linked row shows its other side's account. The inline form sends that
+  // account back, and it must not become a second account choice.
+  const linked = apply(base, {type:'classification', activityId:out.activityId, activityKind:'transfer'},
+    {type:'classification', activityId:into.activityId, activityKind:'transfer'},
+    {type:'transfer-link', activityId:out.activityId, counterpartyActivityId:into.activityId});
+  const s = session(linked);
+  const shown = getWorkspaceActivity(s.ledger, into.activityId).activity.transferAccountId;
+  assert.equal(shown, accountId('checking'));
+  s.quickClassify({activityId:into.activityId, activityKind:'transfer', transferAccountId:shown, postedDate:'2026-09-05', rationale:'Invented statement shows it posted.'});
+  assert.equal(validateLedger(s.ledger), true);
+  assert.equal(find(s.ledger, into.sourceDescription).transferGroupId, find(linked, into.sourceDescription).transferGroupId);
+  s.correct({activityId:into.activityId, type:'classification', activityKind:'transfer', transferAccountId:shown, rationale:'Invented full-view decision.'});
+  assert.equal(validateLedger(s.ledger), true);
+});

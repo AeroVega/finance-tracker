@@ -4,7 +4,7 @@
 
 ## Operating rule
 
-Finance Tracker is single-user and single-active-device. A device must acquire and verify the active session before any storage mutation. A second active session is refused. The owner must explicitly release the session before switching devices.
+Finance Tracker is single-user and single-active-device. A device must acquire and verify the active session before any storage mutation. An explicit **Open a folder** on another tab or device takes over the active session; see [Takeover on Open](#takeover-on-open). Nobody has to release a session before switching devices.
 
 This is best-effort coordination, not a server-enforced mutex. The tested Drive v3 update path accepted a deliberately stale `If-Match` header, so it cannot be used for atomic compare-and-swap or fencing. Simultaneous starts, a network partition, and a client that continues after losing connectivity can still produce races. This limitation must remain visible in product and release documentation.
 
@@ -22,7 +22,7 @@ The storage adapter must read the complete record and distinguish an absent reco
 ## Acquisition and write gating
 
 1. Read and validate the current record.
-2. If active and within the heartbeat window, refuse acquisition.
+2. If active and within the heartbeat window, refuse automatic acquisition. An explicit Open then takes over, as step 3 describes for a stale session.
 3. On explicit **Open a folder**, recover a conclusively stale session in the already verified selected folder. Re-read the exact marker immediately before replacement and verify the replacement by read-back. Audit unresolved publication and verify the saved database before enabling writes. Do not recover on page load, a timer, or retry of an unrelated write.
 4. If released or absent, write a new session record and read it back. Only an exact owner match establishes local ownership.
 5. Before every mutation, re-read the record and require an exact active `sessionId` match. Serialize mutations within the page.
@@ -30,16 +30,29 @@ The storage adapter must read the complete record and distinguish an absent reco
 
 The re-read-before-write pattern narrows races but is not atomic. It must never be described as preventing every concurrent writer.
 
+## Takeover on Open
+
+**Owner direction, 2026-11-30.** Release had stayed necessary: a tab left open on one device kept its heartbeat fresh, so another device could not open the folder. An explicit Open now replaces a live marker of another tab or device. It uses the stale-recovery path in `SessionCoordinator.recoverStale` with `takeover: true`, passed through `full-snapshot-storage.mjs` and `full-snapshot-application.mjs` from `DashboardSyntheticStorage.connect`:
+
+1. Open requires an existing folder. Start, then same-page resume, fails with `session-active`, `ownership-lost` or `stale-session`.
+2. The coordinator re-reads the marker. It requires the exact record it inspected, still `active`, then writes its own record and verifies it by read-back. An ambiguous, malformed, future-dated or unreadable marker still refuses.
+3. The storage engine audits history as it does for stale recovery, so a save the other page left half-published goes through recovery.
+4. The displaced page fails its next ownership check. Each mutation re-reads the marker, and each heartbeat verifies it, so it stops writing. Its unsaved changes stay in its tab. Its own Open takes the folder back the same way.
+
+**Residual race.** One mutation that the displaced page dispatched before the takeover can still land. It cannot fork history: every save compares the manifest with the one it opened and refuses with `base-conflict` when it changed, and a pending publication is audited at Open. The worst case is a refused save that needs a reopen. Tests: `tests/session-coordination.test.mjs`, `tests/full-snapshot-google-ui-scenarios.test.mjs` and `tests/production-app-flow.test.mjs`.
+
+**Close this folder.** The former **Release session** control remains, renamed. It is optional. It closes the session and clears the tab's loaded records, unsaved edits and token.
+
 ## Heartbeats, crashes, and handoff
 
 The active page uses `SessionCoordinator.startHeartbeat()` to refresh `heartbeatAt` and `expiresAt` on a regular cadence (default: one third of the expiry window). A heartbeat first verifies the current owner, then writes and reads back the refreshed record. Going offline or encountering a failed/unverifiable heartbeat immediately disables writes and stops the timer. Browser background suspension may delay timers; every write still performs a fresh ownership read, so an expired lease blocks writes on resume. After a transient interruption, the same page may call `SessionCoordinator.resume()`; it regains ownership only if the exact prior session ID is still active. If the lease has expired, use **Open a folder** to recover; a suspended page must not silently resume writes. If another ID owns the marker or the marker is ambiguous, writes remain disabled.
 
-For a faster handoff, use **Release** before switching devices:
+An orderly release, now the optional **Close this folder**, runs these steps:
 1. Stop accepting new writes.
 2. Wait for in-flight serialized writes to finish.
 3. Write `state: released` and `releasedAt`.
 4. Read the record back and verify the same `sessionId` is released.
-5. After verified release, open on the next device without waiting for expiry.
+5. After verified release, the next Open acquires a released marker without a takeover.
 
 A browser crash cannot reliably execute release. Its record ages into the stale state after the heartbeat window. On the next device, wait until the heartbeat window has expired, then choose **Open a folder**. No release of the old device or separate recovery action is required after the marker is conclusively stale. A merely late heartbeat is not sufficient evidence; a live or unverifiable marker still blocks acquisition. A browser close/pagehide event is only a best-effort release opportunity, never proof of release.
 
@@ -47,7 +60,7 @@ A browser crash cannot reliably execute release. Its record ages into the stale 
 
 | Condition | Required behavior |
 | --- | --- |
-| Another fresh active session | Refuse acquisition and all writes from this page |
+| Another fresh active session | Refuse automatic acquisition. An explicit Open takes over; the displaced page loses writes |
 | Stale heartbeat | Recover on explicit Open only, after fresh verification of conclusive staleness; otherwise refuse |
 | Network interruption or Drive error | Ownership unknown; disable writes |
 | Malformed/future-dated/contradictory record | Fail closed; require manual resolution |

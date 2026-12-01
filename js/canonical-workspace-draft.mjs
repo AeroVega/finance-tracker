@@ -9,6 +9,7 @@ import { applyPlanningEvents, budgetRemovals } from './planning.mjs';
 import { applyCategoryEvents } from './category-records.mjs';
 import { applyRuleEvents, ruleTargets, filingCommands } from './rule-records.mjs';
 import { fidelityPostingCommands, transferMatches } from './canonical-workspace-model.mjs';
+import { describeStagedChanges } from './staged-changes.mjs';
 
 const same = (a, b) => canonicalizeJcs(a) === canonicalizeJcs(b);
 const fail = code => { throw Object.assign(new Error(code), { code }); };
@@ -68,7 +69,8 @@ export const workspaceDraftMethods = {
     // existing transfer that only gains an account needs no new classification.
     if (type === 'classification' && activityKind === 'transfer' && transferAccountId) {
       const current = getEffectiveActivities(ledger).find(activity => activity.activityId === activityId);
-      if (transferAccountId !== current?.transferAccountId) {
+      // A link fixes the account. The row shows the other side's account, so a linked transfer sends it back unchanged.
+      if (!current?.transferGroupId && transferAccountId !== current?.transferAccountId) {
         if (current?.activityKind === 'transfer') commands.length = 0;
         commands.push({ activityId, type: 'transfer-account', counterpartyAccountId: transferAccountId, commandId: crypto.randomUUID(), evidence: { rationale: rationale.trim() } });
       }
@@ -103,7 +105,7 @@ export const workspaceDraftMethods = {
     if (categoryId !== null && categoryId.trim() !== current.categoryId) {
       commands.push({ activityId, type: 'category-correction', categoryId: categoryId.trim(), createRule: createRule === true, commandId: crypto.randomUUID(), evidence: { ...evidence } });
     }
-    if (activityKind === 'transfer' && transferAccountId && transferAccountId !== current.transferAccountId) {
+    if (activityKind === 'transfer' && transferAccountId && !current.transferGroupId && transferAccountId !== current.transferAccountId) {
       commands.push({ activityId, type: 'transfer-account', counterpartyAccountId: transferAccountId, commandId: crypto.randomUUID(), evidence: { ...evidence } });
     }
     // Linking the other side: it becomes a transfer too, then the outgoing side links to the incoming one.
@@ -396,6 +398,11 @@ export const workspaceDraftMethods = {
     this.stagedHistory = [];
     this.dirty = false;
     return this.ledger;
+  },
+
+  /** What each unsaved step changed, oldest first, for the save bar's list. Reads only. */
+  stagedChanges() {
+    return describeStagedChanges(this.stagedHistory, this.ledger);
   }
 
 };
@@ -404,5 +411,5 @@ export const workspaceDraftCommands = Object.freeze([
 	'preview', 'correct', 'quickClassify', 'linkTransfer', 'linkTransfers', 'reviewSource', 'reverseSourceReview',
 	'stageCanonicalImport', 'stageHistoricalSummaries', 'stageHistoricalReconciliation',
 	'addAccount', 'recordPosition', 'recordPositions', 'manageCategories', 'manageRules', 'applyRules', 'recordPlanning',
-	'undoLastStagedChange', 'revertAllStagedChanges'
+	'undoLastStagedChange', 'revertAllStagedChanges', 'stagedChanges'
 ]);

@@ -67,6 +67,7 @@ export const DIAGNOSTIC_FILES = Object.freeze([
   "js/session-claim-diagnostic.mjs",
   "js/session-coordination.mjs",
   "js/stack-frames.mjs",
+  "js/staged-changes.mjs",
   "js/storage-write-diagnostic.mjs",
   "js/success-metrics.mjs",
   "js/synthetic-financial-position.mjs",

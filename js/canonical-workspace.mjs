@@ -35,6 +35,8 @@ const $ = id => document.getElementById(id);
 let providerImportWorkflow = null, historicalSummaryWorkflow = null, planningPage = null;
 let insightsPage = null, qualityPage = null, insightsKey = null;
 let balanceBackfillPreview = null;
+// The save bar's list of unsaved changes: open or closed, and the ledger it last described.
+let draftChangesOpen = false, draftChangesFor = null;
 let sourceReviewPage = 0, sourceReviewScope = null;
 const sourceReviewUpdates = [];
 // Accounts selection state. Declared before the router because a #holdings link can
@@ -490,6 +492,7 @@ function refresh() {
   $('draft-bar').hidden = !(busy || recovering || needsRecovery || session.dirty || (session.ledger && session.needsReopen));
   $('draft-bar').dataset.state = busy ? 'busy' : session.unverified ? 'unverified' : recovering || needsRecovery ? 'recovery' : session.dirty ? 'dirty' : 'readonly';
   $('draft-summary').textContent = busy ? 'Working. Keep this tab open.' : session.unverified ? 'Save unverified. Check Recovery in More.' : needsRecovery || recovering ? 'Recovery needed. Open More.' : session.dirty ? `${session.stagedHistory.length} unsaved change${session.stagedHistory.length === 1 ? '' : 's'}` : session.ledger && session.needsReopen ? 'Read-only. Reconnect in More to edit.' : session.ledger ? 'No unsaved changes' : 'No ledger loaded';
+  refreshDraftChanges();
   // While an operation runs the bar reports progress only; there is nothing to press.
   $('save-ledger-option').hidden = busy || recovering || needsRecovery || session.mode === 'preview' || !session.dirty;
   // Undo sits beside Save so a staged change, including a delete, is one tap from reversal.
@@ -513,13 +516,13 @@ function refresh() {
 // keyboard users. Eligibility remains enforced by the controls and handlers.
 function releaseUnavailableReason() {
   const lifecycle = persistence.lifecycle;
-  if (!lifecycle) return 'Connect to a storage session before releasing it.';
-  if (session.restoreExpected && session.restoreFolderId) return 'Finish restore verification before closing this session.';
+  if (!lifecycle) return 'Open a folder before closing it.';
+  if (session.restoreExpected && session.restoreFolderId) return 'Finish restore verification before closing this folder.';
   const attempt = session.pendingSave, evidence = attempt?.lifecycle?.engine?.saveAttempt;
   if (evidence?.authorityDispatched && evidence.sequence !== attempt?.priorSequence)
-    return 'Verify the save outcome before closing this session; the draft may already be saved.';
-  if (lifecycle.coordinator?.canWrite !== true || lifecycle.engine?.recoveryRequired)
-    return 'Recover and verify session ownership before closing this session.';
+    return 'Verify the save outcome before closing this folder; the draft may already be saved.';
+  if (lifecycle.coordinator?.canWrite !== true) return 'Nothing to close: this tab no longer holds the folder. Open a folder to continue here.';
+  if (lifecycle.engine?.recoveryRequired) return 'Recover the interrupted save before closing this folder.';
   return '';
 }
 function explainActionAvailability() {
@@ -533,8 +536,8 @@ function explainActionAvailability() {
     'export-backup': session.dirty ? 'Choose Save changes, then download, or Back up saved copy only for this draft.' : 'Open and verify a saved copy before downloading its backup.',
     'backup-save-first': 'Available when an editable saved copy has unsaved changes.',
     'backup-saved-only': 'Available when a verified saved copy has unsaved changes to leave out.',
-    'stage-backup': 'Release the active session and choose a local backup file first.',
-    'restore-backup': session.dirty ? 'Undo changes to the validated backup preview before restoring it.' : 'Validate a backup preview and release any active session before restoring to a new empty folder.',
+    'stage-backup': 'Close the open folder and choose a local backup file first.',
+    'restore-backup': session.dirty ? 'Undo changes to the validated backup preview before restoring it.' : 'Validate a backup preview and close any open folder before restoring to a new empty folder.',
     'verify-save-outcome': 'Available when a selected session has an unresolved save outcome to check.',
     'retry-save': 'Verification must first prove this exact draft was not saved. Other outcomes cannot be retried.',
     'recover-ledger': 'Available only for an interrupted operation with retained write ownership.',
@@ -546,7 +549,7 @@ function explainActionAvailability() {
     button.setAttribute('aria-describedby', id + '-help');
     $(id + '-help').textContent = button.disabled
       ? busy ? 'Wait for the current operation to finish.' : offline && networkActions.has(id) ? 'Reconnect to the internet before using this action.' : reason
-      : 'Available. ' + ({'retry-save':'Requires your explicit confirmation.', 'recover-stale':'Confirm every prior session has stopped.', 'release-ledger':'Verified closure clears loaded records and unsaved edits.'}[id] || '');
+      : 'Available. ' + ({'retry-save':'Requires your explicit confirmation.', 'recover-stale':'Confirm every prior session has stopped.', 'release-ledger':'Not needed to switch devices. Clears this tab’s loaded records and unsaved edits.'}[id] || '');
   }
 }
 async function run(message, operation, formStatus = null, actionId = 'workspace-action') {
@@ -1936,16 +1939,44 @@ action('reopen-ledger', 'Reopening and verifying saved records. No new financial
   if (!confirmReplace()) return;
   await persistence.reopen(); render({ reset: true }); announce('Saved records reopened and verified.', 'success'); return true;
 });
-// In a recovery state the save bar leads straight to the recovery actions.
+// With unsaved changes the save bar opens their list. In a recovery state it
+// leads straight to the recovery actions.
+function refreshDraftChanges() {
+  const listable = $('draft-bar').dataset.state === 'dirty' && session.stagedHistory.length > 0;
+  if (!listable) draftChangesOpen = false;
+  const link = $('draft-status-link');
+  if (listable) { link.setAttribute('role', 'button'); link.setAttribute('aria-expanded', String(draftChangesOpen)); }
+  else { link.removeAttribute('role'); link.removeAttribute('aria-expanded'); }
+  $('draft-changes-hint').hidden = !listable;
+  $('draft-changes-hint').textContent = draftChangesOpen ? 'Hide' : 'Show';
+  $('draft-changes').hidden = !draftChangesOpen;
+  // Describe only when the list is open and the ledger changed since it was drawn.
+  if (!draftChangesOpen || draftChangesFor === session.ledger) return;
+  draftChangesFor = session.ledger;
+  const list = $('draft-changes-list'); list.replaceChildren();
+  for (const step of session.stagedChanges()) {
+    const item = node('li', undefined, 'draft-change');
+    item.append(node('strong', step.title));
+    if (step.details.length) {
+      const details = node('ul');
+      for (const line of step.details) details.append(node('li', line));
+      item.append(details);
+    }
+    list.append(item);
+  }
+}
 $('draft-status-link').addEventListener('click', event => {
+  if ($('draft-bar').dataset.state === 'dirty' && session.stagedHistory.length) {
+    event.preventDefault?.(); draftChangesOpen = !draftChangesOpen; draftChangesFor = null; refreshDraftChanges(); return;
+  }
   if (!['unverified', 'recovery'].includes($('draft-bar').dataset.state)) return;
   event.preventDefault?.(); pages.go('storage'); $('recovery-tools').open = true;
   $('recovery-tools').scrollIntoView?.({block:'start'});
   if (!$('verify-save-outcome').disabled) $('verify-save-outcome').focus();
 });
-action('release-ledger', 'Closing and verifying the storage session.', async () => {
-  if ((session.dirty || hasUnfinishedDetail() || hasUnfinishedEvidence()) && !window.confirm('Close the storage session without saving? After verified closure, loaded records and unsaved edits will be cleared from this tab. Saved Drive records are unchanged.')) { announce('Release cancelled. Your local draft and session are unchanged.'); return; }
-  await persistence.release(); clearLoadedWorkspace(); announce('Storage session closed and verified. Loaded records, unsaved edits and this tab’s access token were cleared. This does not erase browser or device traces.', 'success');
+action('release-ledger', 'Closing this folder in this tab.', async () => {
+  if ((session.dirty || hasUnfinishedDetail() || hasUnfinishedEvidence()) && !window.confirm('Close this folder without saving? After verified closure, loaded records and unsaved edits will be cleared from this tab. Saved Drive records are unchanged.')) { announce('Cancelled. Your unsaved changes and the open folder are unchanged.'); return; }
+  await persistence.release(); clearLoadedWorkspace(); announce('Folder closed. Loaded records, unsaved edits and this tab’s access token were cleared. This does not erase browser or device traces.', 'success');
 });
 action('recover-ledger', 'Recovering the interrupted transaction. Your local draft stays in this tab.', async () => {
   await persistence.recover(); announce('Recovery finished. Reopen saved records to verify what was saved before making another change.');
