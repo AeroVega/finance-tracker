@@ -7,8 +7,9 @@ import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
 import {createWorkspacePersistenceController} from '../js/workspace-persistence-controller.mjs';
 import {FullSnapshotApplication} from '../js/full-snapshot-application.mjs';
 import {RELEASE_PROFILE,releasedDataClass} from '../js/release-profile.mjs';
-import {createFullSnapshotStorage,FULL_SNAPSHOT_MANIFEST_NAME} from '../js/full-snapshot-storage.mjs';
+import {createFullSnapshotStorage,LEAN_LEDGER_MANIFEST_NAME} from '../js/full-snapshot-storage.mjs';
 import {encodeFullSnapshotBackup,decodeFullSnapshotBackup} from '../js/full-snapshot-backup.mjs';
+import {inflateLeanRecords} from '../js/lean-ledger-codec.mjs';
 import {createLedger} from '../js/canonical-import.mjs';
 import {mountProviderImportWorkflow} from '../js/provider-csv-import-workflow.mjs';
 import {recentReports} from '../js/error-reporting.mjs';
@@ -98,9 +99,9 @@ async function importCsv(h,accountId,csv=RAW_CSV){
  const stage=one(n=>n.textContent==='Import transactions');assert.equal(stage.disabled,false);await stage.emit('click');
  await rerender(h);
 }
-const manifestOf=http=>http.json([...http.files.values()].find(f=>f.metadata.name===FULL_SNAPSHOT_MANIFEST_NAME).metadata.id);
+const manifestOf=http=>http.json([...http.files.values()].find(f=>f.metadata.name===LEAN_LEDGER_MANIFEST_NAME).metadata.id);
 async function independentOpen(http,dataClass){
- const store=createFullSnapshotStorage({folderId:http.folderId,accessToken:()=>TOKEN,fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},dataClass,release:TEST_RELEASE});
+ const store=createFullSnapshotStorage({folderId:http.folderId,accessToken:()=>TOKEN,fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},dataClass,format:'lean-ledger-v1',release:TEST_RELEASE});
  // A refused claim has nothing to release; never mask its refusal.
  const ledger=await store.start(),manifest=store.verifiedManifest;await store.release();return {ledger,manifest};
 }
@@ -133,7 +134,7 @@ test('private database: create, CSV import, explicit save, release, independent 
  const h=await setup({release:RELEASE_PROFILE});const a=h.folder('a','invented private ledger');try{
   assert.equal(h.page.document.body.dataset.start,'true');
   await createPrivate(h,a);
-  assert.equal(manifestOf(a).dataClass,'production');assert.equal(manifestOf(a).version,2);
+  assert.equal(manifestOf(a).dataClass,'production');assert.equal(manifestOf(a).version,1);assert.equal(manifestOf(a).format,'finance-tracker-lean-ledger-manifest');
   assert.equal(h.session.ledger.dataClass,'production');assert.equal(h.session.ledger.activities.length,0,'a private database is never seeded with invented data');
   // Account designation is a hash; never the account ID or email. No folder is remembered.
   const pinned=[...h.pins.values()];assert.ok(pinned.every(value=>/^[a-f0-9]{64}$/.test(value)));assert.equal(pinned.length,1);
@@ -155,8 +156,11 @@ test('private database: create, CSV import, explicit save, release, independent 
   assert.deepEqual(h.confirmations.slice(asked),[],'reopening the designated database asks no confirmation');
   await h.page.click('release-ledger');
   const independent=await independentOpen(a,'production');assert.deepEqual(independent.ledger,saved);
-  // Normalized rows and provenance persist; the original file does not.
-  const uploads=h.bodies.join('\n');
+  // Normalized rows and provenance persist; the original file does not. Lean
+  // snapshots are gzipped, so the stored snapshot records are read decompressed.
+  const snapshots=[...a.files.values()].filter(file=>file.metadata.name.startsWith('ft-lean-')&&file.metadata.appProperties?.financeTrackerKind==='snapshot-object');
+  assert.ok(snapshots.length>0);
+  const uploads=[...h.bodies,...await Promise.all(snapshots.map(file=>inflateLeanRecords(file.bytes)))].join('\n');
   assert.ok(uploads.includes('INVENTED PAYROLL ROW'));
   assert.equal(uploads.includes(RAW_HEADER),false);assert.equal(uploads.includes(RAW_CSV),false);assert.equal(uploads.includes('1234.56,,Posted'),false);
   assert.equal(uploads.includes(TOKEN),false);assert.equal(uploads.includes('invented@example.invalid'),false);
@@ -268,7 +272,7 @@ test('private expiry blocks writes, reauthorization keeps the folder, and an int
   assert.equal(h.session.mode,'saved');
   h.session.addAccount({institutionId:'fidelity',accountType:'brokerage',displayName:'Invented brokerage',currency:'USD'});
   const expected=structuredClone(h.session.ledger),lifecycle=h.storage.lifecycle;
-  a.fault({category:'update',kind:'finance-tracker-full-snapshot-manifest',after:true,effect:'lost-response'});
+  a.fault({category:'update',kind:'finance-tracker-lean-ledger-manifest',after:true,effect:'lost-response'});
   // A lost publication response is resolved by reading Drive, never by resubmitting.
   const before=a.requests.filter(row=>row.category==='create').length;
   await h.session.save();
@@ -277,7 +281,7 @@ test('private expiry blocks writes, reauthorization keeps the folder, and an int
   // Unverifiable outcome preserves the draft and blocks release and retry.
   h.session.addAccount({institutionId:'sofi',accountType:'checking',displayName:'Invented second',currency:'USD'});
   const second=structuredClone(h.session.ledger);
-  a.fault({category:'update',kind:'finance-tracker-full-snapshot-manifest',after:true,effect:'lost-response'});
+  a.fault({category:'update',kind:'finance-tracker-lean-ledger-manifest',after:true,effect:'lost-response'});
   const original=a.applyRules.bind(a);a.applyRules=async(...args)=>{try{return await original(...args);}catch(error){h.storage.tokenExpiresAt=1;throw error;}};
   await assert.rejects(h.session.save());a.applyRules=original;
   assert.equal(h.session.recoveryOutcome,'unverifiable');assert.deepEqual(h.session.ledger,second);
@@ -326,7 +330,7 @@ test('encrypted private backup restores to a fresh empty folder, verifies indepe
   await assert.rejects(h.session.importBackup(raw,{password:'wrong invented password'}),{code:'backup-decryption-failed'});
   await h.session.importBackup(raw,{password:PASSWORD});
   // A failed restore leaves the source folder unchanged.
-  c.fault({category:'update',kind:'finance-tracker-full-snapshot-manifest',effect:'status',status:503});
+  c.fault({category:'update',kind:'finance-tracker-lean-ledger-manifest',effect:'status',status:503});
   h.pick(c);await assert.rejects(h.session.restoreBackupToNewCopy());
   await h.storage.lifecycle?.release().catch(()=>{});h.storage.lifecycle=null;
   h.session.unverified=false;h.session.needsReopen=false;h.session.recoveryOutcome=null;h.session.restoreExpected=null;h.session.restoreFolderId=null;h.session.pendingSave=null;h.session.mode='preview';h.session.store=null;

@@ -1,19 +1,22 @@
-import {createFullSnapshotStorage,FULL_SNAPSHOT_MANIFEST_NAME,inspectManifest} from './full-snapshot-storage.mjs';
+import {createFullSnapshotStorage,inspectManifest,manifestFormatOf,NEW_FOLDER_FORMAT} from './full-snapshot-storage.mjs';
 import {releasedDataClass} from './release-profile.mjs';
 import {createDriveRequestMetrics} from './drive-request-metrics.mjs';
 import {fail} from './app-error.mjs';
 
-// New-format selection is explicit. Reject old folders before acquiring a marker.
-// The expected class is checked here, read-only, before any session marker.
+// The folder's manifest selects its storage format: full-snapshot v1 or lean
+// ledger v1. An empty folder gets the new-folder format. Reject other folders
+// before acquiring a marker. The expected class is checked here, read-only,
+// before any session marker.
 export async function inspectFullSnapshotFolder(adapter,{requireEmpty=false,requireExisting=false,dataClass='synthetic'}={}){
  const files=await adapter.listChildren();
  if(requireEmpty&&files.length)fail('new-empty-folder-required');
- const candidates=files.filter(file=>file.name===FULL_SNAPSHOT_MANIFEST_NAME||file.appProperties?.financeTrackerKind==='finance-tracker-full-snapshot-manifest');
+ const candidates=files.filter(file=>manifestFormatOf(file)!==null);
  if(candidates.length>1)fail('ambiguous-manifest');
  if(!candidates.length&&files.length)fail('unsupported-canonical-layout');
  if(requireExisting&&!candidates.length)fail('existing-copy-required');
- return {manifestFileId:candidates[0]?.id??null,
-  admission:requireExisting?await inspectManifest(adapter,candidates[0].id,{dataClass}):undefined};
+ const format=candidates.length?manifestFormatOf(candidates[0]):NEW_FOLDER_FORMAT;
+ return {format,manifestFileId:candidates[0]?.id??null,
+  admission:requireExisting?await inspectManifest(adapter,candidates[0].id,{dataClass,format}):undefined};
 }
 
 export class FullSnapshotApplication {
@@ -25,6 +28,7 @@ export class FullSnapshotApplication {
   this.#onStatus=onStatus;this.#online=isOnline;this.#target=lifecycleTarget;
   this.requestMetrics=createDriveRequestMetrics();
   this.engine=createFullSnapshotStorage({...options,folderId,accessToken,dataClass:this.dataClass,release,fetchImpl:this.requestMetrics.wrapFetch(fetchImpl)});
+  this.format=this.engine.format;
   this.coordinator=this.engine.coordinator;this.transactionAdapter=this.engine.adapter;
   this.#offline=()=>{this.invalidate();this.coordinator.cancelPending?.();this.#status('offline');};
   this.#onlineEvent=()=>{this.invalidate();this.#status('reconnecting');};
@@ -49,10 +53,11 @@ export class FullSnapshotApplication {
    return structuredClone(ledger);
   },{starting:true});
  }
- async load({cold=false}={}){
-  const transfer=cold?null:this.#transfer;this.#transfer=null;
+ // `fullAudit` reads every saved revision. It implies a cold load.
+ async load({cold=false,fullAudit=false}={}){
+  const transfer=cold||fullAudit?null:this.#transfer;this.#transfer=null;
   if(transfer){try{this.#assert(transfer.generation);this.engine.assertVerifiedBaseline(transfer.manifest);const ledger=structuredClone(transfer.ledger);this.#assert(transfer.generation);this.engine.assertVerifiedBaseline(transfer.manifest);return ledger;}catch(error){this.invalidate();throw error;}}
-  return this.#operation(async()=>{const ledger=await this.engine.open(),m=this.engine.verifiedManifest;this.#status('ready');this.engine.assertVerifiedBaseline(m);return ledger;});
+  return this.#operation(async()=>{const ledger=await this.engine.open({full:fullAudit}),m=this.engine.verifiedManifest;this.#status('ready');this.engine.assertVerifiedBaseline(m);return ledger;});
  }
  async save(ledger){return this.#operation(async()=>{const result=await this.engine.save(ledger),m=this.engine.verifiedManifest;this.#status('ready');this.engine.assertVerifiedBaseline(m);return result;});}
  async readManifest(){const m=this.engine.verifiedManifest;if(!m)fail('verified-base-required');this.engine.assertVerifiedBaseline(m);return m;}
@@ -74,7 +79,7 @@ export class FullSnapshotApplication {
  createLedgerStore(){return new FullSnapshotLedgerStore(this);}
 }
 class FullSnapshotLedgerStore {
- constructor(lifecycle){this.lifecycle=lifecycle;this.base=null;this.ledger=null;this.valueCodec='full-snapshot-v1';this.monthIndex=undefined;}
+ constructor(lifecycle){this.lifecycle=lifecycle;this.base=null;this.ledger=null;this.valueCodec=lifecycle.format;this.monthIndex=undefined;}
  async load(options){this.base=null;const ledger=await this.lifecycle.load(options),manifest=await this.lifecycle.readManifest();this.lifecycle.engine.assertVerifiedBaseline(manifest);this.base=manifest;this.ledger=structuredClone(ledger);return structuredClone(ledger);}
  async save(ledger){const base=this.base;if(!base)fail('verified-base-required');this.lifecycle.engine.assertVerifiedBaseline(base);
   this.base=null;const saved=await this.lifecycle.save(ledger),manifest=await this.lifecycle.readManifest();this.lifecycle.engine.assertVerifiedBaseline(manifest);this.base=manifest;this.ledger=structuredClone(saved);return structuredClone(saved);}

@@ -108,14 +108,14 @@ Within that constraint, writes must still be serialized in the active app, data 
 
 ## ADR-012 Lean ledger v1 storage redesign
 
-**Status: direction accepted by the owner, 2026-12-01. The design is Open.**
+**Status: accepted by the owner, 2026-12-01. Implemented on branch `t3/storage-redesign-adr` ([PR 100](https://github.com/AeroVega/finance-tracker/pull/100)), not merged.**
 
 ### Names
 
 Two storage formats are in scope. Always use these names, qualified as the [version naming rule](STORAGE_TERMINOLOGY.md#version-naming-rule) requires:
 
-- **Full-snapshot v1** (identifier `full-snapshot-v1`) is the current application storage format. See [full-snapshot storage](FULL_SNAPSHOT_STORAGE.md).
-- **Lean ledger v1** (identifier `lean-ledger-v1`) is its planned successor. The name does not fix a design detail. "Compact" is not used, because the retired canonical v4 used `compact-json-v1`.
+- **Full-snapshot v1** (identifier `full-snapshot-v1`) is the storage format of existing folders. See [full-snapshot storage](FULL_SNAPSHOT_STORAGE.md).
+- **Lean ledger v1** (identifier `lean-ledger-v1`) is its successor. See [lean ledger v1 storage](LEAN_LEDGER_STORAGE.md). The name does not fix a design detail. "Compact" is not used, because the retired canonical v4 used `compact-json-v1`.
 
 ### Context
 
@@ -156,15 +156,16 @@ Google Drive with the `drive.file` scope and a $0 recurring cost. The canonical 
 
 Compression is the main lever: about 11 times. The record encoding saves a further 28% after compression. In the lean shape, events are the largest remaining part, mostly the `commandSignature` string, which repeats each command. At the owner's volume, five years at about 210 bytes per transaction is about 0.75 MB. Real descriptions vary more than invented ones, so real data will compress somewhat less.
 
-### Open questions for the design
+### Design decisions
 
-The owner left these open on 2026-12-01. Owner decisions are marked; the others are engineering choices for the design document.
+The owner answered the three owner decisions on 2026-12-01. The engineering choices followed on 2026-12-02. The [lean ledger v1 contract](LEAN_LEDGER_STORAGE.md) is the reference for each.
 
-
-- **Record shape.** Store each source row once and derive parsed fields on load. Omit empty fields. Hypothesis: 200 to 400 bytes per transaction before compression.
-- **Compression and minimum Safari (owner decision).** Browser `CompressionStream` gzip needs Safari 16.4 or later (iOS 16.4, March 2023). Open: whether the owner's iPhone and iPad run iOS 16.4 or later, and whether older Safari must still open a lean ledger v1 folder.
-- **Retention (owner decision).** At about 210 bytes per transaction and weekly saves, five years of retained saves is roughly 100 MB. Option A keeps every save, and Open audits only recent saves plus a periodic full audit; no history is deleted. Option B keeps the current ledger plus periodic checkpoints and relies on encrypted backups for long-term copies; it deletes older saved copies, which the project has never done. The agent recommended option A on 2026-12-01.
-- **Audit on Open.** Which history Open must verify, and what a periodic full audit covers. This follows the retention decision and changes the full-snapshot v1 rule that Open audits the complete ancestry.
-- **Limits.** Derive each limit from a measurement, such as iPhone Safari parse memory or Drive upload behavior, and record the derivation beside the limit.
-- **Upload method.** The app uploads with `uploadType=multipart`. Check Google's current Drive API documentation for the size guidance on multipart uploads.
-- **Timing.** Whether lean ledger v1 ships before v1.0.0 is an owner decision. At the owner's volume, full-snapshot v1 holds about three years.
+- **Retention (owner).** Option A: keep every save, with a lighter audit on Open. No saved file is deleted. Option B, checkpoints that delete older saved copies, was declined.
+- **Minimum Safari (owner).** The owner's devices run iOS 27.2.1. Lean ledger v1 uses `CompressionStream` gzip and needs Safari 16.4 or later. Older Safari is refused with `compression-unavailable`.
+- **Timing (owner).** Lean ledger v1 ships before v1.0.0.
+- **Audit on Open.** Open and recovery audit the head and its parent, the newest transition. A backup runs the full audit first, so the owner's 3-month backup cadence is the periodic full audit. Full-snapshot v1 keeps its full audit on Open.
+- **Record shape.** The lossless record encoding from the prototype, plus gzip. Storing each source row once and deriving parsed fields on load was declined: a later parser change would then change how stored history decodes, and gzip already removes most of the repetition. Events, mostly `commandSignature`, remain the largest part and are left as they are.
+- **Limits.** 5,000,000 stored bytes, from Google's multipart upload guidance, and 32 MiB of records, from the measured cost per transaction and Node decode memory. The derivations are in [Limits](LEAN_LEDGER_STORAGE.md#limits).
+- **Upload method.** Multipart stays. Google describes it for files of 5 MB or less, which the stored limit keeps. Resumable upload is not needed.
+- **New folders.** Create and Restore write lean ledger v1. Existing full-snapshot v1 folders keep their format. Restoring a full-snapshot v1 backup moves its ledger to a new lean ledger v1 folder. The in-app migration and deprecation warning of decisions 3 and 4 remain a later PR.
+- **Backups.** A lean ledger v1 folder exports a new backup format that holds the compressed snapshot, so a backup admits any ledger its folder can store. Restore reads both formats.

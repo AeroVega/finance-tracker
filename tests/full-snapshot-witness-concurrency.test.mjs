@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {createFullSnapshotStorage} from '../js/full-snapshot-storage.mjs';
+import {STORAGE_FORMAT} from './helpers/storage-format.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
 import {applyFinancialEvent,getEffectiveActivities} from '../js/canonical-import.mjs';
 import {replayFixture} from './helpers/ledger-replay-fixtures.mjs';
 
 for(const failure of ['first-read-rejection','invalidation','second-binding-change'])test('paired closure drains both reads and fails closed: '+failure,async()=>{
  const http=new HttpFullSnapshotDrive();
- const store=createFullSnapshotStorage({folderId:http.folderId,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{}});
+ const store=createFullSnapshotStorage({folderId:http.folderId,format:STORAGE_FORMAT,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{}});
  let unblock;const gate=new Promise(resolve=>{unblock=resolve;});
  try{
   await store.start({initialize:true});const ledger=replayFixture(1).ledger;await store.save(ledger);
@@ -37,7 +38,7 @@ for(const failure of ['first-read-rejection','invalidation','second-binding-chan
 });
 
 test('both paired witnesses can settle version-only drift without concurrent content reads',async()=>{
- const http=new HttpFullSnapshotDrive();const store=createFullSnapshotStorage({folderId:http.folderId,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{}});
+ const http=new HttpFullSnapshotDrive();const store=createFullSnapshotStorage({folderId:http.folderId,format:STORAGE_FORMAT,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{}});
  try{
   await store.start({initialize:true});const ledger=replayFixture(1).ledger;await store.save(ledger);let seen={},bumps=0,active=0,peak=0;
   http.beforeResponse=async({category,fileId,row})=>{

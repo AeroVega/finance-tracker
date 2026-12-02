@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {canonicalizeJcs} from '../js/transaction-protocol.mjs';
-import {encodeLeanLedger, decodeLeanLedger, LEAN_LEDGER_ENCODING} from '../js/lean-ledger-codec.mjs';
+import {randomBytes} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
+import {encodeLeanLedger, decodeLeanLedger, encodeLeanSnapshot, decodeLeanSnapshot, LEAN_LEDGER_ENCODING, LEAN_LEDGER_LIMITS} from '../js/lean-ledger-codec.mjs';
 import {createSyntheticFinancialYear} from '../js/synthetic-financial-year.mjs';
 import {createSyntheticFinancialPosition} from '../js/synthetic-financial-position.mjs';
 import {createLedger, validateLedger} from '../js/canonical-import.mjs';
@@ -60,4 +62,42 @@ test('a stored shape that is not lean ledger v1, or points at no observation, is
 	const stored = roundTrip(year);
 	stored.activities[0].leanFrom = stored.observations.length;
 	assert.throws(() => decodeLeanLedger(stored), /invalid-canonical-ledger/);
+});
+
+// Stored snapshot bytes: gzip of the canonical records, with both limits enforced.
+const noise = bytes => randomBytes(bytes).toString('base64');
+
+test('a stored snapshot is gzip and decodes to the exact canonical ledger', async () => {
+	const {bytes, ledger} = await encodeLeanSnapshot(year);
+	assert.deepEqual([bytes[0], bytes[1]], [0x1f, 0x8b]);
+	assert.equal(canonicalizeJcs(ledger), canonicalizeJcs(year));
+	assert.equal(canonicalizeJcs(await decodeLeanSnapshot(bytes)), canonicalizeJcs(year));
+	assert.ok(bytes.length < canonicalizeJcs(year).length / 5);
+});
+
+test('a ledger over either limit is refused before it is stored', async () => {
+	// Repetitive text compresses, so the record limit binds first.
+	await assert.rejects(encodeLeanSnapshot({...year, inventedNote:'X'.repeat(LEAN_LEDGER_LIMITS.recordBytes)}), {code:'byte-limit'});
+	// Random text barely compresses, so the stored limit binds first.
+	await assert.rejects(encodeLeanSnapshot({...year, inventedNote:noise(LEAN_LEDGER_LIMITS.storedBytes)}), {code:'byte-limit'});
+});
+
+test('decoding refuses oversized, overexpanding, corrupt and non-JSON input', async () => {
+	await assert.rejects(decodeLeanSnapshot(new Uint8Array(LEAN_LEDGER_LIMITS.storedBytes + 1)), {code:'byte-limit'});
+	// A small file that expands past the record limit stops at the limit.
+	const bomb = new Uint8Array(gzipSync(Buffer.alloc(LEAN_LEDGER_LIMITS.recordBytes + 1)));
+	assert.ok(bomb.length < 100_000);
+	await assert.rejects(decodeLeanSnapshot(bomb), {code:'byte-limit'});
+	const {bytes} = await encodeLeanSnapshot(year), corrupt = bytes.slice();
+	corrupt[corrupt.length - 5] ^= 0xff;
+	await assert.rejects(decodeLeanSnapshot(corrupt), {code:'invalid-compressed-data'});
+	await assert.rejects(decodeLeanSnapshot(new Uint8Array(gzipSync('not json'))), {code:'invalid-json'});
+	await assert.rejects(decodeLeanSnapshot(new Uint8Array(gzipSync('{}'))), {code:'invalid-canonical-ledger'});
+});
+
+test('a browser without compression streams is refused with its own code', async () => {
+	const saved = globalThis.CompressionStream;
+	globalThis.CompressionStream = undefined;
+	try { await assert.rejects(encodeLeanSnapshot(year), {code:'compression-unavailable'}); }
+	finally { globalThis.CompressionStream = saved; }
 });

@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {createFullSnapshotStorage} from '../js/full-snapshot-storage.mjs';
+import {STORAGE_FORMAT,MANIFEST_KIND} from './helpers/storage-format.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
 import {FullSnapshotApplication} from '../js/full-snapshot-application.mjs';
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
 import {replayFixture} from './helpers/ledger-replay-fixtures.mjs';
-const kind='finance-tracker-full-snapshot-manifest';
-const make=http=>createFullSnapshotStorage({folderId:http.folderId,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{}});
+const kind=MANIFEST_KIND;
+const make=http=>createFullSnapshotStorage({folderId:http.folderId,format:STORAGE_FORMAT,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{}});
 const patches=http=>http.requests.filter(r=>r.category==='update'&&r.kind===kind);
 const bump=file=>{file.metadata.version=String(BigInt(file.metadata.version)+1n);};
 async function setup(){const http=new HttpFullSnapshotDrive(),store=make(http);return {http,store,ledger:replayFixture(1).ledger};}
@@ -98,7 +99,7 @@ test('manifest revalidation has a whole-operation extra-media budget',async()=>{
 test('preview initialization failure recovery does not save proposal; release and new copy have separate metrics',async()=>{
  const first=new HttpFullSnapshotDrive(),second=new HttpFullSnapshotDrive();let selected=first;
  const storage={lifecycle:null,accessToken:'',tokenExpiresAt:0,
-  async connect(){this.lifecycle=new FullSnapshotApplication({folderId:selected.folderId,accessToken:()=> 'invented-test-token',fetchImpl:selected.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},lifecycleTarget:null,isOnline:()=>true});await this.lifecycle.start({initialize:true});},
+  async connect(){this.lifecycle=new FullSnapshotApplication({folderId:selected.folderId,format:STORAGE_FORMAT,accessToken:()=> 'invented-test-token',fetchImpl:selected.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},lifecycleTarget:null,isOnline:()=>true});await this.lifecycle.start({initialize:true});},
   createLedgerStore(){return this.lifecycle.createLedgerStore();},
   async release(){const result=await this.lifecycle.release();this.lifecycle=null;return result;}
  };

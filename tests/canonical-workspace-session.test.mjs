@@ -6,7 +6,7 @@ import { CanonicalWorkspaceSession } from '../js/canonical-workspace-session.mjs
 import { createSyntheticFinancialYear } from '../js/synthetic-financial-year.mjs';
 import {webcrypto} from 'node:crypto';
 import {FullSnapshotApplication} from '../js/full-snapshot-application.mjs';
-import {FULL_SNAPSHOT_LIMITS} from '../js/full-snapshot-storage.mjs';
+import {LEAN_LEDGER_LIMITS} from '../js/lean-ledger-codec.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
 
 const recipe = await createSyntheticFinancialYear();
@@ -150,7 +150,7 @@ for (const layout of ['full-snapshot-v1']) test(`${layout} workspace correction 
 
 test('oversized synthetic preview is rejected before connecting a destination', async () => {
   const h = await setup('full-snapshot-v1', true);
-  const oversized = {...recipe.ledger, inventedSizeFixture: 'X'.repeat(FULL_SNAPSHOT_LIMITS.snapshotBytes)};
+  const oversized = {...recipe.ledger, inventedSizeFixture: 'X'.repeat(LEAN_LEDGER_LIMITS.recordBytes)};
   h.session.preview(oversized);
   const proposal = h.session.ledger;
   await assert.rejects(h.session.savePreviewToNewCopy(), {code:'byte-limit'});
@@ -166,7 +166,7 @@ for (const corrected of [false, true]) test(`local preview saves ${corrected ? '
   if (corrected) h.session.correct(correction(h.session.ledger));
   const proposal = structuredClone(h.session.ledger);
   await h.session.savePreviewToNewCopy();
-  assert.deepEqual(h.calls.connects, [{ requireEmpty: true, canonicalLayout: 'full-snapshot-v1', dataClass: 'synthetic' }]);
+  assert.deepEqual(h.calls.connects, [{ requireEmpty: true, dataClass: 'synthetic' }]);
   assert.equal(h.calls.writes, 1);
   assert.equal(h.session.mode, 'saved');
   assert.equal(h.session.dirty, false);
@@ -278,7 +278,7 @@ test('preview persistence refuses an existing canonical copy without writing to 
   const h = await setup('full-snapshot-v1', false);
   h.session.preview(recipe.ledger);
   await assert.rejects(h.session.savePreviewToNewCopy(), { message: 'new-empty-folder-required' });
-  assert.deepEqual(h.calls.connects, [{ requireEmpty: true, canonicalLayout: 'full-snapshot-v1', dataClass: 'synthetic' }]);
+  assert.deepEqual(h.calls.connects, [{ requireEmpty: true, dataClass: 'synthetic' }]);
   assert.equal(h.calls.writes, 0);
   assert.equal(h.session.mode, 'preview');
   assert.equal(h.session.unverified, false);

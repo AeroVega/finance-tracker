@@ -6,8 +6,8 @@ This glossary distinguishes the selected full-snapshot application format from h
 
 | Term | Meaning | Current application status |
 | --- | --- | --- |
-| Full-snapshot v1 | One immutable complete logical-ledger snapshot plus a commit envelope per save, selected by a published/clean manifest. Identifier `full-snapshot-v1`. | Current application storage format; see [contract](FULL_SNAPSHOT_STORAGE.md). Stays fully supported until a later PR adds a deprecation warning and a migration to lean ledger v1. |
-| Lean ledger v1 | Planned successor storage format. Identifier `lean-ledger-v1`. | Design open; see [ADR-012](ARCHITECTURE_DECISIONS.md#adr-012-lean-ledger-v1-storage-redesign). Not implemented. |
+| Full-snapshot v1 | One immutable complete logical-ledger snapshot plus a commit envelope per save, selected by a published/clean manifest. Identifier `full-snapshot-v1`. | Supported for existing folders; see [contract](FULL_SNAPSHOT_STORAGE.md). Stays fully supported until a later PR adds a deprecation warning and a migration to lean ledger v1. |
+| Lean ledger v1 | The full-snapshot v1 protocol with a gzipped, lossless lean record encoding of the ledger, and an Open that audits only the newest transition. Identifier `lean-ledger-v1`. | Format of every new folder; see [contract](LEAN_LEDGER_STORAGE.md). On branch `t3/storage-redesign-adr`, not merged. |
 | Canonical ledger | Validated financial source graph: accounts, imports, observations, activities and append-only events, with optional position history. | Active domain model. |
 | Per-record v1 | Earlier canonical persistence layout with separately stored records. | Historical; unsupported by the full-snapshot application. |
 | Grouped v2 (canonical) | Deprecated experimental canonical layout that grouped records. | Rejected; do not create, migrate to or revive it. |

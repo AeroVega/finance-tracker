@@ -4,8 +4,9 @@
 // concurrent transfers get no extra bandwidth. A file's version moves on its
 // first media read after a write, as in the server-settling scenario profile.
 // The timings are assumptions, not measured Google performance. Run:
-//   node tests/benchmark-drive-latency.mjs [--history=N] [--profile=phone|slow|trace] [--dense] [--trace]
+//   node tests/benchmark-drive-latency.mjs [--history=N] [--profile=phone|slow|trace] [--dense] [--trace] [--format=full-snapshot-v1]
 // --history is the number of saved revisions before the timed save (default 3).
+// --format is the storage format of the new folder (default lean-ledger-v1, as the app creates).
 // --dense uses the invented dense one-year ledger instead of the synthetic year.
 // Each result line reports the process peak RSS so far.
 import assert from 'node:assert/strict';
@@ -62,9 +63,9 @@ class LatencyDrive extends HttpFullSnapshotDrive {
   }
 }
 
-function setup(timing) {
+function setup(timing, newFolderFormat) {
   const http = new LatencyDrive({timing});
-  const create = () => new FullSnapshotApplication({folderId: http.folderId, accessToken: () => 'invented-test-token',
+  const create = format => new FullSnapshotApplication({folderId: http.folderId, format, accessToken: () => 'invented-test-token',
     fetchImpl: http.fetch, cryptoImpl: webcrypto, setIntervalImpl: () => 1,
     clearIntervalImpl: () => {}, lifecycleTarget: null, isOnline: () => true});
   // Mirrors DashboardSyntheticStorage.connect: read-only admission, start, and
@@ -72,8 +73,8 @@ function setup(timing) {
   const storage = {lifecycle: null,
     async connect({requireExisting = false} = {}) {
       const preflight = new GoogleDriveTransactionAdapter({folderId: http.folderId, accessToken: () => 'invented-test-token', fetchImpl: http.fetch});
-      const {admission} = await inspectFullSnapshotFolder(preflight, {requireEmpty: !requireExisting, requireExisting});
-      this.lifecycle = create();
+      const {admission, format} = await inspectFullSnapshotFolder(preflight, {requireEmpty: !requireExisting, requireExisting});
+      this.lifecycle = create(requireExisting ? format : newFolderFormat);
       try { await this.lifecycle.start({initialize: !requireExisting, admission}); }
       catch (error) {
         if (!requireExisting || error?.code !== 'stale-session') throw error;
@@ -100,6 +101,7 @@ function ageMarker(http) {
 const args = Object.fromEntries(process.argv.slice(2).map(arg => arg.replace(/^--/, '').split('=')).map(([k, v]) => [k, v ?? true]));
 const history = Number(args.history ?? 3);
 const profiles = args.profile ? [args.profile] : ['phone', 'slow'];
+const format = args.format ?? 'lean-ledger-v1';
 assert.ok(Number.isSafeInteger(history) && history >= 1 && profiles.every(name => Object.hasOwn(LATENCY_PROFILES, name)));
 
 async function measure(h, phase, fn) {
@@ -112,12 +114,12 @@ async function measure(h, phase, fn) {
   const result = {phase, seconds: +(elapsed / 1000).toFixed(2), requests: rows.length,
     writes: rows.filter(row => row.method !== 'GET').length,
     downloadedKB: Math.round(rows.reduce((sum, row) => sum + (row.responseBytes || 0), 0) / 1024)};
-  if (args.trace) result.trace = rows.map(row => [Math.round(row.t0 - h.http.started), Math.round(row.t1 - h.http.started), row.category, row.kind.replace('finance-tracker-full-snapshot-',''), row.fileId?.slice(-3)].join(' '));
+  if (args.trace) result.trace = rows.map(row => [Math.round(row.t0 - h.http.started), Math.round(row.t1 - h.http.started), row.category, row.kind.replace(/^finance-tracker-(full-snapshot|lean-ledger)-/,''), row.fileId?.slice(-3)].join(' '));
   return result;
 }
 
 for (const profile of profiles) {
-  const h = setup(LATENCY_PROFILES.trace);
+  const h = setup(LATENCY_PROFILES.trace, format);
   const out = [];
   try {
     // History is built at near-zero latency, inside one session lease; the
@@ -144,5 +146,5 @@ for (const profile of profiles) {
     out.push(await measure(h, 'open-stale', async () => { assert.deepEqual(await h.session.open(), expected); }));
   } finally { await h.storage.lifecycle?.release().catch(() => {}); }
   const peakRssMB = Math.round(process.resourceUsage().maxRSS / 1024);
-  for (const row of out) console.log(JSON.stringify({profile, history, dense: Boolean(args.dense), ...row, peakRssMB}));
+  for (const row of out) console.log(JSON.stringify({profile, format, history, dense: Boolean(args.dense), ...row, peakRssMB}));
 }

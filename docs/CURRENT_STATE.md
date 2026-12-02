@@ -1,6 +1,6 @@
 # Current project state
 
-**Checked:** 2026-11-29
+**Checked:** 2026-12-02
 **Repository:** [AeroVega/finance-tracker](https://github.com/AeroVega/finance-tracker)
 
 This is the one place for mutable project status and the permission boundary. Other documents link here instead of copying it. [Project history](PROJECT_STATUS.md) holds the dated timeline.
@@ -31,10 +31,11 @@ The [security and cost review](SECURITY_AND_COST_REVIEW.md) retains its dated fi
 
 The owner selected **full-snapshot v1** after live synthetic testing. Each save writes one immutable full logical-ledger snapshot and one small commit envelope, then verifies the published/clean authority update. Open and recovery audit the complete ancestry. Save validates the current and new financial transition. Reports are recomputed from validated canonical data.
 
-- **Creating:** *Create new synthetic year* and *Save preview to a new folder* need a fresh empty synthetic folder. *Open saved synthetic year* opens only a supported full-snapshot copy. Branch `t3/folder-title-data-class` (not merged) replaces these with *Create a new folder* and *Open a folder*, with the class read from the folder title.
+- **Lean ledger v1** (2026-12-02) is on branch `t3/storage-redesign-adr`, [PR 100](https://github.com/AeroVega/finance-tracker/pull/100), not merged. Guarded: the owner merges after an agent-assisted review. It is the same protocol with gzipped lean records, a 5,000,000-byte stored limit and an Open that audits only the newest transition; a backup runs the full audit. Once merged, *Create a new folder* and Restore write lean ledger v1, and existing full-snapshot v1 folders open, save and back up unchanged. The owner chose to keep every save, confirmed iOS 27.2.1 on the owner's devices, and chose to ship it before v1.0.0 (2026-12-01). See [ADR-012](ARCHITECTURE_DECISIONS.md#adr-012-lean-ledger-v1-storage-redesign) and [lean ledger storage](LEAN_LEDGER_STORAGE.md). Node tests only; no live Drive or device check yet.
+- **Creating:** *Create a new folder* needs a fresh empty folder, and *Open a folder* opens a supported copy. The folder title selects the class ([PR 95](https://github.com/AeroVega/finance-tracker/pull/95)).
 - **Older layouts** (per-record, grouped, fragmented, partitioned) are unsupported. They are not converted, overwritten or deleted. Their code and exclusive tests are removed; see [retired storage designs](archive/RETIRED_STORAGE_DESIGNS.md).
-- **Limits:** snapshot 8 MiB, envelope/manifest 16 KiB, history 10,000 commits. Full-history cost grows with retained snapshots. These are not whole-database memory or Safari capacity claims. There is no compare-and-swap guarantee.
-- **Contracts:** [full-snapshot storage](FULL_SNAPSHOT_STORAGE.md) and [backup and recovery](FULL_SNAPSHOT_BACKUP_RECOVERY.md).
+- **Limits (full-snapshot v1):** snapshot 8 MiB, envelope/manifest 16 KiB, history 10,000 commits. Full-history cost grows with retained snapshots. These are not whole-database memory or Safari capacity claims. There is no compare-and-swap guarantee.
+- **Contracts:** [full-snapshot storage](FULL_SNAPSHOT_STORAGE.md), [lean ledger storage](LEAN_LEDGER_STORAGE.md) and [backup and recovery](FULL_SNAPSHOT_BACKUP_RECOVERY.md).
 - **Open and save speed** (owner request, 2026-11-26) merged in [PR 70](https://github.com/AeroVega/finance-tracker/pull/70). A live synthetic run was confirmed 2026-11-27. Independent verification reads run together, and repeated checks are removed. No check is dropped. An admitted Open audits history while it claims the session. Backup and restore are unchanged. See [overlapped verification reads](FULL_SNAPSHOT_STORAGE.md#overlapped-verification-reads-2026-11-26).
 
 ## Application features

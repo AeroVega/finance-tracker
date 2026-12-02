@@ -196,8 +196,8 @@ export class DashboardSyntheticStorage {
     return response;
   }
 
-  #lifecycle(folderId) {
-    return new FullSnapshotApplication({folderId,accessToken:()=>this.token(),fetchImpl:(url,options)=>this.driveFetch(url,options),dataClass:this.dataClass,release:this.releaseProfile,
+  #lifecycle(folderId, format) {
+    return new FullSnapshotApplication({folderId,format,accessToken:()=>this.token(),fetchImpl:(url,options)=>this.driveFetch(url,options),dataClass:this.dataClass,release:this.releaseProfile,
       onStatus:status=>this.publish(status.state,"",status.code?"error":"info",status.code?{code:status.code}:null)});
   }
 
@@ -265,8 +265,7 @@ export class DashboardSyntheticStorage {
    * Picker metadata read and before any folder-content read. A connected
    * session, or a caller that already holds data of one class (`dataClass`),
    * refuses a title of the other class. */
-  async connect({ requireEmpty = false, requireExisting = false, canonicalLayout = "full-snapshot-v1", dataClass: requiredClass = null } = {}) {
-    if (canonicalLayout !== "full-snapshot-v1") throw new AppError("unsupported-canonical-layout");
+  async connect({ requireEmpty = false, requireExisting = false, dataClass: requiredClass = null } = {}) {
     if (this.busy) throw new Error("A storage operation is already in progress.");
     this.busy = true;
     try {
@@ -336,7 +335,7 @@ export class DashboardSyntheticStorage {
         accessToken: candidateToken
       });
       if (requireEmpty) await requireEmptySyntheticFolder(preflightAdapter);
-      const {admission}=await inspectFullSnapshotFolder(preflightAdapter,{requireEmpty,requireExisting,dataClass});
+      const {admission,format}=await inspectFullSnapshotFolder(preflightAdapter,{requireEmpty,requireExisting,dataClass});
       candidateToken(); // Do not release an old session for a candidate that expired during the last read.
       if (this.lifecycle && this.lifecycle.folderId !== folder.id) {
         if (this.lifecycle.coordinator?.canWrite) {
@@ -354,7 +353,7 @@ export class DashboardSyntheticStorage {
       this.accountId = candidate.accountId;
       this.folderId = folder.id;
       this.folderName = folder.name;
-      if (!this.lifecycle) this.lifecycle = this.#lifecycle(this.folderId);
+      if (!this.lifecycle) this.lifecycle = this.#lifecycle(this.folderId, format);
       try {
         if (this.lifecycle.coordinator?.canWrite && this.lifecycle.state === "recovery-required") {
           await this.lifecycle.recover({admission});
@@ -432,12 +431,12 @@ export class DashboardSyntheticStorage {
       await provePrivateGoogleFolder({folderId,accountId:this.accountId,
         token:this.token(),expiresAt:this.tokenExpiresAt,fetchImpl:(url,options)=>this.driveFetch(url,options)});
       const preflight=new GoogleDriveTransactionAdapter({folderId,accessToken:()=>this.token(),fetchImpl:(url,options)=>this.driveFetch(url,options)});
-      const {admission}=await inspectFullSnapshotFolder(preflight,{requireExisting:true,dataClass:this.dataClass});
+      const {admission,format}=await inspectFullSnapshotFolder(preflight,{requireExisting:true,dataClass:this.dataClass});
       if(this.lifecycle!==previous||this.folderId!==folderId)throw new AppError('reconnect-required');
       this.token();
       const result=await previous.release();
       if(result?.released!==true||this.lifecycle!==previous||this.folderId!==folderId)throw new AppError('release-unconfirmed');
-      const fresh=this.#lifecycle(folderId);
+      const fresh=this.#lifecycle(folderId,format);
       this.lifecycle=fresh;
       await fresh.start({admission});
       if(this.lifecycle!==fresh||this.folderId!==folderId)throw new AppError('reconnect-required');

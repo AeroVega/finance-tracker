@@ -24,16 +24,50 @@ test('status reentrancy cannot publish a start handoff after invalidation',async
 test('offline invalidates baseline and preserves an unsaved local draft',async()=>{const h=setup();try{await h.lifecycle.start({initialize:true});const store=h.lifecycle.createLedgerStore();await store.load();await store.save(replayFixture(1).ledger);h.target.dispatchEvent(new Event('offline'));assert.equal(h.lifecycle.state,'offline');await assert.rejects(store.save(replayFixture(1).ledger));}finally{await close(h);}});
 test('old and nonempty folders are rejected by new route before writes',async()=>{let reads=0;const adapter={async listChildren(){reads++;return [{id:'old',name:'finance-tracker-paged-manifest.json'}];}};await assert.rejects(inspectFullSnapshotFolder(adapter,{requireExisting:true}),{code:'unsupported-canonical-layout'});assert.equal(reads,1);});
 
-test('actual Dashboard picker route initializes only new full-snapshot format',async()=>{
- const {DashboardSyntheticStorage}=await import('../js/dashboard-synthetic-storage.mjs');const http=new HttpFullSnapshotDrive();
+// Runs fn with the shipped Dashboard storage bridge against an invented HTTP
+// Drive. The Picker selects drive.http, which fn may replace.
+async function withDashboard(http,fn){const drive={http};
+ const {DashboardSyntheticStorage}=await import('../js/dashboard-synthetic-storage.mjs');
  const previous={window:globalThis.window,fetch:globalThis.fetch};
  class View{setIncludeFolders(){return this;}setSelectFolderEnabled(){return this;}setMimeTypes(){return this;}}
- class Picker{addView(){return this;}setOAuthToken(){return this;}setDeveloperKey(){return this;}setAppId(){return this;}setOrigin(){return this;}setTitle(){return this;}setCallback(cb){this.cb=cb;return this;}build(){return this;}setVisible(){queueMicrotask(()=>this.cb({action:'picked',docs:[{id:http.folderId}]}));}}
+ class Picker{addView(){return this;}setOAuthToken(){return this;}setDeveloperKey(){return this;}setAppId(){return this;}setOrigin(){return this;}setTitle(){return this;}setCallback(cb){this.cb=cb;return this;}build(){return this;}setVisible(){queueMicrotask(()=>this.cb({action:'picked',docs:[{id:drive.http.folderId}]}));}}
  const accountPins=new Map();
  globalThis.window={localStorage:{getItem:key=>accountPins.get(key)??null,setItem:(key,value)=>accountPins.set(key,value)},location:{origin:'https://example.invalid'},confirm:()=>true,google:{accounts:{oauth2:{initTokenClient:({callback})=>({requestAccessToken:()=>callback({access_token:'invented-test-token',expires_in:3600})})}},picker:{DocsView:View,ViewId:{FOLDERS:'folders'},PickerBuilder:Picker,Action:{PICKED:'picked',CANCEL:'cancel'}}}};
- globalThis.fetch=(url,options)=>String(url).includes('/about?')?Promise.resolve(new Response(JSON.stringify({user:{permissionId:'invented-owner',emailAddress:'invented@example.invalid',me:true}}))):String(url).endsWith('?fields=id,name,mimeType,trashed')?Promise.resolve(new Response(JSON.stringify({id:http.folderId,name:'invented synthetic',mimeType:'application/vnd.google-apps.folder',trashed:false}))):(fakeGoogleFolderProof(url,options,{folderId:http.folderId,token:'invented-test-token'}) ?? http.fetch(url,options));
+ globalThis.fetch=(url,options)=>String(url).includes('/about?')?Promise.resolve(new Response(JSON.stringify({user:{permissionId:'invented-owner',emailAddress:'invented@example.invalid',me:true}}))):String(url).endsWith('?fields=id,name,mimeType,trashed')?Promise.resolve(new Response(JSON.stringify({id:drive.http.folderId,name:'invented synthetic',mimeType:'application/vnd.google-apps.folder',trashed:false}))):(fakeGoogleFolderProof(url,options,{folderId:drive.http.folderId,token:'invented-test-token'}) ?? drive.http.fetch(url,options));
  const storage=new DashboardSyntheticStorage({fullSnapshot:true,maintainOriginals:false});storage.config={clientId:'invented',apiKey:'invented',projectNumber:'1'};
- const session=new CanonicalWorkspaceSession({storage,online:()=>true});try{session.preview(replayFixture(1).ledger);await session.savePreviewToNewCopy();assert.equal(storage.lifecycle.fullSnapshot,true);assert.equal(session.store.base.format,'finance-tracker-full-snapshot-manifest');assert.equal(session.canEdit(),true);await session.reopen();assert.deepEqual(session.ledger,replayFixture(1).ledger);}finally{await storage.release().catch(()=>{});globalThis.window=previous.window;globalThis.fetch=previous.fetch;}
+ const session=new CanonicalWorkspaceSession({storage,online:()=>true});
+ try{await fn({storage,session,drive});}finally{await storage.release().catch(()=>{});globalThis.window=previous.window;globalThis.fetch=previous.fetch;}
+}
+const names=http=>[...http.files.values()].map(file=>file.metadata.name);
+test('actual Dashboard picker route initializes a new folder as lean ledger v1',async()=>{
+ const http=new HttpFullSnapshotDrive();
+ await withDashboard(http,async({storage,session})=>{
+  session.preview(replayFixture(1).ledger);await session.savePreviewToNewCopy();assert.equal(storage.lifecycle.fullSnapshot,true);assert.equal(storage.lifecycle.format,'lean-ledger-v1');
+  assert.equal(session.store.base.format,'finance-tracker-lean-ledger-manifest');assert.equal(session.canEdit(),true);await session.reopen();assert.deepEqual(session.ledger,replayFixture(1).ledger);
+  assert.ok(names(http).some(name=>name.startsWith('ft-lean-')));assert.equal(names(http).some(name=>name.startsWith('ft-full-')),false);
+ });
+});
+test('an existing full-snapshot v1 folder opens, saves and backs up as full-snapshot v1, and its backup restores to lean ledger v1',async()=>{
+ const h=setup();await h.lifecycle.start({initialize:true});const seed=h.lifecycle.createLedgerStore();await seed.load();await seed.save(replayFixture(1).ledger);await h.lifecycle.release();
+ await withDashboard(h.http,async({storage,session,drive})=>{
+  await session.open();assert.equal(storage.lifecycle.format,'full-snapshot-v1');assert.equal(session.store.valueCodec,'full-snapshot-v1');
+  session.correct({activityId:session.ledger.activities[0].activityId,type:'category-correction',categoryId:'invented',rationale:'Invented correction'});const expected=structuredClone(session.ledger);
+  await session.save();await session.reopen();assert.deepEqual(session.ledger,expected);
+  assert.equal(names(h.http).some(name=>name.startsWith('ft-lean-')||name.startsWith('finance-tracker-lean-ledger')),false,'nothing in lean ledger v1 format was written');
+  const raw=await session.exportBackup(),backup=JSON.parse(new TextDecoder().decode(raw));assert.equal(backup.format,'finance-tracker-full-snapshot-backup');
+  await session.release();await session.importBackup(raw);
+  drive.http=new HttpFullSnapshotDrive();await session.restoreBackupToNewCopy();
+  assert.equal(storage.lifecycle.format,'lean-ledger-v1');assert.equal(session.mode,'saved');assert.deepEqual(session.ledger,expected);
+  assert.ok(names(drive.http).some(name=>name.startsWith('ft-lean-')));
+ });
+});
+test('the folder manifest selects the storage format and two manifests are ambiguous',async()=>{
+ const listing=files=>({async listChildren(){return files;}});
+ const full={id:'f',name:'finance-tracker-full-snapshot-manifest.json'},lean={id:'l',name:'finance-tracker-lean-ledger-manifest.json'};
+ assert.equal((await inspectFullSnapshotFolder(listing([full]))).format,'full-snapshot-v1');
+ assert.equal((await inspectFullSnapshotFolder(listing([lean]))).format,'lean-ledger-v1');
+ assert.equal((await inspectFullSnapshotFolder(listing([]),{requireEmpty:true})).format,'lean-ledger-v1');
+ await assert.rejects(inspectFullSnapshotFolder(listing([full,lean])),{code:'ambiguous-manifest'});
 });
 test('interrupted save preserves draft until safe explicit outcome recheck',async()=>{
  const h=setup(),storage={lifecycle:null,async connect(){this.lifecycle=h.lifecycle;await h.lifecycle.start({initialize:true});},createLedgerStore(){return this.lifecycle.createLedgerStore();}};const session=new CanonicalWorkspaceSession({storage,online:()=>true});try{

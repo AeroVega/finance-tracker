@@ -20,6 +20,8 @@ An explicit recheck may reclaim only this page's own conclusively expired sessio
 
 ## Backup format and limitations
 
+A full-snapshot v1 folder exports `finance-tracker-full-snapshot-backup`, with the canonical ledger inside, up to 8 MiB. A lean ledger v1 folder exports `finance-tracker-lean-ledger-backup`, with the gzipped lean snapshot inside, so it admits any ledger the folder can store. Restore reads both and writes a new lean ledger v1 folder. See [lean ledger storage](LEAN_LEDGER_STORAGE.md#backup-format).
+
 Optional encryption uses AES-256-GCM with a fresh random 96-bit IV and 128-bit tag. PBKDF2-HMAC-SHA-256 uses a fresh random 128-bit salt and fixed 600,000 iterations. The password is not persisted/logged; lost passwords are unrecoverable. JavaScript cannot promise memory zeroization. The archive is bounded but buffered in memory, not streamed. Apple-device KDF latency and peak memory remain unmeasured.
 
 A plaintext SHA-256 checksum detects accidental corruption, not malicious replacement or sender authenticity. The archive codec preserves ledger fields accepted by the validator; it does not scrub arbitrary secrets inserted into free-text or extension fields. Treat downloaded backups as private files. Local copies cannot be remotely erased by the static app.
@@ -31,6 +33,8 @@ A plaintext SHA-256 checksum detects accidental corruption, not malicious replac
 Portable backup contains logical history and provenance, not original CSV payloads or physical Drive revision history. Restore must reject unsupported archives that carry originals. See [ADR-010](ARCHITECTURE_DECISIONS.md#adr-010-local-only-original-csv-files).
 
 The full-snapshot store retains all prior snapshots. Per-snapshot, manifest/envelope and commit-count caps do not cap aggregate history bytes. Every changed save uploads a full snapshot. Cold-open/recovery audits grow with retained commits; backup/restore are additional bounded but expensive operations. No automated garbage collection is implemented in the selected route.
+
+Both storage formats keep every save; the owner chose this for lean ledger v1 on 2026-12-01. A backup first audits every saved revision in either format. In a lean ledger v1 folder, Open audits only the newest transition, so Open time no longer grows with saved history and the backup carries the full audit instead. A damaged older revision makes the backup fail while the folder still opens. See [lean ledger storage](LEAN_LEDGER_STORAGE.md#history-retention-and-audits).
 
 ## User procedure (synthetic acceptance; not production authorization)
 
