@@ -140,7 +140,7 @@ for (const operation of ['assertCanWrite', 'heartbeat', 'resume', 'release']) te
     assert.equal(report.error.code, 'ownership-lost');
     assert.equal(report.where.surface, 'synthetic-year');
     assert.deepEqual(report.error.chain[0].context, {code:'ownership-lost', check:'closing-version-changed'});
-    assert.match(diagnostic.message, /could not be verified/);
+    assert.match(diagnostic.message, /could not verify its session/);
     assert.ok(!diagnostic.report.includes(http.folderId));
     return true;
   });

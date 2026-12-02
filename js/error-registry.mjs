@@ -39,7 +39,7 @@ const workspace = {
   'unsupported-canonical-profile': 'Only canonical version 5 is supported. Keep this folder unchanged and choose a new empty synthetic folder. Older copies are not migrated.',
   'unsupported-canonical-layout': 'Only canonical version 5 is supported. Create a new synthetic copy; existing files will not be changed.',
   'unsupported-derived-projection': 'This ledger contains a linked refund without a defined category. Keep the original copy. Add an explicit category correction to the original activity, save it, then retry the new copy.',
-  'canonical-ledger-required': 'This copy has no saved canonical ledger. Release it, create a copy in a new empty folder, then open that saved copy here.',
+  'canonical-ledger-required': 'This copy has no saved canonical ledger. Create a copy in a new empty folder, then open that saved copy here.',
   'deprecated-canonical-layout': 'This standalone grouped version-2 copy is no longer supported. It was not initialized or modified. Preserve it and create a new synthetic copy using canonical version 5.',
   'existing-copy-required': 'No saved copy was found in that folder. To start in an empty folder, choose Create a new folder. Open a folder only opens an existing copy.',
   'correction-rationale-required': 'Explain the evidence or reason for this correction.',
@@ -59,7 +59,7 @@ const workspace = {
   'transaction-unresolved': 'The save result is uncertain. Recover if offered, then reopen saved records before retrying.',
   'reconnect-required': 'The connection could not be verified. Reconnect and reopen saved records before editing.',
   'verified-draft-required': 'There is no verified draft eligible for saving. Reopen saved records before editing.',
-  'verified-preview-required': 'Release the open folder, and resolve any unverified save, before creating or restoring into a new folder.',
+  'verified-preview-required': 'Close the open folder, and resolve any unverified save, before creating or restoring into a new folder.',
   'new-empty-folder-required': 'The selected folder did not pass fresh-copy admission. No existing copy was changed; choose a newly created empty synthetic folder.',
   'seed-readback-mismatch': 'The new copy could not be independently verified. Keep this tab open, recover if offered, then reopen before deciding what to do next.',
   'transfer-link-rationale-required': 'Explain why these two activities represent the same transfer.',
@@ -82,7 +82,7 @@ const workspace = {
   'invalid-quiet-period': 'Choose a first and last day, with the first day on or before the last.',
   'invalid-quiet-period-withdrawal': 'That quiet period no longer applies to this account. Reopen saved data and try again.',
   'liability-balance-must-be-positive': 'Enter a nonnegative amount owed for this liability, without a minus sign.',
-  'release-unconfirmed': 'Release was not verified. Keep this copy selected and resolve its session before switching devices.'
+  'release-unconfirmed': 'Closing the folder was not verified. Choose Open a folder on any tab or device to continue there.'
 };
 const inputs = {
   'account-mapping-required': 'Choose a destination for every source account.',
@@ -162,8 +162,8 @@ const extra = Object.freeze({
   'recovery-required': 'Storage needs recovery before more changes can be saved. Keep this tab and folder unchanged. Use the recovery controls offered for this copy, then reopen and verify before retrying.',
   'adapter-contract': 'The storage adapter returned without confirming its required mutation guard. Keep this tab and folder unchanged and inspect the diagnostic before retrying.',
   'adapter-precondition-failed': 'The storage adapter failed before completing its mutation guard. The write outcome may still need recovery; keep this tab and folder unchanged and inspect the diagnostic before retrying.',
-  'stale-session': 'A previous storage session appears stale. Stop every other tab or device using this copy, then use the explicit stale-session recovery control if offered. Do not delete its marker.',
-  'session-active': 'Another storage session is active. Release it on the owning tab or device before opening this copy here.',
+  'stale-session': 'This tab’s storage session expired. Choose Open a folder to recover it here; your unsaved changes stay in this tab. Do not delete the session marker.',
+  'session-active': 'Another tab or device has this folder open. Choose Open a folder to continue here; the other tab or device stops saving.',
 
   "unexpected-error": "The application encountered an unexpected error. Stop this operation and keep the tab and any selected folder unchanged. Copy diagnostics before retrying; a save may not have finished verification.",
   'interruption-recipe-unrecognized': 'This is not the exact interruption recipe prepared by this version. No classification was changed or saved. Older or modified test folders are unsupported, not necessarily corrupt. Preserve this folder and use a new empty synthetic folder for a new interruption rehearsal.',
@@ -173,7 +173,7 @@ const extra = Object.freeze({
   'unknown': 'Action did not complete. Keep this tab and any selected folder unchanged. Copy diagnostics for inspection before retrying an operation that may have saved data.',
   'offline': 'The device is offline. Loaded records remain visible. Return online, then reopen and verify the saved copy before editing.',
   'authorization-required': 'Google authorization is unavailable. Keep your draft in this tab. Reconnect to the same copy and verify its state before retrying a save.',
-  'ownership-lost': 'This tab’s storage session could not be verified. Writes are disabled. Preserve the folder and marker; copy diagnostics before reconnecting.',
+  'ownership-lost': 'This folder was opened on another tab or device, or this tab could not verify its session, so saving is off here. Choose Open a folder to continue here. Your unsaved changes stay in this tab until you open again.',
   'not-owner': 'This tab does not own the storage session. Resolve the active session before reopening this copy.',
   'base-conflict': 'The saved copy changed. Reopen verified records before deciding what to retry.',
   'drive-network-error': 'A storage request failed to reach Google. Keep the folder unchanged and inspect its saved state before retrying any write.',

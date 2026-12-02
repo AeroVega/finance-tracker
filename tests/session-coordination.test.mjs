@@ -566,3 +566,47 @@ test("stale recovery bound to the matching expected session reclaims only that m
   assert.equal(adapter.record.sessionId, "new-session");
   assert.equal(session.canWrite, true);
 });
+
+test("an explicit Open takes over a live session: the old page loses writes and no release is needed", async () => {
+  // Owner direction (2026-11-30): opening the folder on another tab or device
+  // replaces a live session instead of asking the user to release it first.
+  const now = { value: 10_000 };
+  const adapter = new MemorySessionAdapter();
+  const first = coordinator(adapter, now, "first-session");
+  await first.start();
+  const second = coordinator(adapter, now, "second-session");
+  await expectCode(second.start(), "session-active");
+  await expectCode(second.recoverStale({ confirm: true }), "not-stale", "plain recovery still needs an expired heartbeat");
+  const taken = await second.recoverStale({ confirm: true, takeover: true });
+  assert.equal(taken.sessionId, "second-session");
+  assert.equal(adapter.record.sessionId, "second-session");
+  assert.equal(second.canWrite, true);
+  let called = false;
+  await expectCode(first.withWrite(() => { called = true; }), "ownership-lost");
+  assert.equal(called, false, "the displaced page cannot write");
+  await expectCode(first.heartbeat(), "not-owner");
+  // The displaced page takes the folder back the same way.
+  const back = coordinator(adapter, now, "first-again");
+  await back.recoverStale({ confirm: true, takeover: true });
+  assert.equal(adapter.record.sessionId, "first-again");
+});
+
+test("takeover still fails closed on an ambiguous marker or a marker that changes before replacement", async () => {
+  const now = { value: 10_000 };
+  const malformed = new MemorySessionAdapter({ format: "unknown" });
+  await expectCode(coordinator(malformed, now).recoverStale({ confirm: true, takeover: true }), "not-stale");
+  assert.deepEqual(malformed.record, { format: "unknown" });
+  const live = makeRecord(now.value, { heartbeatAt: 9_500, expiresAt: 11_500 });
+  const adapter = new MemorySessionAdapter(live);
+  let reads = 0;
+  const originalRead = adapter.read.bind(adapter);
+  adapter.read = async () => {
+    reads += 1;
+    if (reads === 2) adapter.record = makeRecord(now.value, { sessionId: "raced-session", heartbeatAt: 9_900, expiresAt: 11_900 });
+    return originalRead();
+  };
+  const session = coordinator(adapter, now);
+  await expectCode(session.recoverStale({ confirm: true, takeover: true }), "ownership-unknown");
+  assert.equal(adapter.record.sessionId, "raced-session");
+  assert.equal(session.canWrite, false);
+});

@@ -140,20 +140,27 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
     const items = report.summary.categories;
     const positive = items.filter(item => signOf(item.spending) > 0);
     const whole = positive.reduce((sum, item) => addExact(sum, item.spending), '0');
-    const rows = positive.map(item => ({...item, share:shareOf(item.spending, whole), slot:report.slots.get(item.key) ?? 0}));
+    const rows = positive.map(item => ({...item, share:shareOf(item.spending, whole)}));
     const small = rows.filter(row => row.share < SMALL_SHARE && !special(row.key));
     const main = small.length > 1 ? rows.filter(row => !small.includes(row)) : rows;
     if (small.length > 1) {
       const spending = small.reduce((sum, row) => addExact(sum, row.spending), '0');
-      main.push({key:'\u0000smaller', label:`Smaller categories (${small.length})`, spending, share:shareOf(spending, whole), slot:0, children:small});
+      main.push({key:'\u0000smaller', label:`Smaller categories (${small.length})`, spending, share:shareOf(spending, whole), children:small});
     }
     main.sort((a, b) => signOf(subtractExact(b.spending, a.spending)) || a.label.localeCompare(b.label, 'en'));
     const refunds = items.filter(item => signOf(item.spending) < 0);
     return {rows:main, refunds, whole};
   }
+  // A category shows its own color. The Smaller row is neutral, and spending
+  // without a category is hatched, never a hue.
+  const paint = (element, row) => {
+    if (row.key === '\u0000smaller') element.dataset.slot = 'smaller';
+    else if (special(row.key)) element.dataset.slot = 'none';
+    else element.dataset.color = report.colors.get(row.key);
+  };
   const swatch = row => {
     const mark = node('span', undefined, 'swatch');
-    mark.dataset.slot = special(row.key) && row.key !== '\u0000smaller' ? 'none' : String(row.slot);
+    paint(mark, row);
     mark.setAttribute('aria-hidden', 'true');
     return mark;
   };
@@ -187,8 +194,8 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
     pattern.setAttribute('patternUnits', 'userSpaceOnUse'); pattern.setAttribute('patternTransform', 'rotate(45)');
     const line = svg('rect'); line.setAttribute('width', '1.4'); line.setAttribute('height', '4'); line.setAttribute('class', 'donut-hatch-line');
     pattern.append(line); defs.append(pattern); plot.append(defs);
-    // Slices sit in colour-slot order, not rank, so neighbours keep validated contrast.
-    const order = row => row.slot ? row.slot : row.key === '\u0000smaller' ? 8 : special(row.key) ? 9 : 7;
+    // Slices follow the legend's rank, with Smaller and the hatched rows last. Gaps separate neighbours of similar color.
+    const order = row => row.key === '\u0000smaller' ? 1 : special(row.key) ? 2 : 0;
     const slices = [...rows].sort((a, b) => order(a) - order(b) || signOf(subtractExact(b.spending, a.spending)));
     const gap = slices.length > 1 ? 7 : 0;
     let start = 0;
@@ -198,7 +205,7 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
       const circle = svg('circle');
       for (const [key, value] of [['cx', 60], ['cy', 60], ['r', 46], ['pathLength', 1000], ['transform', 'rotate(-90 60 60)']]) circle.setAttribute(key, String(value));
       circle.setAttribute('class', 'donut-slice');
-      circle.dataset.slot = special(row.key) && row.key !== '\u0000smaller' ? 'none' : String(row.slot);
+      paint(circle, row);
       circle.setAttribute('stroke-dasharray', `${Math.max(length - gap, 1.5)} ${1000 - Math.max(length - gap, 1.5)}`);
       circle.setAttribute('stroke-dashoffset', String(-start - gap / 2));
       const selected = chosenCategory === row.key || row.children?.some(child => child.key === chosenCategory);

@@ -40,12 +40,9 @@
   /* Chart series, validated for CVD separation on --page and --surface. */
   --series-in: #28a28d;
   --series-out: #9079e4;
-  /* Spending categories, in fixed slot order. Validated as adjacent pairs on
-     --surface (CVD and normal vision) with the dataviz palette checker. Slot 0
-     is every other category; missing detail is hatched, never a hue. */
-  --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888;
-  --cat-4: #d28e05; --cat-5: #e24d8b; --cat-6: #9887ef;
-  --cat-0: #6b7d8a;
+  /* Home's Smaller categories row. Each category uses its own [data-color];
+     missing detail is hatched, never a hue. */
+  --cat-smaller: #6b7d8a;
   /* Component aliases used by mounted workflow components. */
   --border: var(--line-strong);
   --raised: var(--surface-2);
@@ -296,13 +293,7 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .donut-slice[data-dim="false"] { stroke-width: 17; }
 .donut-slice[data-dim="true"] { opacity: .4; }
 .donut-hatch-line { fill: var(--muted); }
-:is(.donut-slice, .swatch)[data-slot="1"] { --swatch: var(--cat-1); }
-:is(.donut-slice, .swatch)[data-slot="2"] { --swatch: var(--cat-2); }
-:is(.donut-slice, .swatch)[data-slot="3"] { --swatch: var(--cat-3); }
-:is(.donut-slice, .swatch)[data-slot="4"] { --swatch: var(--cat-4); }
-:is(.donut-slice, .swatch)[data-slot="5"] { --swatch: var(--cat-5); }
-:is(.donut-slice, .swatch)[data-slot="6"] { --swatch: var(--cat-6); }
-:is(.donut-slice, .swatch)[data-slot="0"] { --swatch: var(--cat-0); }
+:is(.donut-slice, .swatch)[data-slot="smaller"] { --swatch: var(--cat-smaller); }
 .donut-slice { stroke: var(--swatch); }
 .donut-slice[data-slot="none"] { stroke: url(#donut-hatch); }
 .donut-total { position: absolute; inset: 0; display: grid; place-content: center; gap: 0; text-align: center; pointer-events: none; }
@@ -971,6 +962,14 @@ body[data-start="true"] #more-drawer :is(#drawer-import, #drawer-workspace, #dra
 .draft-bar:not([data-state="busy"]) .save-status-mark [data-icon="busy"],
 .draft-bar:not([data-state="unverified"], [data-state="recovery"]) .save-status-mark [data-icon="alert"] { opacity: 0; filter: blur(3px); transform: scale(.55); }
 .draft-bar[data-state="busy"]::after { content: ""; position: absolute; top: -1px; left: 18px; right: 18px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 40% 100% no-repeat; animation: progress-sweep 1.4s ease-in-out infinite; }
+/* The list opens above the indicator, inside the bar, and scrolls on its own so Save stays in reach. */
+.draft-changes { flex: 1 1 100%; max-height: min(45vh, 22rem); overflow-y: auto; overscroll-behavior: contain; padding: var(--s1) var(--s2) var(--s3) 0; border-bottom: 1px solid var(--line); }
+.draft-changes[hidden] { display: none; }
+.draft-changes-title { margin: 0 0 var(--s2); color: var(--muted); font-size: var(--fs-xs); font-weight: 550; }
+.draft-changes ol { display: grid; gap: var(--s3); margin: 0; padding-left: 1.4em; font-size: var(--fs-sm); }
+.draft-changes ul { margin: var(--s1) 0 0; padding-left: 1.1em; color: var(--muted); overflow-wrap: anywhere; }
+.draft-changes-hint { color: var(--accent); font-size: var(--fs-xs); font-weight: 550; }
+.draft-changes-hint[hidden] { display: none; }
 .draft-undo { flex: 0 0 auto; }
 .draft-undo .icon { width: 18px; height: 18px; }
 .draft-undo[hidden] { display: none; }

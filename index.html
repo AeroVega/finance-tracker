@@ -538,7 +538,7 @@
             <div class="action-option" id="undo-last-change-option"><button id="undo-last-change" class="secondary-button" type="button" disabled aria-describedby="undo-last-change-help">Undo last change</button><p id="undo-last-change-help" class="action-help">Unavailable until the workspace is ready.</p></div>
             <div class="action-option" id="revert-all-changes-option"><button id="revert-all-changes" class="secondary-button" type="button" disabled aria-describedby="revert-all-changes-help">Discard all unsaved changes</button><p id="revert-all-changes-help" class="action-help">Unavailable until the workspace is ready.</p></div>
             <div class="action-option" id="reopen-ledger-option"><button id="reopen-ledger" class="secondary-button" type="button" disabled aria-describedby="reopen-ledger-help">Reopen saved</button><p id="reopen-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
-            <div class="action-option" id="release-ledger-option"><button id="release-ledger" class="secondary-button" type="button" disabled aria-describedby="release-ledger-help">Release session</button><p id="release-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
+            <div class="action-option" id="release-ledger-option"><button id="release-ledger" class="secondary-button" type="button" disabled aria-describedby="release-ledger-help">Close this folder</button><p id="release-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
           </div>
           <div id="more-connect" class="connect-slot"></div>
         </section>
@@ -574,7 +574,7 @@
               <div class="action-option"><button id="recover-ledger" class="secondary-button" type="button" disabled aria-describedby="recover-ledger-help">Recover interrupted operation</button><p id="recover-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
               <div class="action-option"><button id="recover-stale" class="secondary-button" type="button" disabled aria-describedby="recover-stale-help">Confirm stopped session and recover</button><p id="recover-stale-help" class="action-help">Unavailable until the workspace is ready.</p></div>
             </div>
-            <p class="field-help">Use one device or tab at a time. Release for an immediate handoff, or close the tab and wait for its heartbeat to expire before opening the same folder. Session coordination is best-effort.</p>
+            <p class="field-help">Use one device or tab at a time. Opening the folder on another tab or device moves it there, and the tab that had it stops saving. Session coordination is best-effort.</p>
             <section class="diagnostic-history" aria-labelledby="recent-problems-heading">
               <h3 id="recent-problems-heading">Recent problems</h3>
               <p class="field-help">Reports stay in this tab only. Nothing is sent automatically.</p>
@@ -599,7 +599,8 @@
       </section>
 
       <div id="draft-bar" class="draft-bar" role="region" aria-label="Save status">
-        <a class="draft-indicator" id="draft-status-link" href="#storage"><span class="save-status-mark icon-swap" aria-hidden="true"><svg data-icon="dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg><svg data-icon="busy" viewBox="0 0 24 24" fill="none"><circle class="mark-track" cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg><svg data-icon="alert" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg></span><span id="draft-summary" aria-live="polite">Changes stay in this tab</span><span id="operation-timing" aria-live="off"></span></a>
+        <div id="draft-changes" class="draft-changes" hidden><h2 class="draft-changes-title">Unsaved changes, oldest first</h2><ol id="draft-changes-list"></ol></div>
+        <a class="draft-indicator" id="draft-status-link" href="#storage" aria-controls="draft-changes"><span class="save-status-mark icon-swap" aria-hidden="true"><svg data-icon="dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/></svg><svg data-icon="busy" viewBox="0 0 24 24" fill="none"><circle class="mark-track" cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg><svg data-icon="alert" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.5h.01"/></svg></span><span id="draft-summary" aria-live="polite">Changes stay in this tab</span><span id="draft-changes-hint" class="draft-changes-hint" hidden>Show</span><span id="operation-timing" aria-live="off"></span></a>
         <button id="draft-undo" class="text-button draft-undo" type="button" aria-label="Undo last change" hidden disabled><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 14 4.5 9.5 9 5"/><path d="M4.5 9.5H14a5.5 5.5 0 0 1 0 11h-3"/></svg>Undo</button>
         <div class="action-option" id="save-ledger-option"><button id="save-ledger" class="primary-button" type="button" disabled aria-describedby="save-ledger-help">Save changes</button><p id="save-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
       </div>
@@ -616,7 +617,7 @@
     <nav class="drawer-nav" aria-label="More">
       <div class="drawer-group">
         <a class="drawer-row" href="#import" id="drawer-import"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg><span>Import a CSV<small>Wells Fargo, SoFi or Fidelity export</small></span></a>
-        <a class="drawer-row" href="#storage" id="drawer-workspace" data-target="session-heading"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg><span>This workspace<small>Save, undo, reopen or release</small></span></a>
+        <a class="drawer-row" href="#storage" id="drawer-workspace" data-target="session-heading"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg><span>This workspace<small>Save, undo or reopen</small></span></a>
         <a class="drawer-row" href="#migration" id="drawer-migration"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3.5v3M15 3.5v3M8.5 14h2M13.5 14h2M8.5 17h2"/></svg><span>History migration<small>Type the old workbook in, one year at a time</small></span></a>
       </div>
       <div class="drawer-group">

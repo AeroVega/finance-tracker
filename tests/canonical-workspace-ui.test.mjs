@@ -344,7 +344,7 @@ test('failed release remains selected and read-only until verified closure', asy
   assert.equal(h.state.releases, 1);
   assert.equal(h.storage.lifecycle, h.lifecycle);
   assert.equal(h.get('action-status').dataset.kind, 'error');
-  assert.match(h.get('action-status').textContent, /Release was not verified/);
+  assert.match(h.get('action-status').textContent, /Closing the folder was not verified/);
   assert.equal(h.get('save-ledger').disabled, true);
   assert.equal(h.storage.accessToken, 'invented-token');
   assert.deepEqual(h.modelSession.ledger, proposed);
@@ -1057,6 +1057,18 @@ test('staged changes persist across pages and explicit save remains available wi
   const proposed = structuredClone(h.modelSession.ledger);
   assert.equal(h.get('draft-bar').hidden, false);
   assert.match(h.get('draft-summary').textContent, /1 unsaved change/);
+  // The bar opens the list of unsaved changes in place.
+  const hash = h.location.hash;
+  assert.equal(h.get('draft-changes').hidden, true);
+  await h.click('draft-status-link');
+  assert.equal(h.get('draft-changes').hidden, false);
+  assert.equal(h.get('draft-status-link').attributes['aria-expanded'], 'true');
+  assert.equal(h.location.hash, hash, 'opening the list does not navigate');
+  const steps = h.get('draft-changes-list').children;
+  assert.equal(steps.length, 1);
+  assert.match(text(steps[0]), /Changed a transaction/);
+  await h.click('draft-status-link');
+  assert.equal(h.get('draft-changes').hidden, true);
   for (const page of ['#storage','#account','#reconciliation','#overview']) await h.navigate(page);
   assert.deepEqual(h.modelSession.ledger, proposed); assert.equal(h.state.writes, 0);
   await h.click('save-ledger');
@@ -1495,12 +1507,12 @@ test('release stays visible but disabled until ownership and save outcome permit
   Object.defineProperty(coordinator, 'canWrite', {configurable:true,value:false});
   await h.event('online');
   assert.equal(h.get('release-ledger').disabled, true);
-  assert.match(h.get('release-ledger-help').textContent, /ownership/);
+  assert.match(h.get('release-ledger-help').textContent, /no longer holds the folder/);
   await h.get('release-ledger').emit('click'); assert.equal(h.state.releases, 0);
   if (original) Object.defineProperty(coordinator, 'canWrite', original); else delete coordinator.canWrite;
   Object.defineProperty(h.lifecycle.engine, 'recoveryRequired', {configurable:true,value:true}); await h.event('online');
   assert.equal(h.get('release-ledger').disabled, true);
-  assert.match(h.get('release-ledger-help').textContent, /ownership/);
+  assert.match(h.get('release-ledger-help').textContent, /interrupted save/);
   delete h.lifecycle.engine.recoveryRequired;
   h.modelSession.pendingSave = {lifecycle:h.lifecycle,priorSequence:0};
   Object.defineProperty(h.lifecycle.engine, 'saveAttempt', {configurable:true,value:{sequence:1,authorityDispatched:true}});
@@ -1583,7 +1595,8 @@ test('Home shows workbook spending its categories do not cover as a hatched Not 
   await h.click('open-ledger');
   await h.navigate('#storage');
   const file = inventedHistory('Invented workbook.xlsx', '900.00');
-  file.records[0].month = '2025-01'; file.expectedMonthRange = {start:'2025-01', end:'2025-01'};
+  // The fixture imports cover 2025. An import that overlaps a workbook month replaces it (history-migration.test.mjs).
+  file.records[0].month = '2024-12'; file.expectedMonthRange = {start:'2024-12', end:'2024-12'};
   file.records[0].summary.expenseTotal.amount = '600.00';
   file.records[0].breakdowns = {expenseCategories:{complete:false, items:[{label:'Invented living', amount:{amount:'450.00', currency:'USD'}}]}};
   await selectHistoryFile(h, historyTestFile(file));
@@ -1594,7 +1607,10 @@ test('Home shows workbook spending its categories do not cover as a hatched Not 
   await h.click('historical-summary-stage');
   await h.navigate('#overview');
   await h.choose('month-filter', '2025-01');
-  assert.match(h.get('summary-scope').textContent, /Reported/, 'the workbook month is the source, not the imported transactions');
+  assert.doesNotMatch(h.get('summary-scope').textContent, /Reported/, 'an imported month never uses the workbook');
+  await h.click('period-prev');
+  assert.equal(h.get('month-filter').value, '2024-12');
+  assert.match(h.get('summary-scope').textContent, /Reported/, 'a workbook month with no overlapping import keeps the workbook');
   const rows = h.get('category-legend').children.map(item => item.children[0]);
   assert.deepEqual(rows.map(row => row.attributes['aria-label']),
     ['Invented living, $450.00, 75% of spending', 'Not broken down, $150.00, 25% of spending'], 'the uncovered amount stays visible, never dropped');

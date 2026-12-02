@@ -7,6 +7,7 @@
    summary. A month with no historical summary uses known transaction subtotals,
    labelled partial. Gaps stay null and are never drawn or summed as zero, and
    currencies are never combined. */
+import {automaticCategoryColor} from './category-catalog.mjs';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 const YEAR = /^\d{4}$/;
@@ -112,7 +113,8 @@ export function evidenceBasis({history, view, checkedMonth = null}) {
   const selected = view.accounts.find(account => account.accountId === accountId);
   const belongs = row => !accountId || (row.record.scope?.kind === 'accounts' &&
     row.record.scope.accountIds.length === 1 && row.record.scope.accountIds[0] === accountId);
-  const matching = history.filter(belongs);
+  // A month an import replaced uses imported activity, like a month after the history.
+  const matching = history.filter(row => !row.supersededBy?.length && belongs(row));
   const anchor = matching.at(-1);
   const accountName = selected?.displayName ?? 'All accounts';
   if (anchor) {
@@ -256,11 +258,11 @@ export function buildPeriodReport({history, view, reader, period, today, checked
     comparison = previous.every(hasData) ? {label, months:compare.months, available:true, summary:summarizeRows(previous)}
       : {label, months:compare.months, available:false, summary:null};
   }
-  // Colours follow the category, never its rank in one period: the six largest
-  // lifetime categories keep the same slot in every period.
+  // Each category shows its own palette color, the one the Categories page shows.
+  // A workbook-only name has no record, so it gets the automatic color for that name.
   const lifetime = summarizeRows(monthRange(bounds.first, bounds.last).map(month));
-  const slots = new Map(lifetime.categories.filter(item => !item.key.startsWith('\u0000') && signOf(item.spending) > 0)
-    .slice(0, 6).map((item, i) => [item.key, i + 1]));
+  const colors = new Map(lifetime.categories.filter(item => !item.key.startsWith('\u0000'))
+    .map(item => [item.key, item.categoryId ? reader.catalog.colorOf(item.categoryId) : automaticCategoryColor(item.key)]));
   const kind = periodKind(period);
   let trend;
   // Lifetime and a range longer than a year draw one column per calendar year.
@@ -287,5 +289,5 @@ export function buildPeriodReport({history, view, reader, period, today, checked
       if (hasData(month(value))) { latestWithData = value; break; }
     }
   }
-  return {period, kind, currency:basis.currency, context:basis.context, bounds, rows, summary, comparison, slots, trend, latestWithData};
+  return {period, kind, currency:basis.currency, context:basis.context, bounds, rows, summary, comparison, colors, trend, latestWithData};
 }

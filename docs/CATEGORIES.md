@@ -55,7 +55,7 @@ The palette has 12 names: blue, cyan, teal, green, gold, orange, brown, red, pin
 
 - **Shown color.** A category shows its chosen color. Without one, a subcategory shows its parent's color, and a top-level category shows an automatic color picked by a fixed hash of its ID. The automatic color is the same on every device and never changes when categories are added, renamed or deleted. Any ID has a color, including a deleted one.
 - **Never color alone.** A swatch always sits beside the category's name and is hidden from assistive technology. The Categories page also names the color in words, with "(automatic)" when nothing was chosen.
-- **Where it shows.** The Categories page, the category filter in Activity, and each Activity row's category. Home's spending donut keeps its own validated slot palette; it does not use category colors.
+- **Where it shows.** The Categories page, the category filter in Activity, each Activity row's category, and Home's spending donut and its legend.
 
 ## Categories page
 

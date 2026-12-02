@@ -75,7 +75,7 @@ What the owner confirmed, which this page relies on:
 - **Scope.** Each month from January 2023 through **August 2026** (the default last month; still editable). September 2026 and later come from CSV imports, which the owner chose on 2026-11-27 has income and expense totals with top-level category breakdowns. The history is complete: no blank, partial or estimated months. Transfers and the Fidelity investment account are out of scope.
 - **Categories.** Top-level categories never changed, so they are defined once for the whole migration. **Subcategories are not migrated.** The owner adds each subcategory's amount into its category. This needs no format change: a breakdown item is just a labelled amount.
 - **Net worth.** The workbook's net worth is a formula: the previous month plus income minus expenses. Its figure for a month is the balance at midnight on the 1st. Only one value is stored: January 2023's closing balance, computed as the workbook's opening figure (January 1, 2023) plus January income minus expenses. That is the workbook's own formula. `provenance.snapshotAsOf` is `2023-01-31` and `provenance.cells.netWorthSnapshot` records the opening amount and the derivation. Every later month uses the existing cash-flow estimate. No workbook estimate is stored as an observed snapshot.
-- **Overlap.** Imported CSVs should replace a migrated month. Every migrated record has `scope: {kind:"accounts"}` with the accounts the owner selects, so the existing overlap policy applies unchanged: a month switches to transaction detail only after a complete reconciliation is recorded for it (More → Historical monthly summaries).
+- **Overlap.** Imported CSVs replace a migrated month. See [Imports replace overlapping months](#imports-replace-overlapping-months).
 
 **Flow** (`#migration`, [history-migration-page.mjs](../js/history-migration-page.mjs), model in [history-migration.mjs](../js/history-migration.mjs)):
 
@@ -95,7 +95,7 @@ Typed cells that are not staged exist only in this tab. Leaving or releasing the
 
 - **Source.** The view reads `getHistoricalMonthlySummaryView`, the same accepted months Home's trend and Planning read. It never copies, moves or rewrites a record. Migrated history lives only in `historicalSummaryBatches`, and every activity comes from an import run, so the two sources never mix and need no new provenance field.
 - **Grain.** Each entry is a month total: money in, money out, the income sources and expense categories typed for it, and January 2023's net-worth figure. The page says these are month summaries, not transactions. They never appear in the Activity list, and no transaction appears here.
-- **Source label.** A month reads "Workbook totals" while the workbook is its source in reports. After a complete reconciliation lets imported transactions replace it ([Overlap policy](#overlap-policy)), it reads "Imported transactions used instead", and its workbook figures stay listed.
+- **Source label.** A month reads "Workbook totals" while the workbook is its source in reports. Once an overlapping import or a complete reconciliation replaces it ([Overlap policy](#overlap-policy)), it reads "Imported transactions used instead", and its workbook figures stay listed.
 - **Provenance.** Each month names its workbook and worksheet, and says whether it was typed on the History migration page (batch version 2) or reviewed from a history file (version 1).
 
 ## Review, save, and portability
@@ -107,6 +107,19 @@ Preview never writes storage. The app shows all input rows, gaps and findings. M
 The first accepted batch extends the *logical* canonical ledger from version 1 to version 2. Older ledgers and backups with no history are still v1 and remain readable; they are not rewritten merely by opening or saving without history. The v2 ledger contains append-only `historicalSummaryBatches` and `historicalReconciliations`, with separately versioned record schemas. Unsupported ledger versions fail closed; an older app without this change will not open a newly saved v2 ledger. The full-snapshot v1 physical protocol and the portable backup envelopes are unchanged. Their normal hash/readback paths cover the entire logical ledger including historical records and their decision evidence. Plain and encrypted backups preserve the history. A restored copy starts a new physical lineage as before.
 
 ## Overlap policy
+
+### Imports replace overlapping months
+
+**Owner direction, 2026-11-30.** A CSV import replaces a migrated month when its declared coverage overlaps any day of that month. Only an import into an account the record covers counts, so a Fidelity import never replaces a workbook month that leaves Fidelity out. A record with no account scope is replaced by an import into any account.
+
+- **Everywhere but the Workbook view.** `getHistoricalMonthlySummaryView` lists the replacing import runs in `supersededBy`. `evidenceBasis` in [home-period-report.mjs](../js/home-period-report.mjs) leaves those months out, so Home, Insights, Planning and budgets use imported activity for them, labelled **Checked** or **Partial** like any month after the history.
+- **Nothing is deleted.** The batch stays saved and the Workbook view still lists the month with its figures.
+- **Partial overlap.** An import that covers only part of a month still replaces the whole month. The month then shows only the imported transactions and is labelled **Partial** unless bank balances confirm it. The workbook total is never added to it.
+- **Net worth.** Replacement changes income and expenses only. The January 2023 net-worth anchor stays.
+
+### Complete reconciliation
+
+The rest of this section is the earlier, stricter rule. It still applies, and a reconciled month uses its reviewed transaction report.
 
 The Historical months view chooses one effective source for income and expenses. It keeps and labels the workbook summary unless the user confirms complete reconciliation with written reason and evidence for the same month, currency, and explicit account set. Each account needs a processed, full-calendar-month import; overlapping partial imports are not combined to establish coverage in Alpha. Declared coverage, transaction existence, and equal totals are each insufficient. Pending activity, unclassified or ineligible activity, and unresolved review observations prevent the override. Unknown or aggregate workbook scope, incompatible currency, and absent or mismatched accounts retain workbook coverage.
 

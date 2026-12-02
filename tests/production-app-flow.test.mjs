@@ -296,7 +296,7 @@ test('private expiry blocks writes, reauthorization keeps the folder, and an int
  }finally{await h.close();}
 });
 
-test('private ownership: an active session refuses another device; an expired one is reclaimed without the abandoned draft',async()=>{
+test('private ownership: another device takes over an active session without the abandoned draft, and the first device cannot save it',async()=>{
  const realNow=Date.now;let now=realNow();const h=await setup();const a=h.folder('a','invented private ledger');let other;
  try{
   Date.now=()=>now;
@@ -305,14 +305,12 @@ test('private ownership: an active session refuses another device; an expired on
   h.session.addAccount({institutionId:'sofi',accountType:'savings',displayName:'Abandoned invented draft',currency:'USD'});
   other=new DashboardSyntheticStorage({dataClass:'production',release:TEST_RELEASE});other.config=h.storage.config;
   const writes=a.requests.filter(row=>row.method!=='GET'&&row.kind!=='session-marker').length;
-  await assert.rejects(other.connect({requireExisting:true}),{code:'session-active'});
-  assert.equal(other.lifecycle.acceptingWrites,false);
-  h.storage.lifecycle.coordinator.heartbeatStop?.();now+=120001;
+  // No release and no wait for the heartbeat to expire.
   await other.connect({requireExisting:true});
   assert.equal(other.lifecycle.acceptingWrites,true);assert.equal(other.lifecycle.dataClass,'production');
   assert.deepEqual(await other.createLedgerStore().load(),saved);
   assert.equal(a.requests.filter(row=>row.method!=='GET'&&row.kind!=='session-marker').length,writes);
-  // The stale first device cannot save its abandoned draft.
+  // The displaced first device cannot save its abandoned draft.
   await assert.rejects(h.session.save());assert.deepEqual((await (async()=>{await other.release();return independentOpen(a,'production');})()).ledger,saved);
  }finally{
   try{if(other?.lifecycle)await other.release();}finally{other?.lifecycle?.coordinator.heartbeatStop?.();await h.close();Date.now=realNow;}

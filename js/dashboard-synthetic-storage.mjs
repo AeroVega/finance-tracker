@@ -415,11 +415,13 @@ export class DashboardSyntheticStorage {
           await this.lifecycle.start({initialize:requireEmpty,admission});
         }
       } catch (error) {
-        // Only an explicit Open/Reconnect can reclaim. The coordinator rereads
-        // the exact stale marker immediately before takeover; all other
-        // failures (including a fresh or uncertain competing marker) refuse.
-        if (!requireExisting || requireEmpty || error?.code !== 'stale-session') throw error;
-        await this.lifecycle.recoverStaleSession({ confirm: true, admission });
+        // Only an explicit Open/Reconnect can reclaim. It takes over a stale
+        // marker, or the live marker of another tab or device, so nobody has to
+        // release first (owner direction, 2026-11-30). The coordinator rereads
+        // the exact marker immediately before takeover; an uncertain or
+        // malformed marker still refuses.
+        if (!requireExisting || requireEmpty || !['stale-session', 'session-active', 'ownership-lost'].includes(error?.code)) throw error;
+        await this.lifecycle.recoverStaleSession({ confirm: true, takeover: error.code !== 'stale-session', admission });
       }
       // An existing copy is designated only after its full history verified.
       if (requireExisting) this.commitFolderDesignation();

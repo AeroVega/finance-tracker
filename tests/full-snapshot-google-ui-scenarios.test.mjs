@@ -150,14 +150,25 @@ test('reauthorization refuses a newly shared folder and keeps staged changes',as
  }finally{await h.close();}
 });
 
-test('explicit Open refuses another fresh session without modifying saved data',async()=>{
- const h=await setup();try{
+test('explicit Open takes over another live session without modifying saved data, and the first page can no longer save',async()=>{
+ const h=await setup();let other;try{
   await h.page.until(()=>!h.page.get('create-ledger').disabled);await h.page.click('create-ledger');
-  const other=new DashboardSyntheticStorage();other.config=h.storage.config;
-  const mutations=h.http.mutations;
-  await assert.rejects(other.connect({requireExisting:true}),{code:'session-active'});
-  assert.equal(h.http.mutations,mutations);assert.equal(other.lifecycle.acceptingWrites,false);
- }finally{await h.close();}
+  const saved=structuredClone(h.session.ledger);
+  const manifest=()=>[...h.http.files.values()].find(f=>f.metadata.name===FULL_SNAPSHOT_MANIFEST_NAME).bytes.slice();
+  const before=manifest();
+  other=new DashboardSyntheticStorage();other.config=h.storage.config;
+  await other.connect({requireExisting:true});
+  assert.equal(other.lifecycle.acceptingWrites,true,'no release was needed');
+  assert.deepEqual(manifest(),before,'only the session marker changed');
+  assert.deepEqual(await other.createLedgerStore().load(),saved);
+  h.session.correct({activityId:h.session.ledger.activities[0].activityId,type:'category-correction',categoryId:'invented',rationale:'Invented'});
+  await assert.rejects(h.session.save());
+  assert.deepEqual(manifest(),before,'the displaced page wrote nothing');
+  // The displaced page takes the folder back with Open; the other page loses it in turn.
+  await h.storage.connect({requireExisting:true});
+  assert.equal(h.storage.lifecycle.acceptingWrites,true);
+  await assert.rejects(other.lifecycle.coordinator.assertCanWrite({online:true}));
+ }finally{try{if(other?.lifecycle?.coordinator.canWrite)await other.release();}finally{other?.lifecycle?.coordinator.heartbeatStop?.();await h.close();}}
 });
 
 test('explicit Open reclaims a conclusively stale session and verifies its published save',async()=>{

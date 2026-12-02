@@ -323,13 +323,14 @@ class FullSnapshotStorage {
  }
  // Cancels and settles an early audit that will not be used.
  async #dropEarly(early){if(!early)return;this.invalidate();early.context.controller.abort();await Promise.allSettled(early.reads);if(this.#context===early.context)this.#context=null;}
- async start({initialize=false,recoverStale=false,admission,expectedStaleSessionId}={}){
+ async start({initialize=false,recoverStale=false,takeover=false,admission,expectedStaleSessionId}={}){
   if(initialize&&(recoverStale||admission))fail('invalid-initialization');
-  if(expectedStaleSessionId!==undefined&&!recoverStale)fail('invalid-initialization');
+  if((expectedStaleSessionId!==undefined||takeover)&&!recoverStale)fail('invalid-initialization');
+  if(takeover&&expectedStaleSessionId!==undefined)fail('invalid-initialization');
   const priorSessionId=this.coordinator.session?.sessionId,hadUnresolved=this.#recoveryRequired;
   const early=this.#earlyAudit(admission,recoverStale);
   try{
-   if(recoverStale)await this.coordinator.recoverStale({confirm:true,...(expectedStaleSessionId===undefined?{}:{expectedSessionId:expectedStaleSessionId})});else await this.coordinator.start();
+   if(recoverStale)await this.coordinator.recoverStale({confirm:true,...(takeover?{takeover:true}:{}),...(expectedStaleSessionId===undefined?{}:{expectedSessionId:expectedStaleSessionId})});else await this.coordinator.start();
    this.#stopHeartbeat?.();this.#stopHeartbeat=this.coordinator.startHeartbeat({setIntervalImpl:this.setIntervalImpl,clearIntervalImpl:this.clearIntervalImpl,isOnline:()=>true,onError:()=>this.invalidate()});
   }catch(error){await this.#dropEarly(early);throw error;}
   const claimedSessionId=this.coordinator.session?.sessionId;

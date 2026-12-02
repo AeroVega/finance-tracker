@@ -18,12 +18,13 @@ export function mountWorkbookHistoryPage({$, node, session, money, plural}) {
     const {summary, breakdowns = {}, provenance} = row.record;
     const item = node('li', undefined, 'history-month');
     const details = node('details'), head = node('summary');
-    const replaced = row.source === 'transactions';
+    const reconciled = row.source === 'transactions', imported = row.supersededBy?.length > 0;
     head.append(node('strong', monthName(row.month)),
       node('span', `In ${amount(summary.incomeTotal)} · Out ${amount(summary.expenseTotal)}`, 'history-figures'),
-      node('span', replaced ? 'Imported transactions used instead' : 'Workbook totals', 'history-source'));
+      node('span', reconciled || imported ? 'Imported transactions used instead' : 'Workbook totals', 'history-source'));
     const body = node('div', undefined, 'history-month-body');
-    if (replaced) body.append(node('p', 'A complete reconciliation of the imported transactions replaces these totals in Home and Planning. The workbook figures stay recorded here.', 'field-help'));
+    if (reconciled) body.append(node('p', 'A complete reconciliation of the imported transactions replaces these totals in Home and Planning. The workbook figures stay recorded here.', 'field-help'));
+    else if (imported) body.append(node('p', 'An imported CSV covers this month, so its transactions replace these totals everywhere else in the app. The workbook figures stay recorded here and are not deleted.', 'field-help'));
     for (const [key, title] of [['incomeSources', 'Money in by source'], ['expenseCategories', 'Money out by category']]) {
       const part = breakdowns[key];
       if (!part?.items?.length) continue;

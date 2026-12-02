@@ -217,7 +217,20 @@ export async function prepareHistoricalReconciliation(ledger, {month: label, rea
   return {...ledger,historicalReconciliations:[...ledger.historicalReconciliations,reconciliation]};
 }
 
-/** Review rows expose one effective cash-flow source and an independent snapshot. */
+// Owner direction (2026-11-30): a CSV import whose declared coverage overlaps a
+// history month replaces that month everywhere except the Workbook history
+// view. Only imports into an account the record covers count, so a Fidelity
+// import never replaces a workbook month that leaves Fidelity out. The record
+// stays saved and listed; nothing is deleted.
+function supersedingRuns(ledger, label, record) {
+  const {start, end} = dateRange(label);
+  const covered = record.scope?.kind === 'accounts' ? new Set(record.scope.accountIds) : null;
+  return ledger.imports.filter(run => run.declaredCoverage.start <= end && run.declaredCoverage.end >= start &&
+    (!covered || covered.has(run.accountId))).map(run => run.importRunId);
+}
+
+/** Review rows expose one effective cash-flow source and an independent snapshot.
+ * `supersededBy` lists the import runs that replace a month's summary in reports. */
 export async function getHistoricalMonthlySummaryView(ledger) {
   const accepted = acceptedByMonth(ledger);
   const estimates = manualNetWorthEstimates(accepted);
@@ -237,7 +250,8 @@ export async function getHistoricalMonthlySummaryView(ledger) {
       review.contextSha256 !== contextSha256 || !scope || !same(review.scope, scope) ||
       !same(review.reviewedRunIds, coveredRuns(ledger, scope))) reasons.push('reconciliation-evidence-stale');
     const effective = reasons.length === 0;
-    return {month:label,...source,source:effective?'transactions':source.batchVersion === 2?'manual':'workbook',reasons,
+    const supersededBy = effective ? [] : supersedingRuns(ledger, label, source.record);
+    return {month:label,...source,source:effective?'transactions':source.batchVersion === 2?'manual':'workbook',reasons,supersededBy,
       report:effective?{income:report.income,spending:report.spending,cash:report.cash,currency:scope.currency}:null,
       netWorthSnapshot:source.record.summary.netWorthSnapshot,
       ...(estimates.has(label) ? {netWorthEstimate:estimates.get(label)} : {})};

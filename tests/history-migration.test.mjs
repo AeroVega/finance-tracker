@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLedger, registerAccount } from '../js/canonical-import.mjs';
+import { createLedger, registerAccount, prepareCanonicalImport, applyFinancialEvents, getEffectiveActivities } from '../js/canonical-import.mjs';
+import { parseRecognizedProviderCsv } from '../js/provider-csv.mjs';
+import { createWorkspaceViewReader } from '../js/canonical-workspace-model.mjs';
+import { buildPeriodReport } from '../js/home-period-report.mjs';
 import { prepareHistoricalSummaries, previewHistoricalMonthlySummaries, getHistoricalMonthlySummaryView } from '../js/historical-monthly-summary.mjs';
 import {
   DEFAULT_LAST_MONTH, buildYear, closingEstimates, migrationMonths, monthStates, netWorthCheck, parseCellAmount,
@@ -137,4 +140,34 @@ test('a minus sign in an income or expense cell blocks the year with a plain rea
   const fixed = buildYear({year:2023, setup:setup({opening:'-2,500.00'}), cells:year2023(), worksheet:'2023'});
   assert.equal(fixed.ready, true);
   assert.equal(fixed.records[0].summary.netWorthSnapshot.amount, '-1100.50', 'a negative opening net worth is a real value');
+});
+
+test('a CSV import that overlaps a migrated month replaces it in reports, and the Workbook view keeps the month', async () => {
+  // Owner direction (2026-11-30). Invented rows only.
+  let ledger = stageYear(base(), buildYear({year:2023, setup:setup(), cells:year2023(), worksheet:'2023'}));
+  ledger = registerAccount(ledger, {accountId:'33333333-3333-4333-8333-333333333333', institutionId:'fidelity', displayName:'Invented brokerage', currency:'USD', accountType:'brokerage'});
+  const card = '22222222-2222-4222-8222-222222222222';
+  const sofi = new TextEncoder().encode('Date,Description,Type,Amount,Current balance,Status\n2023-03-20,INVENTED GROCER,Purchase,-55.25,500.00,Posted\n');
+  const {parsed} = await parseRecognizedProviderCsv({bytes:sofi});
+  ledger = prepareCanonicalImport(ledger, {parsed, syntheticOnly:true, accountMappings:Object.fromEntries(parsed.sourceAccountKeys.map(key => [key, card])),
+    coverageByAccount:{[card]:{start:'2023-03-15', end:'2023-04-10', provenance:'user-confirmed'}}}).ledger;
+  const fidelity = new TextEncoder().encode('Run Date,Account,Account Number,Action,Symbol,Description,Type,Exchange Quantity,Exchange Currency,Currency,Price,Quantity,Exchange Rate,Commission,Fees,Accrued Interest,Amount,Settlement Date\n05/02/2023,INVENTED BROKERAGE,000000009,Contribution,,INVENTED DEPOSIT,Cash,,,USD,,,,,,,75.00,\n');
+  const brokerage = (await parseRecognizedProviderCsv({bytes:fidelity})).parsed;
+  ledger = prepareCanonicalImport(ledger, {parsed:brokerage, syntheticOnly:true, accountMappings:Object.fromEntries(brokerage.sourceAccountKeys.map(key => [key, '33333333-3333-4333-8333-333333333333'])),
+    coverageByAccount:{'33333333-3333-4333-8333-333333333333':{start:'2023-05-01', end:'2023-05-31', provenance:'user-confirmed'}}}).ledger;
+
+  const grocer = getEffectiveActivities(ledger).find(activity => activity.sourceDescription === 'INVENTED GROCER');
+  ledger = applyFinancialEvents(ledger, [{type:'classification', activityId:grocer.activityId, activityKind:'spending', categoryId:'groceries', commandId:'invented-grocer', evidence:{rationale:'Invented review.'}}]);
+  const rows = await getHistoricalMonthlySummaryView(ledger);
+  const replaced = rows.filter(row => row.supersededBy.length).map(row => row.month);
+  assert.deepEqual(replaced, ['2023-03', '2023-04'], 'any overlap replaces the month; an import into an account the workbook left out does not');
+  assert.equal(rows.length, 12, 'the migrated months stay saved and listed');
+  assert.ok(rows.every(row => row.source === 'manual'), 'the record itself is unchanged');
+
+  const reader = createWorkspaceViewReader(ledger);
+  const view = reader.view({limit:1});
+  const report = period => buildPeriodReport({history:rows, view, reader, period, today:'2023-12'});
+  assert.equal(report('2023-02').summary.spending, '1601.50', 'February keeps the workbook');
+  assert.equal(report('2023-03').summary.spending, '55.25', 'March uses the imported transactions, not the workbook total');
+  assert.equal(report('2023-05').summary.spending, '1604.50', 'May keeps the workbook');
 });
