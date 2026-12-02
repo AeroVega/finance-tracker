@@ -1089,7 +1089,7 @@ action('stage-backup','Checking the local backup. No folder is selected or writt
   } finally {$('restore-password').value='';}
 });
 action('restore-backup','Restoring the validated preview to a new empty folder and verifying it. Keep this tab open.',async()=>{
-  if (!confirmDiscardDetail()) return;
+  if (!detail.confirmDiscard()) return;
   await persistence.restoreBackupToNewCopy();render({reset:true});
   announce('Backup restored to a new synthetic copy and independently verified. The original folder was not changed.','success');return true;
 });

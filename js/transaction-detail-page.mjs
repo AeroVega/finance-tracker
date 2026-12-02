@@ -214,6 +214,8 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
     /** Show the selected activity again after the ledger changed, if it still exists. */
     reshow() { if (selectedActivity && getWorkspaceActivity(session.ledger, selectedActivity)) showDetail(selectedActivity, {navigate:false}); },
     hasUnfinished: hasUnfinishedDetail,
+    /** True when there is no unfinished edit, or the owner agrees to discard it. */
+    confirmDiscard: confirmDiscardDetail,
     /** Show the form fields the chosen correction type needs. */
     showFields: correctionFields,
     refresh(editable) {
