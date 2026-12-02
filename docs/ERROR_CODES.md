@@ -15,7 +15,7 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 - Trusted app file/line/column plus a stamped commit locate source. Function names are omitted. Unminified static modules need no source maps; if bundling/minification is ever adopted, retain source maps before relying on those frames.
 - The literal-code audit reports computed/forwarded calls separately. Zero unknown literal codes is not proof that every dynamic path was exercised.
 
-## Registered codes (717)
+## Registered codes (716)
 
 ### backup / integrity
 
@@ -221,7 +221,7 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 
 ### lifecycle / state
 
-`data-class-not-released` · `designated-folder-mismatch` · `storage-not-ready`
+`data-class-not-released` · `storage-not-ready`
 
 ### paged / defect
 

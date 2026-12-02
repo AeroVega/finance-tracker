@@ -6,12 +6,12 @@ import { workspaceDraftCommands } from './canonical-workspace-draft.mjs';
 const WORKSPACE_STATE = [
 	'ledger', 'mode', 'dirty', 'unverified', 'needsReopen', 'busy', 'savedEventCount',
 	'baselineLedger', 'stagedHistory', 'backupPreview', 'restoreExpected', 'restoreFolderId',
-	'pendingSave', 'recoveryOutcome', 'designationFailed', 'recoveryCause', 'lastImportFiledCount',
+	'pendingSave', 'recoveryOutcome', 'recoveryCause', 'lastImportFiledCount',
 	'store', 'dataClass'
 ];
 const WORKSPACE_SNAPSHOT = [
 	'mode', 'dirty', 'unverified', 'needsReopen', 'busy', 'savedEventCount', 'backupPreview',
-	'restoreExpected', 'restoreFolderId', 'recoveryOutcome', 'designationFailed', 'recoveryCause',
+	'restoreExpected', 'restoreFolderId', 'recoveryOutcome', 'recoveryCause',
 	'lastImportFiledCount', 'dataClass'
 ];
 
