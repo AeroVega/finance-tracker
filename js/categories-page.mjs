@@ -34,13 +34,11 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
     }
     return counts.counts;
   }
-  // The description text of every rule, and every correction rule, that files into each category.
+  // The description text of every rule that files into each category.
   function rulesByCategory() {
     if (ruleTexts.ledger !== session.ledger) {
       const texts = new Map(), add = (id, text) => { if (id) texts.set(id, [...(texts.get(id) ?? []), text]); };
-      const {rules, legacy} = ruleCatalog(session.ledger);
-      for (const rule of rules) add(rule.categoryId, rule.descriptionContains);
-      for (const rule of legacy) add(rule.categoryId, rule.description);
+      for (const rule of ruleCatalog(session.ledger).rules) add(rule.categoryId, rule.descriptionContains);
       ruleTexts = {ledger:session.ledger, texts};
     }
     return ruleTexts.texts;

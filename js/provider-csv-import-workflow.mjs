@@ -17,7 +17,7 @@ const element = (document, tag, attributes = {}, text = '') => {
   return node;
 };
 const safeError = error => ({
-  'canonical-ledger-required': 'Open a synthetic ledger before mapping accounts. The selected file remains local.',
+  'canonical-ledger-required': 'Open a folder before mapping accounts. The selected file remains local.',
   'unsupported-header': 'This file does not match one of the supported export formats.',
   'unsupported-csv-header': 'This file does not match one of the supported export formats.',
   'invalid-source-encoding': 'The file is not valid UTF-8 CSV.',
@@ -62,7 +62,11 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
   const reset = element(document, 'button', { type: 'button', className: 'text-button', disabled: '' }, 'Discard selected file');
   const actions = element(document, 'div', { className: 'storage-actions' });
   actions.append(stage, reset);
-  root.append(heading, intro, file, summary, previewSummary, mappings, emptyConfirmation, discrepancy, actions);
+  // The importer never creates accounts, so an empty database starts on Accounts.
+  const noAccounts = element(document, 'p', { className: 'field-help' }, 'This database has no accounts yet. Add the account first, then choose its file. ');
+  const addAccount = element(document, 'a', { className: 'inline-action' }, 'Add an account');
+  addAccount.href = '#add-account'; noAccounts.append(addAccount); noAccounts.hidden = true;
+  root.append(heading, intro, noAccounts, file, summary, previewSummary, mappings, emptyConfirmation, discrepancy, actions);
 
   function invalidate(message = 'Import confirmation cleared. Review the file and coverage again.') {
     state.context++;
@@ -164,8 +168,13 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     select.addEventListener('change', context.updateCoverageContext);
     if (!ledger || !options.length) {
       wrap.append(element(document, 'p', { className: 'field-help' },
-        !ledger ? 'Open a synthetic ledger before mapping; nothing has been uploaded or saved.' :
-        'No compatible existing account is available. The importer never creates accounts.'));
+        !ledger ? 'Open a folder before mapping; nothing has been uploaded or saved.' :
+        `No ${INSTITUTIONS[institutionId] ?? 'matching'} account yet. The importer never creates accounts. Add one under Accounts, Add an account, then choose this file again.`));
+      if (ledger) {
+        const link = element(document, 'a', { className: 'inline-action' }, 'Add an account');
+        link.href = '#add-account';
+        wrap.append(link);
+      }
     }
     return wrap;
   }
@@ -248,7 +257,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       renderMappings();
       reset.disabled = false;
       if (!baseLedger) {
-         invalidate('No synthetic ledger was open when the file was read. Open or create one, discard this file, then select it again; nothing was uploaded or saved.');
+         invalidate('No folder was open when the file was read. Open or create one, discard this file, then select it again; nothing was uploaded or saved.');
         return;
       }
       refreshEligibility();
@@ -338,6 +347,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     }
   }
   function refreshAvailability() {
+    noAccounts.hidden = getLedger()?.accounts?.length !== 0;
     if (!checkContext()) { stage.disabled = true; return; }
     if (state.staged || !state.parsed) return;
     if (!checkContext()) { stage.disabled = true; return; }

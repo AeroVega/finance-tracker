@@ -15,14 +15,16 @@ import { buildDataQuality } from '../../js/data-quality.mjs';
 import { mountDataQuality } from '../../js/data-quality-page.mjs';
 import { mountHistoricalMonthlySummaryWorkflow } from '../../js/historical-monthly-summary-workflow.mjs';
 import { categoryCatalog } from '../../js/category-catalog.mjs';
-import { ruleCatalog, amountInput, validAmountCondition } from '../../js/rule-catalog.mjs';
+import { ruleCatalog } from '../../js/rule-catalog.mjs';
 import { ruleTargets } from '../../js/rule-records.mjs';
 import { mountRulesPage } from '../../js/rules-page.mjs';
 import { mountCategoriesPage } from '../../js/categories-page.mjs';
 import { mountBalanceCheckPage } from '../../js/balance-check-page.mjs';
 import { mountTransferMatchPage } from '../../js/transfer-match-page.mjs';
 import { mountWorkbookHistoryPage } from '../../js/workbook-history-page.mjs';
-import { transferCandidates, fidelityActivityIds } from '../../js/canonical-workspace-model.mjs';
+import { mountActivityList } from '../../js/activity-list-page.mjs';
+import { mountTransactionDetail } from '../../js/transaction-detail-page.mjs';
+import { mountAccountEditors, balanceEvents } from '../../js/account-editors.mjs';
 import * as accountHistory from '../../js/account-history.mjs';
 import * as accountsView from '../../js/accounts-view.mjs';
 import assert from 'node:assert/strict';
@@ -86,7 +88,7 @@ export async function pageController(name, imports, { source = 'a'.repeat(40), s
   } } };
   const document = { getElementById: id => nodes.get(id) || null, createElement: element, body: element('body'),
     addEventListener(type, callback) { if (!documentListeners.has(type)) documentListeners.set(type, []); documentListeners.get(type).push(callback); } };
-  imports = {RELEASE_PROFILE,createLedger,FULL_SNAPSHOT_BACKUP_LIMITS,fail,successfulActionSummary,leaveBreadcrumb, registerContextProvider, recentReports, installDiagnosticSelfTest, mountProviderImportWorkflow, mountHistoricalMonthlySummaryWorkflow, mountHomeDashboard, mountPlanning: planningStub, mountRulesPage, mountCategoriesPage, mountBalanceCheckPage, mountTransferMatchPage, mountWorkbookHistoryPage, currentMonth, currentDate, isMonthPeriod, periodKind, stepPeriod, parseRange, rangePeriod, buildInsights, mountInsightsPage, buildDataQuality, mountDataQuality, categoryCatalog, ruleCatalog, amountInput, validAmountCondition, ruleTargets, transferCandidates, fidelityActivityIds, ...accountHistory, ...accountsView, showDiagnostic: (error, options) => showDiagnostic(error, {...options, document, navigator}), clearDiagnostic, diagnosticMessage, ...imports};
+  imports = {RELEASE_PROFILE,createLedger,FULL_SNAPSHOT_BACKUP_LIMITS,fail,successfulActionSummary,leaveBreadcrumb, registerContextProvider, recentReports, installDiagnosticSelfTest, mountProviderImportWorkflow, mountHistoricalMonthlySummaryWorkflow, mountHomeDashboard, mountPlanning: planningStub, mountRulesPage, mountCategoriesPage, mountBalanceCheckPage, mountTransferMatchPage, mountWorkbookHistoryPage, currentMonth, currentDate, isMonthPeriod, periodKind, stepPeriod, parseRange, rangePeriod, buildInsights, mountInsightsPage, buildDataQuality, mountDataQuality, categoryCatalog, ruleCatalog, ruleTargets, mountActivityList, mountTransactionDetail, mountAccountEditors, balanceEvents, ...accountHistory, ...accountsView, showDiagnostic: (error, options) => showDiagnostic(error, {...options, document, navigator}), clearDiagnostic, diagnosticMessage, ...imports};
   const executable = script.replace(/^import \{([^}]+)\} from '[^']+';$/gm, (_, names) => {
     for (const name of names.split(',').map(name => name.trim())) assert.ok(name in imports, `Missing import ${name}`);
     return '';

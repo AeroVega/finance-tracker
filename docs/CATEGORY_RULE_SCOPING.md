@@ -1,6 +1,6 @@
 # Category-rule scope and storage
 
-**Superseded for new rules, 2026-11-27:** the [Rules](RULES.md) page replaces correction rules. The review checkbox no longer creates one. Existing correction rules keep working until the Rules page stops them with a `legacy-rule-retirement` record. This page still describes how they match and how they are stored.
+**Superseded for new rules, 2026-11-27:** the [Rules](RULES.md) page replaces correction rules. Since 2026-12-01 the app neither creates nor lists them; see [Rules § Correction rules](RULES.md#correction-rules). Saved correction rules keep working up to any saved `legacy-rule-retirement` record. This page still describes how they match and how they are stored.
 
 ## Behavior
 

@@ -25,8 +25,9 @@ const primary = ['overview', 'transactions', 'position', 'planning', 'storage'];
 const secondary = {transactions:['transactions', 'categories', 'rules', 'history']};
 // Retired page names that still resolve, so saved links and history keep working.
 // #review opens Activity with the Needs review filter on; #holdings opens an
-// investment account's detail, where holdings now live.
-const aliases = {review:'transactions', holdings:'account'};
+// investment account's detail, where holdings now live; #add-account opens
+// Accounts with the Add an account form.
+const aliases = {review:'transactions', holdings:'account', 'add-account':'position'};
 const sectionOf = page => pages[page].section || page;
 export function createWorkspacePages({document, window, onNavigate = () => {}, onAlias = () => {}}) {
   const $ = id => document.getElementById(id);

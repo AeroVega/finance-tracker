@@ -4,14 +4,14 @@
    always work on the full run order and record one `rule-order` each.
    The workspace controller owns the session, rendering and actions; this module
    owns the page's own state: the open editor's draft and the pending preview. */
-import { ruleCatalog, movedRuleOrder, amountInput, validAmountCondition } from './rule-catalog.mjs';
-import { ruleTargets } from './rule-records.mjs';
+import { ruleCatalog, ruleOverlaps, movedRuleOrder, amountInput, validAmountCondition } from './rule-catalog.mjs';
+import { ruleTargets, ruleUsable } from './rule-records.mjs';
 
-const RULE_STATUS_FILTERS = [['off', 'Off'], ['category-deleted', 'Category deleted'], ['no-matches', 'No current matches']];
+const RULE_STATUS_FILTERS = [['off', 'Off'], ['category-deleted', 'Category deleted'], ['no-matches', 'No current matches'], ['overlapped', 'Beaten by an earlier rule']];
 
 export function mountRulesPage({$, node, document, window, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName,
   plural, money, typeLabels, directionFor, undoOrSave, showRulesPage, getEffectiveActivities, exactSignedDecimal}) {
-  let draft = null, preview = null, targetCache = {ledger:null, targets:new Map()}, drag = null, focusAfterMove = null;
+  let draft = null, preview = null, targetCache = {ledger:null, targets:new Map()}, drag = null, focusAfterMove = null, overlaps = new Map();
   const controls = [];
 
   const button = (text, accessibleName, className = 'text-button') => {
@@ -69,7 +69,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
       && (!categoryFilter || (categoryFilter === '__no-category' ? !rule.categoryId : rule.categoryId === categoryFilter))
       && (!typeFilter || rule.activityKind === typeFilter)
       && (!accountFilter || !rule.accountIds.length || rule.accountIds.includes(accountFilter) || rule.counterpartyAccountId === accountFilter)
-      && (!statusFilter || filterStatus(rule) === statusFilter);
+      && (!statusFilter || (statusFilter === 'overlapped' ? overlaps.has(rule.ruleId) : filterStatus(rule) === statusFilter));
   }
   /** One move in the full run order, as one `rule-order` record. */
   function moveRule(rule, to) {
@@ -84,6 +84,8 @@ export function mountRulesPage({$, node, document, window, session, run, action,
     const text = node('div', undefined, 'category-text');
     text.append(node('span', `${rule.position}. ${conditionText(rule)}`, 'category-name'),
       node('small', `${accountNames(rule.accountIds)} · files as ${ruleAction(rule)}`), node('small', statusText(rule), 'rule-status'));
+    const winner = overlaps.get(rule.ruleId);
+    if (winner) text.append(node('small', `Rule ${winner.position} runs first and matches everything this rule matches.`, 'rule-overlap'));
     const count = currentTargets().get(rule.ruleId)?.length ?? 0;
     // The handle drags on touch or mouse; the arrow keys, Home and End move it from the keyboard.
     const grip = button('', `Reorder ${name}`, 'rule-grip'); grip.setAttribute('aria-describedby', 'rule-grip-help');
@@ -158,29 +160,9 @@ export function mountRulesPage({$, node, document, window, session, run, action,
     const cancel = () => { if (drag) drag.target = null; end(); };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', cancel);
   }
-  function legacyRuleItem(rule) {
-    const li = node('li', undefined, 'rule-item'), text = node('div', undefined, 'category-text');
-    text.append(node('span', `Description is exactly "${rule.description}"`, 'category-name'),
-      node('small', `${accountNames([rule.accountId])} · sets ${categoryLabel(rule.categoryId)}${catalog().retired(rule.categoryId) ? ' (deleted)' : ''}`));
-    const edit = button('Edit', `Edit the rule for "${rule.description}"`), remove = button('Delete', `Delete the rule for "${rule.description}"`, 'text-button danger-text');
-    edit.addEventListener('click', () => {
-      if (edit.disabled) return;
-      const category = catalog().get(rule.categoryId);
-      openEditor({descriptionContains:rule.description.slice(0, 100), accountIds:[rule.accountId], activityKind:category?.direction === 'income' ? 'income' : 'spending',
-        categoryId:category ? rule.categoryId : null}, rule.ruleEventId);
-    });
-    remove.addEventListener('click', () => {
-      if (remove.disabled) return;
-      return changeRules({type:'retire-legacy', ruleEventId:rule.ruleEventId}, 'Rule stopped for later imports. Transactions it already filed keep their category.', {undoHint:true});
-    });
-    controls.push(editable => { edit.disabled = remove.disabled = !editable; });
-    const actions = node('div', undefined, 'category-actions'); actions.append(edit, remove);
-    li.append(text, actions);
-    return li;
-  }
-  /** Open the editor on a saved rule, a correction rule to widen (`legacyEventId`), a prefilled draft, or nothing. */
-  function openEditor(rule = null, legacyEventId = null) {
-    draft = {ruleId:rule?.ruleId ?? null, legacyEventId, accountIds:new Set(rule?.accountIds ?? []), categoryId:rule?.categoryId ?? '', counterpartyAccountId:rule?.counterpartyAccountId ?? ''};
+  /** Open the editor on a saved rule, a prefilled draft, or nothing. */
+  function openEditor(rule = null) {
+    draft = {ruleId:rule?.ruleId ?? null, accountIds:new Set(rule?.accountIds ?? []), categoryId:rule?.categoryId ?? '', counterpartyAccountId:rule?.counterpartyAccountId ?? ''};
     preview = null;
     $('rule-contains').value = rule?.descriptionContains ?? '';
     $('rule-kind').value = rule?.activityKind ?? 'spending';
@@ -194,7 +176,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
   function renderEditor() {
     $('rule-editor').hidden = !draft;
     if (!draft) return;
-    $('rule-editor-title').textContent = draft.ruleId ? 'Edit rule' : draft.legacyEventId ? 'Widen a correction rule' : 'New rule';
+    $('rule-editor-title').textContent = draft.ruleId ? 'Edit rule' : 'New rule';
     const boxes = $('rule-accounts'); boxes.replaceChildren();
     for (const account of session.ledger.accounts) {
       const field = node('label', undefined, 'checkbox-field'), input = node('input'); input.type = 'checkbox';
@@ -287,7 +269,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
     const command = {type:'define', descriptionContains:rule.descriptionContains, accountIds:rule.accountIds, activityKind:rule.activityKind, categoryId:rule.categoryId,
       counterpartyAccountId:rule.counterpartyAccountId, amountCondition:rule.amountCondition,
       ...(saved ? {ruleId:saved.ruleId, enabled:saved.enabled} : {})};
-    session.manageRules([command, ...(draft.legacyEventId ? [{type:'retire-legacy', ruleEventId:draft.legacyEventId}] : [])]);
+    session.manageRules([command]);
     const ruleId = saved?.ruleId ?? ruleCatalog(session.ledger).rules.at(-1).ruleId;
     draft = null;
     const count = currentTargets().get(ruleId)?.length ?? 0;
@@ -304,15 +286,14 @@ export function mountRulesPage({$, node, document, window, session, run, action,
   const api = {
     render() {
       controls.length = 0;
-      const {rules, legacy} = ruleCatalog(session.ledger);
+      const {rules} = ruleCatalog(session.ledger);
+      overlaps = ruleOverlaps(rules, rule => ruleUsable(rule, catalog()));
       renderFilters(rules);
       const visible = rules.filter(rule => matchesFilters(rule));
       $('rule-list').replaceChildren(...visible.map(rule => ruleItem(rule, rules)));
       $('rule-empty').hidden = rules.length > 0;
       $('rule-filters').hidden = rules.length === 0;
       $('rule-filter-empty').hidden = rules.length === 0 || visible.length > 0;
-      $('legacy-rules').hidden = !legacy.length;
-      $('legacy-rule-list').replaceChildren(...legacy.map(legacyRuleItem));
       const total = [...currentTargets().values()].reduce((sum, items) => sum + items.length, 0);
       $('rules-apply-all').textContent = total ? `Apply all rules (${total})` : 'Apply all rules';
       controls.push(editable => { $('rules-apply-all').disabled = !editable || !total; });
@@ -343,11 +324,11 @@ export function mountRulesPage({$, node, document, window, session, run, action,
     },
     clear() {
       draft = null; preview = null; controls.length = 0; targetCache = {ledger:null, targets:new Map()};
-      for (const id of ['rule-list', 'legacy-rule-list', 'rule-preview-list', 'rule-accounts', 'rule-category', 'rule-transfer-account', 'rule-amount-currency']) $(id).replaceChildren();
+      for (const id of ['rule-list', 'rule-preview-list', 'rule-accounts', 'rule-category', 'rule-transfer-account', 'rule-amount-currency']) $(id).replaceChildren();
       for (const id of ['rule-editor-matches', 'rule-preview-title']) $(id).textContent = '';
       for (const id of ['rule-contains', 'rule-amount-comparison', 'rule-amount', 'rule-amount-max', 'rules-search', 'rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).value = '';
-      drag = null; focusAfterMove = null;
-      $('rule-editor').hidden = true; $('rule-preview').hidden = true; $('legacy-rules').hidden = true;
+      drag = null; focusAfterMove = null; overlaps = new Map();
+      $('rule-editor').hidden = true; $('rule-preview').hidden = true;
     }
   };
   return api;

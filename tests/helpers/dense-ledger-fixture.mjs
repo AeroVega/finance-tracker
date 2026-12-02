@@ -4,7 +4,7 @@ const money = cents => `${cents < 0 ? '-' : ''}${Math.floor(Math.abs(cents) / 10
 export const denseOptions = () => { let i=0; return {now:()=> '2026-11-08T00:00:00.000Z',idFactory:()=>`de050001-0000-4000-8000-${String(++i).padStart(12,'0')}`}; };
 /** Deliberately invented parsed rows, not real exports or claims about provider adapters. */
 export function denseLedgerFixture(years=1, api=canonical) {
-  if (![1,5,10].includes(years)) throw new TypeError('unsupported-fixture-years');
+  if (![1,3,5,10].includes(years)) throw new TypeError('unsupported-fixture-years');
   const options=denseOptions(), start='2015-01-01', end=`${2014+years}-12-31`;
   let ledger=api.createLedger(options);
   const definitions=[['checking','sofi','checking'],['savings','sofi','savings'],['card','sofi','credit-card'],['investment','fidelity','brokerage']];

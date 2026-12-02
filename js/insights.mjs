@@ -123,7 +123,8 @@ export function buildInsights({ledger, history, view, reader, today, checkedMont
   const basis = evidenceBasis({history, view:{...view, scope:{...view.scope, accountId:''}}, checkedMonth});
   const withheld = [];
   const findings = [];
-  if (!basis.currency) withheld.push({type:'all', reason:'currency'});
+  if (!ledger.accounts.length) withheld.push({type:'all', reason:'no-accounts'});
+  else if (!basis.currency) withheld.push({type:'all', reason:'currency'});
   else {
     const row = resolveMonth({basis, reader}, month), prior = earlier.map(value => resolveMonth({basis, reader}, value));
     const missing = [row, ...prior].filter(value => !hasData(value) || value.income === null || value.spending === null).map(value => value.month);

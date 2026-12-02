@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {parseProviderCsv} from '../js/provider-csv.mjs';
 import {createLedger,registerAccount,prepareCanonicalImport,applyReviewDecision,applyFinancialEvent,summarizeLedger,validateLedger,getEffectiveActivities,reverseReviewDecision} from '../js/canonical-import.mjs';
+import {applyLegacyEvent} from './helpers/legacy-correction-rule.mjs';
 const options=()=>{let n=0;return {now:()=> '2026-11-06T00:00:00.000Z',idFactory:()=>`00000000-0000-4000-8000-${String(++n).padStart(12,'0')}`};};
 function setup(){const opt=options();let ledger=createLedger(opt);ledger=registerAccount(ledger,{institutionId:'sofi',name:'Invented account',currency:'USD',accountType:'checking'},opt);return {ledger,opt,accountId:ledger.accounts[0].accountId};}
 const row=(overrides={})=>({sourceAccountKey:'default',sourceFields:{Description:'EXAMPLE SHOP',Amount:'-12.34'},rowOrdinal:1,physicalLine:2,sourceDescription:'EXAMPLE SHOP',normalizedDescription:'example shop',sourceAction:'Card purchase',sourceRecordId:null,amountText:'-12.34',currency:null,effectiveDate:'2026-01-15',postedDate:null,settlementDate:null,lifecycleStatus:'posted',valid:true,errorCode:null,...overrides});
@@ -313,16 +314,16 @@ test('reordered correction or classification events fail replay validation',()=>
  next=applyFinancialEvent(next,{type:'bank-correction',activityId,amountText:'-20.00',commandId:'c2',evidence:{reason:'Second'}},opt);
  [next.events[1],next.events[2]]=[next.events[2],next.events[1]];assert.throws(()=>validateLedger(next),/history-mismatch/);
 });
-test('category corrections automatically create narrow prospective rules without rewriting imported peers',()=>{
+test('saved correction rules keep filing narrow later imports without rewriting imported peers',()=>{
  const {ledger,opt,accountId}=setup();let next=prepareCanonicalImport(ledger,input(accountId,[row(),row({rowOrdinal:2,effectiveDate:'2026-01-16'})]),opt).ledger;
  const [corrected,peer]=next.activities;next=classify(next,opt,corrected.activityId,'spending');
- next=applyFinancialEvent(next,{type:'category-correction',activityId:corrected.activityId,categoryId:'groceries',commandId:'rule-1'},opt);
+ next=applyLegacyEvent(next,{type:'category-correction',activityId:corrected.activityId,categoryId:'groceries',commandId:'rule-1'},opt);
  assert.deepEqual(next.events.at(-1).prospectiveRule.key,{accountId,institutionId:'sofi',currency:'USD',normalizedDescription:'example shop',sourceAction:'Card purchase'});
  let view=getEffectiveActivities(next);assert.equal(view.find(a=>a.activityId===corrected.activityId).categoryId,'groceries');assert.equal(view.find(a=>a.activityId===peer.activityId).categoryId,null);assert.equal(report(next).spending,'12.34');
  next=prepareCanonicalImport(next,input(accountId,[row({effectiveDate:'2026-01-17'}),row({rowOrdinal:2,effectiveDate:'2026-01-18',sourceAction:'Different action'}),row({rowOrdinal:3,effectiveDate:'2026-01-19',currency:'EUR'}),row({rowOrdinal:4,effectiveDate:'2026-01-20',normalizedDescription:'different merchant'})],'future-rule'),opt).ledger;
  view=getEffectiveActivities(next);assert.equal(view[2].categoryId,'groceries');assert.equal(view[2].activityKind,'unclassified');assert.equal(view[3].categoryId,null);assert.equal(view[4].categoryId,null);assert.equal(view[5].categoryId,null);
  const future=view[2];next=classify(next,opt,future.activityId,'spending','explicit-future-category');assert.equal(getEffectiveActivities(next)[2].categoryId,'example-category');
- next=applyFinancialEvent(next,{type:'category-correction',activityId:corrected.activityId,categoryId:'updated-groceries',commandId:'rule-2'},opt);
+ next=applyLegacyEvent(next,{type:'category-correction',activityId:corrected.activityId,categoryId:'updated-groceries',commandId:'rule-2'},opt);
  assert.equal(getEffectiveActivities(next)[2].categoryId,'example-category');assert.equal(getEffectiveActivities(next)[1].categoryId,null);
  next=prepareCanonicalImport(next,input(accountId,[row({effectiveDate:'2026-01-21'})],'after-rule-update'),opt).ledger;
  assert.equal(getEffectiveActivities(next).at(-1).categoryId,'updated-groceries');assert.equal(next.activities.at(-1).categoryId,null);
@@ -431,8 +432,8 @@ test('resolved observation state cannot remove an activity without a matching re
 test('JCS storage roundtrip preserves prospective rules, source evidence, command identity and partial retry',()=>{
  const {ledger,opt,accountId}=setup();let next=prepareCanonicalImport(ledger,input(accountId,[row(),row({rowOrdinal:2,valid:false,errorCode:'invalid-amount',amountText:null})]),opt).ledger;
  const command={type:'category-correction',activityId:next.activities[0].activityId,categoryId:'groceries',commandId:'jcs-rule',evidence:{z:'last',a:'first'}};
- next=applyFinancialEvent(next,command,opt);next=JSON.parse(canonicalizeJcs(next));assert.equal(validateLedger(next),true);
- assert.deepEqual(applyFinancialEvent(next,{...command,evidence:{a:'first',z:'last'}},opt),next);
+ next=applyLegacyEvent(next,command,opt);next=JSON.parse(canonicalizeJcs(next));assert.equal(validateLedger(next),true);
+ assert.deepEqual(applyLegacyEvent(next,{...command,evidence:{a:'first',z:'last'}},opt),next);
  const retried=prepareCanonicalImport(next,input(accountId,[row(),row({rowOrdinal:2,valid:false,errorCode:'invalid-amount',amountText:null})]),opt).ledger;
  assert.equal(retried.imports[0].retryAttempts.length,1);assert.equal(retried.observations[1].candidate.amountText,null);
  const future=prepareCanonicalImport(retried,input(accountId,[row({effectiveDate:'2026-01-20'})],'jcs-future'),opt).ledger;
