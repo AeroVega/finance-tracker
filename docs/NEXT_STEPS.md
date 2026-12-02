@@ -72,7 +72,11 @@ The owner chose to replace full-snapshot v1 with a new format, lean ledger v1, a
 After it merges:
 
 1. Owner check on iPhone with a new synthetic folder: create, import, save, close, open, back up and restore.
-2. A later PR adds the deprecation warning on a full-snapshot v1 folder and an in-app migration to a new lean ledger v1 folder. Until then, a backup of the full-snapshot v1 folder restored to a new folder is the migration.
+2. Deprecation warning and migration guidance (owner request, 2026-12-02). A later PR does both of these:
+   - When a folder opens and its manifest identifies it as full-snapshot v1, the app shows a deprecation callout. The callout says that the folder uses the older format, that it still works, and that a migration is recommended.
+   - The callout gives clear in-app, step-by-step instructions to migrate the folder to a new lean ledger v1 folder. The migration follows [ADR-012](ARCHITECTURE_DECISIONS.md#adr-012-lean-ledger-v1-storage-redesign) decision 4: it writes to a new empty folder, verifies the result independently, and never modifies or deletes the source folder.
+
+   Until that PR ships, the migration is manual: back up the full-snapshot v1 folder, then restore the backup to a new empty folder.
 
 ### 6. Simplify the daily workflow (agents, before the feature freeze)
 
