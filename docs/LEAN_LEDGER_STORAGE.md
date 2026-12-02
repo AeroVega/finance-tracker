@@ -16,10 +16,11 @@ Lean ledger v1 uses the [full-snapshot v1](FULL_SNAPSHOT_STORAGE.md) protocol un
 | Immutable file name | `ft-full-<sha256>.bin` | `ft-lean-<sha256>.bin` |
 | Snapshot bytes | Canonical JSON of the ledger | Gzip of the canonical JSON of the lean records |
 | Snapshot limit | 8 MiB of canonical JSON | 5,000,000 stored bytes and 32 MiB of records |
-| Open and recovery audit | Every revision | The head and its parent |
+| Open, recovery and backup audit | Every revision | The head and its parent |
+| History limit | 10,000 revisions | 1,000,000 revisions |
 | Backup format | `finance-tracker-full-snapshot-backup` | `finance-tracker-lean-ledger-backup` |
 
-The class markers are the same in both formats: `syntheticOnly: true`, or `dataClass: "production"`. A production envelope also carries `dataClass`. Envelope and manifest limits (16 KiB) and the history limit (10,000 revisions) are the same.
+The class markers are the same in both formats: `syntheticOnly: true`, or `dataClass: "production"`. A production envelope also carries `dataClass`. Envelope and manifest limits (16 KiB) are the same.
 
 ## Folder format selection
 
@@ -51,17 +52,34 @@ Each limit has its derivation. Measurements use invented data.
 - **Records: 32 MiB of canonical lean JSON.** Lean records cost 1,728 bytes per transaction in the dense fixture (`node tests/benchmark-lean-ledger.mjs`), so 32 MiB holds about 19,400 transactions. At the owner's 725 transactions a year that is about 26 years. In Node 26, decoding and validating a lean snapshot raised peak resident memory by about 8 KB per transaction: 27 MB at 2,340 transactions, 71 MB at 7,020 and 95 MB at 11,700. At the limit that is about 160 MB while one snapshot decodes. A decoded ledger then retained about 1.9 KB of heap per transaction, about 37 MB at the limit. A save holds about five decoded ledgers at once: the input, the candidate, the base and the two re-reads after publication. This is Node memory, not iPhone Safari memory, which is not measured.
 - **Which limit binds first.** With random IDs the dense fixture compresses to about 171 bytes per transaction, so 5,000,000 stored bytes holds about 29,000 transactions and the record limit binds first. Real descriptions vary more and compress less. If real data compresses to half that ratio, the stored limit binds first at about 14,600 transactions, 20 years at the owner's volume.
 
+- **History: 1,000,000 revisions.** No operation reads more than the two newest revisions, so the count bounds no cost. The limit keeps revision numbers far inside their 16-digit field. It is about 270 saves a day for ten years. Full-snapshot v1 keeps 10,000, because its Open reads every revision.
+
 Reproduce the capacity rows with `FORMAT=lean-ledger-v1 YEARS=1,3,5,10 node --expose-gc tests/benchmark-snapshot-capacity.mjs`. On 2026-12-02 the dense fixture used 12%, 36% and 60% of the record limit at one, three and five years. At ten years, 40.5 MB of records, the save refused with `byte-limit`.
 
 ## History, retention and audits
 
 The owner chose to keep every save and audit less on Open (option A, 2026-12-01). No saved file is deleted.
 
-- **Open and recovery** audit the head revision and its parent: both envelopes, both snapshots and the transition between them. That transition is what a save re-reads after publication and what recovery of a pending save needs. Every earlier transition was checked when its save published it. Damage to an older snapshot is not found by Open.
-- **A backup** first runs a full audit of every revision, as full-snapshot v1 Open does. The owner's encrypted backup every 3 months is therefore also the full history audit. A damaged older revision makes the backup fail closed. The current ledger still opens and saves.
-- **Full-snapshot v1** keeps its full audit on Open. Nothing in this section changes it.
+Every saved revision is verified once its save publishes it. The save reads back the base and the new snapshot from Drive and checks the transition between them. The next Open checks that newest transition again. So every transition back to the first save was checked against the stored bytes at least once, and no operation needs to read further back.
 
-Open cost no longer grows with the number of saves. Backup cost does.
+- **Open and recovery** audit the head revision and its parent: both envelopes, both snapshots and the transition between them. Recovery of a pending save needs exactly these two.
+- **A backup** opens the folder the same way, then exports the head ledger.
+- **Full-snapshot v1** keeps its full audit on Open and backup. Nothing in this section changes it.
+
+Open, save and backup therefore read the same history at 3 saves or 3,000. `tests/full-snapshot-application.test.mjs` checks this: a lean folder with 12 saves reads exactly as many snapshots as one with 3.
+
+The app never re-reads an older saved copy. Damage to one is not detected, and it does not affect the current ledger, which carries the full event history. `open({full:true})` in the engine re-reads every revision; no screen calls it.
+
+### Drive space
+
+Drive space is the one cost that grows with the number of saves: each save keeps a compressed copy of the whole ledger. A year of the owner's data, about 725 transactions, is about 150 KB compressed with invented data, and real descriptions may double that. The copies kept after Y years of S saves a year total about S × Y² / 2 × 0.15 to 0.3 MB. Estimates, not measurements:
+
+| Saves a year | After 5 years | After 10 years | After 20 years |
+| ---: | ---: | ---: | ---: |
+| 50, about 1 a week | 90 to 190 MB | 0.4 to 0.75 GB | 1.5 to 3 GB |
+| 150, about 3 a week | 280 to 560 MB | 1.1 to 2.3 GB | 4.5 to 9 GB |
+
+Drive files count against the owner's Google storage quota, which Gmail and Google Photos share. The [owner review trigger](FULL_SNAPSHOT_BACKUP_RECOVERY.md#retention-and-capacity) of 100 MB of saved history still applies.
 
 ## Backup format
 
@@ -94,6 +112,6 @@ These are assumed latencies, not live Drive or iPhone timings.
 - `tests/lean-ledger-codec.test.mjs`: round trips, both limits, decompression past the record limit, corrupt gzip and a browser without compression streams.
 - `tests/lean-ledger-protocol.test.mjs`: runs the storage protocol suites again with lean ledger v1. They cover interrupted writes, corruption, version settling, manifest settling, early audit, witness concurrency, recovery outcomes, provider scenarios and the production class.
 - `tests/lean-ledger-backup.test.mjs`: the lean backup format, a ledger over the full-snapshot v1 backup limit, tampering and the class checks.
-- `tests/full-snapshot-application.test.mjs`: a new folder is lean ledger v1, an existing full-snapshot v1 folder stays full-snapshot v1, and its backup restores to a new lean ledger v1 folder.
+- `tests/full-snapshot-application.test.mjs`: a new folder is lean ledger v1, an existing full-snapshot v1 folder stays full-snapshot v1, its backup restores to a new lean ledger v1 folder, and Open, save and backup cost the same at 3 and 12 saves.
 
 Live Google Drive and physical iPhone checks are not done.

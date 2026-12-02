@@ -205,9 +205,9 @@ test('prospective history limit refuses next save without writes',async()=>{
  // Load an otherwise identical local module with only a smaller test bound;
  // do not create ten thousand provider objects or edit runtime source.
  const sourceURL=new URL('../js/full-snapshot-storage.mjs',import.meta.url);
- let source=await readFile(sourceURL,'utf8');
- assert.equal((source.match(/maxHistory:10000/g)||[]).length,1);
- source=source.replace('maxHistory:10000','maxHistory:2').replace(/from '\.\/(.*?)'/g,
+ let source=await readFile(sourceURL,'utf8');const limit=LEAN?'maxHistory:1e6':'maxHistory:10000';
+ assert.equal(source.split(limit).length,2);
+ source=source.replace(limit,'maxHistory:2').replace(/from '\.\/(.*?)'/g,
   (_,path)=>'from '+JSON.stringify(new URL(path,sourceURL).href));
  const {createFullSnapshotStorage:smallFactory}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
  const h=await setup(smallFactory);

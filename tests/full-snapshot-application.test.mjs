@@ -6,7 +6,7 @@ import {FullSnapshotApplication,inspectFullSnapshotFolder} from '../js/full-snap
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
 import {replayFixture} from './helpers/ledger-replay-fixtures.mjs';
-function setup(onStatus=()=>{}){const http=new HttpFullSnapshotDrive(),target=new EventTarget();const lifecycle=new FullSnapshotApplication({folderId:http.folderId,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,isOnline:()=>true,lifecycleTarget:target,onStatus,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},visibilityDelayMs:0});return {http,lifecycle,target};}
+function setup(onStatus=()=>{},format){const http=new HttpFullSnapshotDrive(),target=new EventTarget();const lifecycle=new FullSnapshotApplication({folderId:http.folderId,format,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,isOnline:()=>true,lifecycleTarget:target,onStatus,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},visibilityDelayMs:0});return {http,lifecycle,target};}
 const close=async h=>{h.http.beforeResponse=null;h.http.reboot();await h.lifecycle.release().catch(()=>{});};
 test('full snapshot bridge seeds preview, edits, saves and reopens through real workspace session',async()=>{
  const h=setup(),storage={lifecycle:null,async connect(){this.lifecycle=h.lifecycle;await h.lifecycle.start({initialize:true});},createLedgerStore(){return this.lifecycle.createLedgerStore();}};
@@ -128,5 +128,23 @@ for(const code of ['authorization-required','ownership-lost','ownership-unknown'
   await h.lifecycle.start({initialize:true});const mutations=h.http.mutations;
   h.lifecycle.coordinator.resume=async()=>{throw Object.assign(new Error('Invented reconnect failure'),{code});};
   await assert.rejects(h.lifecycle.handleOnline(),{code});assert.equal(h.lifecycle.state,'reconnecting');assert.equal(h.lifecycle.acceptingWrites,false);assert.equal(h.http.mutations,mutations);
+ }finally{await close(h);}
+});
+
+test('Open, save and backup of a lean ledger v1 folder read the same history however many saves it keeps',async()=>{
+ const h=setup(()=>{},'lean-ledger-v1'),storage={lifecycle:null,async connect(){this.lifecycle=h.lifecycle;await h.lifecycle.start({initialize:true});},createLedgerStore(){return this.lifecycle.createLedgerStore();}};
+ const session=new CanonicalWorkspaceSession({storage,online:()=>true});
+ const snapshotReads=async action=>{const start=h.http.requests.length;await action();return h.http.requests.slice(start).filter(r=>r.category==='media'&&r.kind==='snapshot-object').length;};
+ const edit=label=>session.correct({activityId:session.ledger.activities[0].activityId,type:'category-correction',categoryId:'invented-'+label,rationale:'Invented '+label});
+ try{
+  session.preview(replayFixture(1).ledger);await session.savePreviewToNewCopy();
+  const costs=[];
+  for(const saves of [3,12]){
+   while(Number(session.store.base.revision)<saves){edit('save-'+session.store.base.revision);await session.save();}
+   edit('timed-'+saves);
+   costs.push({save:await snapshotReads(()=>session.save()),open:await snapshotReads(()=>session.reopen()),backup:await snapshotReads(()=>session.exportBackup())});
+  }
+  assert.deepEqual(costs[0],costs[1],'twelve saves cost the same reads as three');
+  assert.equal(costs[1].open,2);assert.equal(costs[1].backup,2);
  }finally{await close(h);}
 });

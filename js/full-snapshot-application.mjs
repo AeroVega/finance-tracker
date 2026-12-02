@@ -53,11 +53,10 @@ export class FullSnapshotApplication {
    return structuredClone(ledger);
   },{starting:true});
  }
- // `fullAudit` reads every saved revision. It implies a cold load.
- async load({cold=false,fullAudit=false}={}){
-  const transfer=cold||fullAudit?null:this.#transfer;this.#transfer=null;
+ async load({cold=false}={}){
+  const transfer=cold?null:this.#transfer;this.#transfer=null;
   if(transfer){try{this.#assert(transfer.generation);this.engine.assertVerifiedBaseline(transfer.manifest);const ledger=structuredClone(transfer.ledger);this.#assert(transfer.generation);this.engine.assertVerifiedBaseline(transfer.manifest);return ledger;}catch(error){this.invalidate();throw error;}}
-  return this.#operation(async()=>{const ledger=await this.engine.open({full:fullAudit}),m=this.engine.verifiedManifest;this.#status('ready');this.engine.assertVerifiedBaseline(m);return ledger;});
+  return this.#operation(async()=>{const ledger=await this.engine.open(),m=this.engine.verifiedManifest;this.#status('ready');this.engine.assertVerifiedBaseline(m);return ledger;});
  }
  async save(ledger){return this.#operation(async()=>{const result=await this.engine.save(ledger),m=this.engine.verifiedManifest;this.#status('ready');this.engine.assertVerifiedBaseline(m);return result;});}
  async readManifest(){const m=this.engine.verifiedManifest;if(!m)fail('verified-base-required');this.engine.assertVerifiedBaseline(m);return m;}

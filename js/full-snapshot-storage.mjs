@@ -24,14 +24,16 @@ const bytes=(value,max)=>{const text=canonicalizeJcs(value);if(utf8ByteLength(te
 // The manifest's format field and its Drive kind are the same string.
 const FORMATS=Object.freeze({
  'full-snapshot-v1':Object.freeze({format:'full-snapshot-v1',manifestName:FULL_SNAPSHOT_MANIFEST_NAME,manifest:'finance-tracker-full-snapshot-manifest',
-  envelope:'finance-tracker-full-snapshot-commit',filePrefix:'ft-full-',snapshotBytes:FULL_SNAPSHOT_LIMITS.snapshotBytes,openAuditRevisions:Infinity,
+  envelope:'finance-tracker-full-snapshot-commit',filePrefix:'ft-full-',snapshotBytes:FULL_SNAPSHOT_LIMITS.snapshotBytes,openAuditRevisions:Infinity,maxHistory:FULL_SNAPSHOT_LIMITS.maxHistory,
   versions:{synthetic:1,production:2},commitProfiles:{synthetic:'canonical-ledger-full-v1',production:'canonical-ledger-production-v3'},
   encode:async input=>{const raw=bytes(input,FULL_SNAPSHOT_LIMITS.snapshotBytes);return {raw,candidate:JSON.parse(dec.decode(raw))};},
   decode:async raw=>JSON.parse(dec.decode(raw))}),
  // Open audits the head and its parent: the newest transition, which is what
  // a save re-reads after publication and what recovery of a pending save needs.
+ // No operation reads older revisions, so their count bounds no cost. The
+ // history limit only keeps revision numbers small; see docs/LEAN_LEDGER_STORAGE.md#limits.
  'lean-ledger-v1':Object.freeze({format:'lean-ledger-v1',manifestName:LEAN_LEDGER_MANIFEST_NAME,manifest:'finance-tracker-lean-ledger-manifest',
-  envelope:'finance-tracker-lean-ledger-commit',filePrefix:'ft-lean-',snapshotBytes:LEAN_LEDGER_LIMITS.storedBytes,openAuditRevisions:2,
+  envelope:'finance-tracker-lean-ledger-commit',filePrefix:'ft-lean-',snapshotBytes:LEAN_LEDGER_LIMITS.storedBytes,openAuditRevisions:2,maxHistory:1e6,
   versions:{synthetic:1,production:1},commitProfiles:{synthetic:'lean-ledger-v1-synthetic',production:'lean-ledger-v1-production'},
   encode:async input=>{const {bytes:raw,ledger:candidate}=await encodeLeanSnapshot(input);return {raw,candidate};},
   decode:decodeLeanSnapshot})
@@ -297,7 +299,7 @@ class FullSnapshotStorage {
   const next=async()=>{const ledger=await reads.shift();if(newer===undefined)selected=ledger;else assertCanonicalLedgerTransition(ledger,newer);newer=ledger;this.#capture()();};
   try{
    while(cursor.head!==null&&count<depth){
-    if(++count>FULL_SNAPSHOT_LIMITS.maxHistory||seen.has(cursor.head.fileId))fail('history-mismatch');seen.add(cursor.head.fileId);
+    if(++count>this.#profile.maxHistory||seen.has(cursor.head.fileId))fail('history-mismatch');seen.add(cursor.head.fileId);
     const {envelope:e,prior}=await this.#envelope(cursor,tails),read=this.#snapshot(e);read.catch(()=>{});reads.push(read);head??=e;
     while(reads.length>=SNAPSHOT_READS)await next();
     cursor=prior;
@@ -405,7 +407,8 @@ class FullSnapshotStorage {
    throw error;
   }
  }
- // `full` audits every saved revision instead of the format's Open depth.
+ // `full` audits every saved revision instead of the format's Open depth. No
+ // screen uses it for lean ledger v1; it re-reads copies each save already verified.
  async open({full=false}={}){return this.#run(async()=>{const m=await this.#selected();if(m.pending)fail('recovery-required');const {ledger,envelope:e}=await this.#audit(m,full?Infinity:undefined);await this.#close(m);this.#baseline={manifest:clone(m),owner:this.#context.owner,envelope:clone(e)};this.#recoveryRequired=false;return clone(ledger);});}
  async save(input){
   // Size admission precedes detached byte-buffer allocation and all writes. The
@@ -421,7 +424,7 @@ class FullSnapshotStorage {
    // A changed manifest is the conflict, whatever the overlapped base read reports.
    if(selected.status==='rejected')throw selected.reason;const base=selected.value;if(!same(base,baseline.manifest)||base.pending)fail('base-conflict');
    if(read.status==='rejected')throw read.reason;const current=read.value;
-   if(revision(base.revision)>=BigInt(FULL_SNAPSHOT_LIMITS.maxHistory))fail('byte-limit');
+   if(revision(base.revision)>=BigInt(this.#profile.maxHistory))fail('byte-limit');
    assertCanonicalLedgerTransition(current.ledger,candidate);
    // An unchanged ledger is verified and returned. Otherwise the closing check
    // before the first publication covers the base.

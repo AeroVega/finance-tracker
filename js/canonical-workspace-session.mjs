@@ -276,9 +276,7 @@ export class CanonicalWorkspaceSession {
     if(this.mode!=='saved'||!this.ready()||this.unverified||this.needsReopen||this.pendingSave)fail('invalid-backup-source');
     if(this.dirty&&!excludeStaged)fail('backup-staged-changes');
     return this.operation(async()=>{
-      // A backup audits every saved revision, so the owner's backup cadence is
-      // also the full history audit for lean ledger v1 folders, whose Open audits less.
-      const lifecycle=this.storage.lifecycle,store=this.storage.createLedgerStore(),saved=await store.load({fullAudit:true});
+      const lifecycle=this.storage.lifecycle,store=this.storage.createLedgerStore(),saved=await store.load({cold:true});
       if(!saved||!this.ready()||lifecycle!==this.storage.lifecycle||!same(saved,this.baselineLedger))fail('source-changed');
       const raw=await encodeFullSnapshotBackup(saved,{password,dataClass:this.dataClass,format:lifecycle.format});
       lifecycle.engine.assertVerifiedBaseline(store.base);

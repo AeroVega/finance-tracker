@@ -34,7 +34,7 @@ Portable backup contains logical history and provenance, not original CSV payloa
 
 The full-snapshot store retains all prior snapshots. Per-snapshot, manifest/envelope and commit-count caps do not cap aggregate history bytes. Every changed save uploads a full snapshot. Cold-open/recovery audits grow with retained commits; backup/restore are additional bounded but expensive operations. No automated garbage collection is implemented in the selected route.
 
-Both storage formats keep every save; the owner chose this for lean ledger v1 on 2026-12-01. A backup first audits every saved revision in either format. In a lean ledger v1 folder, Open audits only the newest transition, so Open time no longer grows with saved history and the backup carries the full audit instead. A damaged older revision makes the backup fail while the folder still opens. See [lean ledger storage](LEAN_LEDGER_STORAGE.md#history-retention-and-audits).
+Both storage formats keep every save; the owner chose this for lean ledger v1 on 2026-12-01. A full-snapshot v1 backup audits every saved revision. A lean ledger v1 Open and backup audit only the newest transition, because each save already checked its own, so their time does not grow with saved history. Drive space still does. See [lean ledger storage](LEAN_LEDGER_STORAGE.md#history-retention-and-audits).
 
 ## User procedure (synthetic acceptance; not production authorization)
 
