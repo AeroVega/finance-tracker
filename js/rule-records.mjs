@@ -79,7 +79,7 @@ export function ruleCommands(rule, activity) {
   if (activity.activityKind !== rule.activityKind) {
     commands.push({type:'classification', activityId:activity.activityId, activityKind:rule.activityKind, categoryId:rule.categoryId, evidence});
   } else if (rule.categoryId && rule.categoryId !== activity.categoryId) {
-    commands.push({type:'category-correction', activityId:activity.activityId, categoryId:rule.categoryId, createRule:false, evidence});
+    commands.push({type:'category-correction', activityId:activity.activityId, categoryId:rule.categoryId, evidence});
   }
   // A transfer rule names the other account unless the transfer already has one.
   if (rule.counterpartyAccountId && !activity.transferAccountId && !activity.transferGroupId) {

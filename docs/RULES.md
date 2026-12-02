@@ -87,11 +87,27 @@ The list always shows the run order with position numbers. Search and filters hi
 - **Filtered moves.** A move always works on the full run order (`movedRuleOrder` in `js/rule-catalog.mjs`). With a filter on, **Move up** passes the hidden rule above, if any, and **Move to top** goes to position 1. Dropping a dragged rule before or after a visible rule places it next to that rule in the full order.
 - **One record per move.** Each move appends one `rule-order` record that lists every rule. A move that would change nothing appends nothing. Undo reverses one move.
 
+## Overlap flag
+
+A rule is flagged when an earlier usable rule always matches first. The flag names that earlier rule, and the **Beaten by an earlier rule** status filter lists every flagged rule. The flag never reorders the list. `ruleOverlaps` in `js/rule-catalog.mjs` flags a later rule when one earlier rule meets all of these conditions:
+
+- The earlier rule is usable: it is turned on and its category, if any, still exists.
+- The earlier rule's text is contained in the later rule's text, ignoring case.
+- The earlier rule covers every account the later rule covers. A rule with no accounts covers every account.
+- The amount directions of the two types overlap. Spending is money out, income and refunds are money in, and a transfer is either.
+- The earlier rule's amount range covers the later rule's whole range, in the same currency. No amount condition covers every amount (owner, 2026-12-01).
+
+The flag ignores two narrower cases. A transfer rule that names another account skips transactions in that account. A rule that is not a transfer rule never files a transaction that is already a transfer. In those cases the later rule can still file some transactions.
+
 ## Correction rules
 
-A category correction made before this change could create a rule for later imports. That rule matches one exact description in one account, and it is kept in the correction event. The Rules page lists these rules under **Rules from earlier corrections**.
+Before 2026-11-27 a category correction could create a rule for later imports. That rule matches one exact description in one account, and it is kept in the correction event. Until 2026-12-01 the Rules page listed these rules under **Rules from earlier corrections**, where **Delete** appended a `legacy-rule-retirement` record and **Edit** turned one into a rule.
 
-- **Delete** appends a `legacy-rule-retirement` whose `activityBoundary` is the activity count at that moment. The replay in `js/canonical-import.mjs` then stops the rule for activities at or after that position. Activities are append-only and never reordered, so the boundary always points to the same records. Transactions the rule already filed keep their category.
-- **Edit** opens the rule editor filled from the correction rule. Saving it creates a new rule and retires the correction rule in one staged step.
+On 2026-12-01 the owner confirmed that their production ledger has no correction rule left in force, and the app stopped making or listing correction rules:
 
-The **Make a rule from this decision** checkbox no longer creates a correction rule. After the decision is staged, it opens the rule editor filled from that transaction, so you can widen the description before you save.
+- A `category-correction` command refuses `createRule` with `invalid-prospective-category-rule` and always records a declined version 2 rule.
+- The Rules page has no correction-rule section, and `ruleRecord` has no `retire-legacy` command.
+- Saved correction rules and saved `legacy-rule-retirement` records still validate and replay. A retirement's `activityBoundary` is the activity count when it was recorded. The replay in `js/canonical-import.mjs` applies the rule only to activities before that position. Activities are append-only and never reordered, so the boundary always points to the same records, and past transactions keep the category the rule gave them.
+- A saved correction rule with no retirement record, such as one in an older synthetic folder, still files later imports, and the app offers no control to stop it.
+
+The **Make a rule from this decision** checkbox does not create a correction rule. After the decision is staged, it opens the rule editor filled from that transaction, so you can widen the description before you save.

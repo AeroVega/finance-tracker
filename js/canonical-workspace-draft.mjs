@@ -52,7 +52,7 @@ export const workspaceDraftMethods = {
     return { ledger, categoryId: ledger.categoryEvents.at(-1).categoryId };
   },
 
-  correct({ activityId, type, activityKind, categoryId, amountText, lifecycleStatus, postedDate, rationale, createRule = false, newCategory = null, transferAccountId = null }) {
+  correct({ activityId, type, activityKind, categoryId, amountText, lifecycleStatus, postedDate, rationale, newCategory = null, transferAccountId = null }) {
     if (!this.canEdit()) fail('reopen-before-editing');
     if (typeof rationale !== 'string' || !rationale.trim()) fail('correction-rationale-required');
     if (!['classification', 'category-correction', 'bank-correction', 'posting-status-correction'].includes(type)) fail('unsupported-workspace-correction');
@@ -60,8 +60,7 @@ export const workspaceDraftMethods = {
     if (type === 'category-correction') ({ ledger, categoryId } = this.withNewCategory(newCategory, categoryId));
     const command = { activityId, type, commandId: crypto.randomUUID(), evidence: { rationale: rationale.trim() } };
     if (type === 'classification') command.activityKind = activityKind;
-    // A category correction becomes a rule for later imports only when the owner opts in.
-    if (type === 'category-correction') { command.categoryId = typeof categoryId === 'string' ? categoryId.trim() : categoryId; command.createRule = createRule === true; }
+    if (type === 'category-correction') command.categoryId = typeof categoryId === 'string' ? categoryId.trim() : categoryId;
     if (type === 'bank-correction') command.amountText = typeof amountText === 'string' ? amountText.trim() : amountText;
     if (type === 'posting-status-correction') { command.lifecycleStatus = lifecycleStatus; command.postedDate = postedDate; }
     const commands = [command];
@@ -86,9 +85,9 @@ export const workspaceDraftMethods = {
    * the category, and can confirm an unknown posting status as posted on
    * `postedDate`. Every command applies atomically, so a rejected category never
    * leaves a half-applied classification. The category is an ordinary category
-   * correction; it becomes a rule for later imports only when createRule is true.
+   * correction and never a rule for later imports.
    * Keeping the current type, of any kind, adds no classification. */
-  quickClassify({ activityId, activityKind, categoryId = null, rationale, createRule = false, newCategory = null, transferAccountId = null, linkActivityId = null, postedDate = null }) {
+  quickClassify({ activityId, activityKind, categoryId = null, rationale, newCategory = null, transferAccountId = null, linkActivityId = null, postedDate = null }) {
     if (!this.canEdit()) fail('reopen-before-editing');
     if (typeof rationale !== 'string' || !rationale.trim()) fail('correction-rationale-required');
     const current = getEffectiveActivities(this.ledger).find(activity => activity.activityId === activityId && activity.active);
@@ -103,7 +102,7 @@ export const workspaceDraftMethods = {
     // a type change alone never clears an existing category.
     if (current.activityKind !== activityKind) commands.push({ activityId, type: 'classification', activityKind, categoryId: current.categoryId ?? null, commandId: crypto.randomUUID(), evidence });
     if (categoryId !== null && categoryId.trim() !== current.categoryId) {
-      commands.push({ activityId, type: 'category-correction', categoryId: categoryId.trim(), createRule: createRule === true, commandId: crypto.randomUUID(), evidence: { ...evidence } });
+      commands.push({ activityId, type: 'category-correction', categoryId: categoryId.trim(), commandId: crypto.randomUUID(), evidence: { ...evidence } });
     }
     if (activityKind === 'transfer' && transferAccountId && !current.transferGroupId && transferAccountId !== current.transferAccountId) {
       commands.push({ activityId, type: 'transfer-account', counterpartyAccountId: transferAccountId, commandId: crypto.randomUUID(), evidence: { ...evidence } });

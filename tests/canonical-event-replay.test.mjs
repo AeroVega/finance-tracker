@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {canonicalizeJcs} from '../js/transaction-protocol.mjs';
 import {applyFinancialEvent,validateLedger,getEffectiveActivities,prepareCanonicalImport,summarizeLedger} from '../js/canonical-import.mjs';
 import {replayFixture,replayRow,replayInput} from './helpers/ledger-replay-fixtures.mjs';
+import {applyLegacyEvent} from './helpers/legacy-correction-rule.mjs';
 
 // Independent reference to the pre-index replay. Keep its intentionally slow
 // scan/recursion so differential tests cannot accidentally share the new logic.
@@ -34,7 +35,7 @@ test('chronological projection matches scan replay through mixed prospective and
   let {ledger,options}=replayFixture(3,[replayRow(0),replayRow(1,{amountText:'2.00',postedDate:'2026-02-02'}),replayRow(2)]);
   const [purchase,refund,other]=ledger.activities.map(a=>a.activityId);
   let command=0;
-  const apply=change=>{const before=structuredClone(ledger);ledger=applyFinancialEvent(ledger,{commandId:`invented-mixed-${++command}`,...change},options);assert.deepEqual(ledger.events.slice(0,-1),before.events);assertView(ledger);};
+  const apply=change=>{const before=structuredClone(ledger);ledger=applyLegacyEvent(ledger,{commandId:`invented-mixed-${++command}`,...change},options);assert.deepEqual(ledger.events.slice(0,-1),before.events);assertView(ledger);};
   apply({type:'classification',activityId:purchase,activityKind:'spending',categoryId:'initial'});
   apply({type:'refund-link',activityId:refund,originalActivityId:purchase,evidence:{reason:'Invented partial refund'}});
   apply({type:'posting-status-correction',activityId:refund,lifecycleStatus:'pending',postedDate:null,evidence:{rationale:'Invented pending refund'}});

@@ -4,9 +4,11 @@ import {createLedger, registerAccount, prepareCanonicalImport, applyFinancialEve
 import {webcrypto} from 'node:crypto';
 import {createFullSnapshotStorage} from '../js/full-snapshot-storage.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
+import {applyLegacyEvent} from './helpers/legacy-correction-rule.mjs';
 
-// Owner decision 2026-11-25: a category correction becomes a rule for later
-// imports only when the owner opts in. Invented data only.
+// Owner decision 2026-11-25: a category correction became a rule for later
+// imports only when the owner opted in. Since 2026-12-01 the app makes no such
+// rule; these tests cover the rules earlier builds saved. Invented data only.
 const now = '2026-11-25T00:00:00.000Z';
 const options = () => { let n = 0; return {now:() => now, idFactory:() => `f00d0002-0000-4000-8000-${String(++n).padStart(12, '0')}`}; };
 const row = (i, overrides = {}) => ({sourceAccountKey:'default', sourceFields:{Description:'INVENTED CAFE', Amount:'-4.50', Row:String(i)},
@@ -24,12 +26,25 @@ function corrected(createRule) {
   ledger = prepareCanonicalImport(ledger, input(ledger.accounts[0], [row(0)], 'invented-first'), opt).ledger;
   const command = {type:'category-correction', activityId:ledger.activities[0].activityId, categoryId:'dining', commandId:'invented-category'};
   if (createRule !== undefined) command.createRule = createRule;
-  ledger = applyFinancialEvent(ledger, command, opt);
+  ledger = applyLegacyEvent(ledger, command, opt);
   // A later export repeats the description on a different day.
   ledger = prepareCanonicalImport(ledger, input(ledger.accounts[0], [row(1, {effectiveDate:'2025-02-15'})], 'invented-later'), opt).ledger;
   return ledger;
 }
 const categories = ledger => getEffectiveActivities(ledger).map(activity => activity.categoryId);
+
+test('a new category correction refuses createRule and records a declined rule', () => {
+  const opt = options();
+  let ledger = registerAccount(createLedger(opt), {institutionId:'sofi', name:'Invented rule account', currency:'USD', accountType:'checking'}, opt);
+  ledger = prepareCanonicalImport(ledger, input(ledger.accounts[0], [row(0)], 'invented-first'), opt).ledger;
+  const command = {type:'category-correction', activityId:ledger.activities[0].activityId, categoryId:'dining', commandId:'invented-category'};
+  for (const createRule of [true, false]) assert.throws(() => applyFinancialEvent(ledger, {...command, createRule}, opt), /invalid-prospective-category-rule/);
+  ledger = applyFinancialEvent(ledger, command, opt);
+  ledger = prepareCanonicalImport(ledger, input(ledger.accounts[0], [row(1, {effectiveDate:'2025-02-15'})], 'invented-later'), opt).ledger;
+  assert.deepEqual(categories(ledger), ['dining', null]);
+  const rule = ledger.events.find(event => event.eventType === 'category-correction').prospectiveRule;
+  assert.deepEqual([rule.version, rule.requested, rule.enabled, rule.existingActivityIds], [2, false, false, [ledger.activities[0].activityId]]);
+});
 
 test('a declined rule corrects only the chosen transaction and is recorded as declined', () => {
   const ledger = corrected(false);

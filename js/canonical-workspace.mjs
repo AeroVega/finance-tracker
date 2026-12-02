@@ -2,12 +2,13 @@ import { FULL_SNAPSHOT_BACKUP_LIMITS } from './full-snapshot-backup.mjs';
 import { fail } from './app-error.mjs';
 import {successfulActionSummary} from './success-metrics.mjs';
 import { createWorkspacePages } from './workspace-pages.mjs';
-import { planCashBalanceBackfill } from './financial-position.mjs';
 import { createWorkspacePersistenceController } from './workspace-persistence-controller.mjs';
-import { createWorkspaceViewReader, getWorkspaceActivity, transferCandidates, fidelityActivityIds } from './canonical-workspace-model.mjs';
+import { createWorkspaceViewReader } from './canonical-workspace-model.mjs';
 import { categoryCatalog } from './category-catalog.mjs';
-import { amountInput, validAmountCondition } from './rule-catalog.mjs';
 import { mountRulesPage } from './rules-page.mjs';
+import { mountActivityList } from './activity-list-page.mjs';
+import { mountTransactionDetail } from './transaction-detail-page.mjs';
+import { mountAccountEditors, balanceEvents } from './account-editors.mjs';
 import { mountCategoriesPage } from './categories-page.mjs';
 import { mountBalanceCheckPage } from './balance-check-page.mjs';
 import { mountTransferMatchPage } from './transfer-match-page.mjs';
@@ -34,7 +35,6 @@ import { INSTITUTIONS, ACCOUNT_TYPES, COVERAGE_STATES, COVERAGE_REASONS, POSITIO
 const $ = id => document.getElementById(id);
 let providerImportWorkflow = null, historicalSummaryWorkflow = null, planningPage = null;
 let insightsPage = null, qualityPage = null, insightsKey = null;
-let balanceBackfillPreview = null;
 // The save bar's list of unsaved changes: open or closed, and the ledger it last described.
 let draftChangesOpen = false, draftChangesFor = null;
 let sourceReviewPage = 0, sourceReviewScope = null;
@@ -60,9 +60,14 @@ const pages = createWorkspacePages({document, window, onAlias: name => {
     if (investment) selectAccount(investment.accountId);
     return;
   }
+  if (name === 'add-account') {
+    $('add-account').open = true;
+    Promise.resolve().then(() => { if (!$('new-account-name').disabled) $('new-account-name').focus(); });
+    return;
+  }
   // #review is the Needs review view of Activity. Apply it once the controller is ready.
   $('review-only').checked = true;
-  Promise.resolve().then(() => { if (session?.ledger && !busy) { listLimit = PAGE_ROWS; render(); } });
+  Promise.resolve().then(() => { if (session?.ledger && !busy) { activityList.firstPage(); render(); } });
 }, onNavigate: page => { leaveBreadcrumb({e:'page.view', page}); if ($('action-status').dataset.kind !== 'error') $('action-status').textContent = ''; if (page !== 'import') providerImportWorkflow?.reset(); historicalSummaryWorkflow?.refresh(); if (page === 'planning') planningPage?.activate(); }});
 const node = (tag, text, className) => {
   const result = document.createElement(tag);
@@ -110,9 +115,9 @@ function choosePeriod(period, destination = null) {
   const prior = $('month-filter').value;
   if (period !== prior) {
     ensurePeriodOption(period); $('month-filter').value = period;
-    if (!changeReconciliationScope('month-filter', prior)) return false;
+    if (!editors.changeScope('month-filter', prior)) return false;
     setRangeFormOpen(false);
-    updateStatementEditor(); page = 0; listLimit = PAGE_ROWS; render();
+    editors.updateStatementEditor(); activityList.firstPage(); render();
   }
   if (destination) pages.go(destination);
   return true;
@@ -123,8 +128,7 @@ const homeDashboard = mountHomeDashboard({document, $, node, money, monthLabel, 
   // The category filter in Activity, for the same account and period.
   onOpenCategory: categoryId => {
     if (busy || !session.ledger) return;
-    resetActivityFilters(); activityFilters.categories.add(categoryId);
-    page = 0; listLimit = PAGE_ROWS; render(); pages.go('transactions');
+    activityList.showCategory(categoryId); render(); pages.go('transactions');
   },
   // Insights and Data quality are recomputed once per ledger and day, from the history Home drew.
   onDrawn: ({ledger, history, view, reader, checkedMonth}) => {
@@ -132,9 +136,9 @@ const homeDashboard = mountHomeDashboard({document, $, node, money, monthLabel, 
     if (insightsKey?.[0] === ledger && insightsKey[1] === today) return;
     insightsKey = key;
     try { insightsPage?.render(buildInsights({ledger, history, view, reader, today, checkedMonth})); }
-    catch (error) { insightsPage?.clear(); announce(showDiagnostic(error, {surface:'workspace', target:$('action-status'), page:pages.current}), 'error'); }
+    catch (error) { insightsPage?.clear({failed:true}); announce(showDiagnostic(error, {surface:'workspace', target:$('action-status'), page:pages.current}), 'error'); }
     try { qualityPage?.render(buildDataQuality(ledger, {today})); }
-    catch (error) { qualityPage?.clear(); announce(showDiagnostic(error, {surface:'workspace', target:$('action-status'), page:pages.current}), 'error'); }
+    catch (error) { qualityPage?.clear({failed:true}); announce(showDiagnostic(error, {surface:'workspace', target:$('action-status'), page:pages.current}), 'error'); }
   }});
 $('period-month').addEventListener('click', () => {
   const period = $('month-filter').value, today = currentMonth();
@@ -183,17 +187,12 @@ function placeLedgerEntry() {
   if (slot === entrySlot) return;
   entrySlot = slot; $(slot).append($('ledger-entry'));
 }
-let busy = false, configured = false, page = 0, selectedActivity = null, view = null, operationStarted = null;
-let viewLedger = null, viewReader = null, homeView = null, listView = null, searchTimer = null, composingSearch = false;
-const reviewButtons = new Map();
-// Activity list state. Filters change rows only, never account/period totals.
-const PAGE_ROWS = 50;
-const activityFilters = {types:new Set(), categories:new Set()};
-let listLimit = PAGE_ROWS, quickOpen = null, quickFocus = null, facetsInSheet = false, openFacet = null;
-const quickDrafts = new Map(), decideButtons = new Map();
-// The Categories and Rules pages own their state; they mount once the actions below exist.
+let busy = false, configured = false, view = null, operationStarted = null;
+let viewLedger = null, viewReader = null, homeView = null, listView = null;
+const isBusy = () => busy;
+// Each page module owns its state; they mount once the actions below exist.
 let categoriesPage = null, rulesPage = null, balanceCheckPage = null, transferMatchPage = null, workbookHistoryPage = null;
-const INLINE_REASONS = new Set(['unclassified-activity', 'classification-amount-conflict', 'unmatched-refund', 'deleted-category', 'transfer-account-missing', 'transfer-unmatched', 'unknown-lifecycle']);
+let activityList = null, detail = null, editors = null;
 // A transfer names the account on its other side: money out goes to it, money in comes from it.
 const accountName = id => session.ledger.accounts.find(account => account.accountId === id)?.displayName ?? 'Unknown account';
 const otherAccounts = activity => session.ledger.accounts.filter(account => account.accountId !== activity.accountId).map(account => [account.accountId, account.displayName]);
@@ -235,89 +234,13 @@ function chosenCategory(select, name, parent, direction) {
   return {categoryId:null, newCategory:label ? {label, direction, parentId:parent.value || null} : null, text:label};
 }
 const TYPE_LABELS = {spending:'Spending', income:'Income', transfer:'Transfer', refund:'Refund', investment:'Investment', other:'Other', unclassified:'Unclassified'};
-const SORT_LABELS = {newest:'Newest first', oldest:'Oldest first', 'largest-out':'Largest money out', 'largest-in':'Largest money in'};
-// Date and amount search. The inputs are the only state; these read them.
-// See docs/DESIGN.md#activity for how they combine with the other filters.
-const RANGE_INPUTS = ['date-filter-mode', 'date-filter-from', 'date-filter-to', 'amount-filter-comparison', 'amount-filter-value', 'amount-filter-max', 'amount-filter-currency'];
-/** The date search as inclusive {from, to}, or null when none is set or it is incomplete. */
-function dateSearch() {
-  const mode = $('date-filter-mode').value, from = $('date-filter-from').value, to = $('date-filter-to').value;
-  if (mode === 'on') return isCalendarDate(from) ? {from, to:from} : null;
-  if (mode !== 'between') return null;
-  const range = {from:isCalendarDate(from) ? from : '', to:isCalendarDate(to) ? to : ''};
-  return (range.from || range.to) && (!range.from || !range.to || range.from <= range.to) ? range : null;
-}
-/** The amount search as an amount condition, or null when none is set or it is incomplete. */
-function amountSearch() {
-  const comparison = $('amount-filter-comparison').value;
-  if (!comparison) return null;
-  const condition = {comparison, currency:$('amount-filter-currency').value || session.ledger?.accounts[0]?.currency || 'USD',
-    amount:amountInput($('amount-filter-value').value), maxAmount:comparison === 'between' ? amountInput($('amount-filter-max').value) : null};
-  return condition.amount !== null && validAmountCondition(condition) ? condition : null;
-}
-/** Text, date or amount search looks through every date; the other filters keep the period. */
-const searchesEveryDate = () => Boolean($('transaction-search').value.trim() || dateSearch() || amountSearch());
-const filtersActive = () => Boolean($('transaction-search').value.trim() || $('review-only').checked || $('pending-only').checked ||
-  activityFilters.types.size || activityFilters.categories.size || dateSearch() || amountSearch());
-const activeFilterCount = () => activityFilters.types.size + activityFilters.categories.size + Number($('review-only').checked) + Number($('pending-only').checked) +
-  Number(Boolean(dateSearch())) + Number(Boolean(amountSearch()));
-function resetActivityFilters() {
-  activityFilters.types.clear(); activityFilters.categories.clear();
-  for (const id of RANGE_INPUTS) $(id).value = '';
-  $('review-only').checked = false; $('pending-only').checked = false; $('activity-sort').value = 'newest';
-  listLimit = PAGE_ROWS; quickOpen = null; quickDrafts.clear();
-}
 const homeButtons = new Map();
-const detailEditorFields = ['classification', 'transfer-account', 'category', 'category-new-name', 'category-new-parent', 'amount', 'posting-status', 'posting-date', 'correction-rationale', 'transfer-counterparty', 'transfer-link-rationale'];
-let detailEditorBaseline = null, detailActivity = null, detailNoteEdited = false;
 // Template audit notes: plain keyword substitution from the change itself, never generated text.
 const typeName = kind => (TYPE_LABELS[kind] ?? label(kind)).toLowerCase();
 const categoryName = id => id ? categoryLabel(id) : 'no category';
-const detailCategory = () => chosenCategory($('category'), $('category-new-name'), $('category-new-parent'), directionFor(detailActivity?.activityKind));
-function detailNote() {
-  const a = detailActivity;
-  if (!a) return '';
-  const type = $('correction-type').value;
-  if (type === 'classification') {
-    const next = $('classification').value;
-    const named = next === 'transfer' && !a.transferGroupId && $('transfer-account').value && $('transfer-account').value !== (a.transferAccountId ?? '')
-      ? ` Other account: ${accountName($('transfer-account').value)}.` : '';
-    return next === a.activityKind ? named.trim() : `Changed classification from ${typeName(a.activityKind)} to ${typeName(next)}.` + named;
-  }
-  if (type === 'category-correction') {
-    const next = detailCategory();
-    return !next.text || (next.categoryId && next.categoryId === a.categoryId) ? '' : `Changed category from ${categoryName(a.categoryId)} to ${next.newCategory ? 'new category ' + next.text : next.text}.`;
-  }
-  if (type === 'bank-correction') {
-    const next = $('amount').value.trim();
-    return !/^-?\d+(\.\d+)?$/.test(next) || next === a.amountText ? '' : `Corrected amount from ${money(a.amountText, a.currency)} to ${money(next, a.currency)}.`;
-  }
-  const status = $('posting-status').value, date = $('posting-date').value;
-  if (status === a.lifecycleStatus && (status !== 'posted' || date === (a.postedDate || ''))) return '';
-  return status === 'posted' ? `Confirmed as posted${isCalendarDate(date) ? ' on ' + date : ''}.` : `Confirmed posting status as ${status}.`;
-}
-function suggestDetailNote() {
-  if (!detailNoteEdited) $('correction-rationale').value = detailNote();
-  refresh();
-}
-const detailEditorValues = () => detailEditorFields.map(id => $(id).value);
-const hasUnfinishedDetail = () => selectedActivity !== null && detailEditorBaseline !== null &&
-  detailEditorValues().some((value, index) => value !== detailEditorBaseline[index]);
-const confirmDiscardDetail = () => !hasUnfinishedDetail() || window.confirm('Discard the unfinished transaction edit? Unsaved changes and the original bank rows will stay unchanged.');
 const postingLabel = row => row.lifecycleStatus === 'posted' ? '' : row.lifecycleStatus === 'pending' ? 'Pending · excluded' : 'Unknown status · excluded';
 const positionButtons = [];
 let renderedPositionDate = null, positionRender = null, activeFormStatus = null;
-const positionInputs = ['balance-account', 'balance-date', 'balance-amount', 'balance-basis', 'balance-source', 'reconcile-account', 'reconcile-opening', 'reconcile-closing', 'reconcile-source', 'backfill-anchor', 'closure-anchor', 'closure-source', 'holdings-account', 'holdings-date', 'holdings-scope', 'holdings-source', 'statement-full-month', 'new-account-name', 'new-account-institution', 'new-account-type', 'new-account-currency'];
-const holdingRows = [], componentRows = [];
-const editorAccounts = new Map();
-let editorSequence = 0;
-function cancelSearch() { clearTimeout(searchTimer); searchTimer = null; }
-function scheduleSearch() {
-  cancelSearch();
-  if (busy || composingSearch || !session.ledger) return;
-  // Coalesce typing only; account/month changes and completed corrections stay immediate.
-  searchTimer = setTimeout(() => { searchTimer = null; if (!busy) { page = 0; listLimit = PAGE_ROWS; render(); } }, 120);
-}
 // The reviewed release profile decides which classes this build can construct.
 const productionReleased = RELEASE_PROFILE.dataClasses.includes('production');
 const isPrivate = () => persistence.dataClass === 'production';
@@ -392,10 +315,6 @@ function announce(text, kind = 'info') {
   }
 }
 function refresh() {
-  if (balanceBackfillPreview && balanceBackfillPreview.ledger !== session.ledger) {
-    balanceBackfillPreview = null;
-    $('balance-backfill-preview').replaceChildren(node('p', 'The draft changed. Preview the backfill again.'));
-  }
   providerImportWorkflow?.refresh();
   historicalSummaryWorkflow?.refresh();
   refreshDiagnosticHistory();
@@ -417,18 +336,8 @@ function refresh() {
   $('open-ledger').disabled = busy || !configured || navigator.onLine === false || Boolean(session.restoreExpected && session.restoreFolderId);
   $('open-ledger').textContent = lifecycle ? 'Reconnect saved copy' : 'Open a folder';
   $('position-date').disabled = busy || !session.ledger;
-  for (const id of positionInputs) $(id).disabled = !editable;
   for (const button of positionButtons) button.disabled = !editable;
-  for (const row of [...holdingRows, ...componentRows]) for (const control of [...Object.values(row.fields), row.remove]) control.disabled = !editable;
-  $('add-holding').disabled = !editable;
-  $('add-component').disabled = !editable;
-  $('stage-account').disabled = !editable || !$('new-account-name').value.trim() || !/^[A-Z]{3}$/.test($('new-account-currency').value.trim());
-  $('stage-holdings').disabled = !editable || !$('holdings-account').value || !$('holdings-date').value || !$('holdings-source').value.trim();
-  $('stage-closure').disabled = !editable || !$('closure-anchor').value || !$('closure-source').value.trim();
-  $('stage-balance').disabled = !editable || !$('balance-account').value || !$('balance-date').value || !$('balance-amount').value.trim();
-  $('stage-reconciliation').disabled = !editable || !isMonthPeriod($('month-filter').value) || !$('reconcile-opening').value || !$('reconcile-closing').value || !$('reconcile-source').value.trim();
-  $('preview-balance-backfill').disabled = !editable || !selectedAccountId || !$('backfill-anchor').value;
-  $('stage-balance-backfill').disabled = !editable || !balanceBackfillPreview?.commands.length || balanceBackfillPreview.ledger!==session.ledger || balanceBackfillPreview.accountId!==selectedAccountId || balanceBackfillPreview.anchorEventId!==$('backfill-anchor').value;
+  editors.refresh(editable);
   balanceCheckPage?.refresh(editable);
   $('save-ledger').disabled = busy || !session.canSave();
   $('undo-last-change').disabled = $('draft-undo').disabled = busy || !session.canUndo();
@@ -437,7 +346,6 @@ function refresh() {
   rulesPage?.refresh(editable);
   insightsPage?.refresh(editable);
   transferMatchPage?.refresh(editable);
-  $('link-transfer').disabled = busy || !editable || !selectedActivity || !$('transfer-counterparty').value || !$('transfer-link-rationale').value.trim();
   $('reopen-ledger').disabled = busy || !ready;
   $('release-ledger').disabled = busy || navigator.onLine === false || Boolean(releaseUnavailableReason());
   const exportReady = ready && session.mode === 'saved' && Boolean(session.ledger) && !session.unverified && !session.needsReopen && !session.pendingSave;
@@ -458,23 +366,13 @@ function refresh() {
   $('retry-save').disabled = busy || navigator.onLine === false || !lifecycle || session.recoveryOutcome !== 'not-saved';
   $('recover-ledger').disabled = busy || navigator.onLine === false || lifecycle?.state !== 'recovery-required' || !lifecycle?.coordinator?.canWrite;
   $('recover-stale').disabled = busy || navigator.onLine === false || lifecycle?.state !== 'stale-session';
-  $('close-detail').disabled = busy;
-  for (const button of reviewButtons.values()) button.disabled = busy;
   for (const button of homeButtons.values()) button.disabled = busy;
-  for (const button of decideButtons.values()) button.disabled = busy || !session.canEdit();
-  refreshQuickReview();
+  activityList.refresh();
   $('transactions').setAttribute('aria-busy', String(busy));
-  for (const id of ['account-filter', 'month-filter', 'transaction-search', 'review-only', 'pending-only', 'activity-sort', 'open-filters', 'type-facet-toggle', 'category-facet-toggle', 'date-facet-toggle', 'amount-facet-toggle', ...RANGE_INPUTS, 'show-more', 'clear-activity-filters', 'clear-sheet-filters']) $(id).disabled = busy || !session.ledger;
-  for (const input of facetInputs()) input.disabled = busy || !session.ledger;
   for (const id of ['period-month', 'period-year', 'period-lifetime', 'period-range', 'range-start', 'range-end', 'range-apply']) $(id).disabled = busy || !session.ledger;
   // The dashboard marks an arrow at the first or last reachable period as an edge.
   for (const id of ['period-prev', 'period-next']) $(id).disabled = busy || !session.ledger || $(id).dataset.edge !== 'false';
-  for (const id of ['correction-type', 'classification', 'transfer-account', 'category', 'category-new-name', 'category-new-parent', 'category-rule', 'amount', 'posting-status', 'correction-rationale', 'transfer-counterparty', 'transfer-link-rationale']) $(id).disabled = !editable;
-  const postingCorrection = $('correction-type').value === 'posting-status-correction';
-  $('posting-date').disabled = !editable || !postingCorrection || $('posting-status').value !== 'posted';
-  $('stage-correction').disabled = !editable || !selectedActivity || !$('correction-rationale').value.trim() ||
-    ($('correction-type').value === 'classification' && $('classification').value === 'transfer' && !detailActivity?.transferGroupId && !$('transfer-account').value) ||
-    (postingCorrection && $('posting-status').value === 'posted' && !isCalendarDate($('posting-date').value));
+  detail.refresh(editable);
   const timing = $('operation-timing');
   if (timing) timing.textContent = operationStarted ? `${Math.floor((Date.now() - operationStarted) / 1000)}s elapsed` : '';
   let text;
@@ -555,7 +453,7 @@ function explainActionAvailability() {
 async function run(message, operation, formStatus = null, actionId = 'workspace-action') {
   if (busy) return;
   // Apply a queued query before an action so cancellation leaves rows and input aligned.
-  if (searchTimer !== null) { cancelSearch(); page = 0; render(); }
+  if (activityList.flushSearch()) render();
   activeFormStatus = formStatus;
   // Observation only: never let metrics block an action or replace its failure.
   try { actionRequestWindow = persistence.lifecycle?.requestMetrics?.openWindow() ?? null; } catch { actionRequestWindow = null; }
@@ -585,20 +483,31 @@ const formStatuses = { 'rule-save':'rule-form-status', 'rule-apply':'rule-form-s
 const action = (id, message, callback) => $(id).addEventListener('click', () => {
   if (!$(id).disabled) return run(message, callback, formStatuses[id], id);
 });
-const pageContext = {$, node, document, window, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName, plural, money,
-  typeLabels:TYPE_LABELS, directionFor, fillParentSelect, undoOrSave:UNDO_OR_SAVE, currentMonth, getEffectiveActivities, exactSignedDecimal};
+const pageContext = {$, node, document, window, pages, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName, plural, money,
+  typeLabels:TYPE_LABELS, directionFor, fillParentSelect, undoOrSave:UNDO_OR_SAVE, currentMonth, getEffectiveActivities, exactSignedDecimal, isBusy, label,
+  monthLabel, recordedLabel, chevron, categorySwatch, transferPath, reviewReason, postingLabel, typeName, categoryName, fillCategorySelect, chosenCategory,
+  otherAccounts, moneyOut, newCategoryValue:NEW_CATEGORY, evidenceDetails, startRuleFrom:activityId => rulesPage.startFrom(activityId)};
 categoriesPage = mountCategoriesPage(pageContext);
 rulesPage = mountRulesPage({...pageContext, showRulesPage:() => pages.go('rules')});
 transferMatchPage = mountTransferMatchPage(pageContext);
 workbookHistoryPage = mountWorkbookHistoryPage(pageContext);
+// Editors first: their month-filter listener may keep the old month before the list renders.
+editors = mountAccountEditors({...pageContext, getView:() => view, getSelectedAccountId:() => selectedAccountId, selectStagedAccount});
+activityList = mountActivityList({...pageContext, setTimeout, clearTimeout, getListView:() => listView, inspectActivity:activityId => detail.inspect(activityId),
+  transferMatchCounts:() => transferMatchPage.counts()});
+// The detail after the list: Escape closes an open filter panel before the detail.
+detail = mountTransactionDetail({...pageContext, returnFocus:activityId => {
+  if (pages.current === 'transactions') (activityList.rowButton(activityId) || $('transaction-search')).focus();
+  else if (pages.current === 'overview') (homeButtons.get(activityId) || $('page-title')).focus();
+  else $('page-title').focus();
+}});
 balanceCheckPage = mountBalanceCheckPage({...pageContext, dateLabel, openBalanceEditor:date => openBalanceEditor(date),
   openReview:(accountId, month) => openMonthInActivity(accountId, month, 'transactions'), openImport:() => pages.go('import')});
 function hasUnfinishedEvidence() {
-  return historicalSummaryWorkflow?.hasUnfinishedReview() || planningPage?.hasUnfinishedWork() || holdingRows.length > 0 || componentRows.length > 0 || $('statement-full-month').checked ||
-    ['balance-date','balance-amount','balance-source','holdings-date','holdings-source','reconcile-source','closure-source','new-account-name'].some(id => $(id).value.trim());
+  return historicalSummaryWorkflow?.hasUnfinishedReview() || planningPage?.hasUnfinishedWork() || editors.hasUnfinished();
 }
 function confirmReplace(message = 'Replace your local draft with verified saved records? Unsaved corrections will be discarded only after the saved records open successfully. An unverified save may already be on Drive.') {
-  if ((!session.dirty && !hasUnfinishedDetail() && !hasUnfinishedEvidence()) || window.confirm(message)) return true;
+  if ((!session.dirty && !detail.hasUnfinished() && !hasUnfinishedEvidence()) || window.confirm(message)) return true;
   announce('Action cancelled. Your local draft is unchanged.');
   return false;
 }
@@ -614,32 +523,20 @@ function clearLoadedWorkspace() {
   planningPage?.clear();
   homeDashboard.clear(); lastMonth = null; setRangeFormOpen(false);
   insightsKey = null; insightsPage?.clear(); qualityPage?.clear();
-  cancelSearch();
   view = null; viewLedger = null; viewReader = null; homeView = null; positionRender = null;
-  renderedPositionDate = null; selectedActivity = null; detailEditorBaseline = null; detailActivity = null;
-  page = 0; composingSearch = false;
-  reviewButtons.clear(); homeButtons.clear(); editorAccounts.clear();
+  renderedPositionDate = null; detail.reset({clearValues:true});
+  homeButtons.clear();
   sourceReviewUpdates.length = 0; sourceReviewPage = 0; sourceReviewScope = null;
-  positionButtons.length = 0; holdingRows.length = 0; componentRows.length = 0;
+  positionButtons.length = 0; editors.clear(); activityList.clear();
   for (const id of ['summary-cards','recent-activities','transaction-rows','review-queue','position-totals','position-accounts','holdings-accounts','detail-source','detail-history','component-rows','holdings-rows','balance-backfill-preview',
     'account-filter','month-filter','transfer-counterparty','balance-account','reconcile-account','reconcile-opening','reconcile-closing','backfill-anchor','closure-anchor','holdings-account']) $(id).replaceChildren();
-  balanceBackfillPreview = null;
   for (const id of ['summary-scope','qualification','attention-count','transaction-count','filter-count','page-status','overview-review-title','review-summary','scope-period-title','scope-position-title','position-scope','position-warning','detail-title','detail-description','detail-amount','transfer-link-status', ...Object.values(formStatuses)]) $(id).textContent = '';
-  for (const id of [...detailEditorFields, ...positionInputs, 'transaction-search','account-filter','month-filter','backup-password','backup-password-confirm','restore-password','backup-file','position-date']) $(id).value = '';
-  resetActivityFilters(); closeFacetPanels(); closeFilterSheet();
-  for (const id of ['type-options', 'category-options', 'active-filter-chips']) $(id).replaceChildren();
-  // An open inline decision belongs to the released ledger; its refresh must not outlive it.
-  quickControls.length = 0;
+  for (const id of ['transaction-search','account-filter','month-filter','backup-password','backup-password-confirm','restore-password','backup-file','position-date']) $(id).value = '';
   categoriesPage.clear(); rulesPage.clear(); balanceCheckPage.clear(); transferMatchPage.clear(); workbookHistoryPage.clear();
   $('sub-history').hidden = true;
   $('transfer-match-open').hidden = true; $('transfer-match-count').textContent = '';
-  // Facet labels can name a category or count records; they go with the ledger.
-  for (const id of ['type-facet-summary', 'category-facet-summary', 'date-facet-summary', 'amount-facet-summary', 'review-facet-count', 'pending-facet-count', 'filter-badge']) $(id).textContent = '';
-  for (const id of RANGE_INPUTS) $(id).value = '';
   listView = null;
-  $('apply-filter-sheet').textContent = 'Show results';
-  $('active-filters').hidden = true; $('review-section').hidden = true; $('show-more').hidden = true; $('filter-badge').hidden = true;
-  $('statement-full-month').checked = false;
+  $('review-section').hidden = true;
   $('activity-detail').hidden = true; $('transaction-table-wrap').hidden = true;
   $('empty-state').hidden = false; $('empty-state').textContent = 'No ledger loaded.';
   pages.clearDetail();
@@ -649,17 +546,22 @@ function clearLoadedWorkspace() {
   $('account-title').textContent = 'No account selected';
   pages.setAccountAvailable(false);
 }
+// The first-run steps, from an empty database to a first import. Hidden once both exist.
+function renderFirstRun() {
+  const {accounts, imports} = session.ledger;
+  $('first-run').hidden = accounts.length > 0 && imports.length > 0;
+  $('first-run-account').dataset.done = String(accounts.length > 0);
+  $('first-run-import').dataset.done = String(imports.length > 0);
+}
 function render({ reset = false } = {}) {
-  cancelSearch();
+  activityList.cancelSearch();
   if (!session.ledger) return;
   if ($('account-filter').value && !session.ledger.accounts.some(account => account.accountId === $('account-filter').value)) $('account-filter').value = '';
   if (reset) {
     positionRender = null;
     for (const id of Object.values(formStatuses)) $(id).textContent = '';
-    $('statement-full-month').checked = false; componentRows.length = 0; holdingRows.length = 0;
-    $('component-rows').replaceChildren(); $('holdings-rows').replaceChildren();
-    for (const id of ['holdings-source','holdings-date','reconcile-source','balance-source','balance-date','balance-amount','closure-source','new-account-name']) $(id).value = '';
-    page = 0; selectedActivity = null; detailEditorBaseline = null; detailActivity = null; $('transaction-search').value = ''; resetActivityFilters(); $('account-filter').value = '';
+    editors.reset();
+    detail.reset(); $('transaction-search').value = ''; activityList.resetFilters(); $('account-filter').value = '';
     // Home opens on the current calendar month, even before it has data.
     lastMonth = currentMonth(); ensurePeriodOption(lastMonth); $('month-filter').value = lastMonth;
     $('activity-detail').hidden = true; pages.clearDetail(); }
@@ -669,14 +571,9 @@ function render({ reset = false } = {}) {
   }
   // The period view feeds Home, Planning and review counts. The list uses it too,
   // unless a text, date or amount search looks through every date.
-  const date = dateSearch();
-  const filters = {query: $('transaction-search').value, reviewOnly: $('review-only').checked, pendingOnly: $('pending-only').checked,
-    types: [...activityFilters.types], categories: [...activityFilters.categories], sort: $('activity-sort').value || 'newest',
-    dateFrom: date?.from ?? '', dateTo: date?.to ?? '', amount: amountSearch(), limit: listLimit};
-  const everyDate = searchesEveryDate();
+  const filters = activityList.filters(), everyDate = activityList.searchesEveryDate();
   view = viewReader.view({ accountId: $('account-filter').value, month: $('month-filter').value, ...(everyDate ? {limit:1} : filters) });
   listView = everyDate ? viewReader.view({ accountId: $('account-filter').value, month: '', ...filters }) : view;
-  page = listView.page;
   addOptions($('account-filter'), view.accounts.map(a => [a.accountId, a.displayName]), view.scope.accountId, 'All accounts');
   if (isMonthPeriod(view.scope.month)) lastMonth = view.scope.month;
   // The select only stores the period; the period bar is its visible control.
@@ -691,11 +588,11 @@ function render({ reset = false } = {}) {
     homeView = viewReader.view({accountId:view.scope.accountId, month:view.scope.month, pageSize:4});
   }
   homeDashboard.refresh(session.ledger, viewReader, view);
+  renderFirstRun();
   planningPage?.refresh(session.ledger, viewReader, view);
   categoriesPage.render();
   rulesPage.render();
   transferMatchPage.render();
-  renderTransferMatchLink();
   // Workbook months are a separate source, so the view is offered only when the ledger has some.
   $('sub-history').hidden = !workbookHistoryPage.available();
   workbookHistoryPage.render();
@@ -708,7 +605,7 @@ function render({ reset = false } = {}) {
     copy.append(node('strong', row.sourceDescription), node('small', `${row.accountName} · ${row.reportingDate || 'Unknown date'}`));
     const amount = node('span', undefined, 'recent-value');
     amount.append(node('strong', money(row.amountText, row.currency)), node('small', [postingLabel(row) || label(row.activityKind), row.needsReview ? 'Needs review' : ''].filter(Boolean).join(' · ')));
-    button.append(copy, amount); button.addEventListener('click', () => inspectActivity(row.activityId));
+    button.append(copy, amount); button.addEventListener('click', () => detail.inspect(row.activityId));
     homeButtons.set(row.activityId, button); $('recent-activities').append(button);
   }
   if (!recent.rows.length) $('recent-activities').append(node('p', 'No activity in this account and period.', 'quiet-placeholder'));
@@ -716,7 +613,7 @@ function render({ reset = false } = {}) {
   $('attention-count').textContent = String(reviewCount);
   $('attention-count').dataset.state = reviewCount ? 'due' : 'clear';
   $('transaction-count').textContent = String(listView.totalCount);
-  renderActivityList();
+  activityList.render();
   $('overview-review-title').textContent = reviewCount ? `${reviewCount === 1 ? 'record needs' : 'records need'} a decision in this account and period.` : 'Nothing to review here. Coverage still needs separate reconciliation.';
   $('review-summary').textContent = `${view.review.activityCount} activities need review in this account and period. ${view.review.sourceCount} source observations await a decision. Unknown investment activity remains excluded from known totals.`;
   $('review-queue').replaceChildren();
@@ -734,42 +631,7 @@ function render({ reset = false } = {}) {
   $('scope-period-title').textContent = accountTitle;
   $('scope-position-title').textContent = `${accountTitle} · As of ${$('position-date').value}`;
   refresh();
-  applyQuickFocus();
-}
-function addEditorRow(kind) {
-  const rows = kind === 'holding' ? holdingRows : componentRows;
-  const container = $(kind === 'holding' ? 'holdings-rows' : 'component-rows');
-  const index = ++editorSequence, fieldset = node('fieldset'), fields = {};
-  fieldset.append(node('legend', kind === 'holding' ? 'Dated holding' : 'Statement movement component'));
-  const specs = kind === 'holding'
-    ? [['symbol', 'Symbol or holding identifier'], ['assetType', 'Asset type', ['stock','bond','mutual-fund','etf','cash','unsupported']], ['quantity', 'Exact quantity'], ['valueText', 'Exact statement value']]
-    : [['kind', 'Movement kind', ['principal-change','market-value-change','cash-flow','fees','other']], ['amountText', 'Signed exact change'], ['reference', 'Component statement reference']];
-  for (const [key, title, options] of specs) {
-    const control = node(options ? 'select' : 'input'), wrapper = node('label', title);
-    control.id = `${kind}-${index}-${key}`; wrapper.setAttribute('for', control.id);
-    if (options) { for (const option of options) { const item = node('option', label(option)); item.value = option; control.append(item); } }
-    else { control.type = 'text'; control.maxLength = 300; if (['quantity','valueText','amountText'].includes(key)) control.inputMode = 'decimal'; }
-    fields[key] = control; wrapper.append(control); fieldset.append(wrapper);
-  }
-  const remove = node('button', kind === 'holding' ? 'Remove holding row' : 'Remove component'); remove.type = 'button';
-  const row = {fieldset, fields, remove}; rows.push(row); fieldset.append(remove); container.append(fieldset);
-  remove.addEventListener('click', () => {
-    if (busy || !session.canEdit()) return;
-    const removedIndex = rows.indexOf(row); rows.splice(removedIndex, 1);
-    container.replaceChildren(...rows.map(item => item.fieldset)); refresh();
-    const next = rows[Math.min(removedIndex, rows.length - 1)];
-    (next ? Object.values(next.fields)[0] : $(kind === 'holding' ? 'add-holding' : 'add-component')).focus();
-  });
-  refresh(); Object.values(fields)[0].focus(); return row;
-}
-function statementMethod() {
-  const account = session.ledger?.accounts.find(account => account.accountId === $('reconcile-account').value);
-  return account && ['brokerage','retirement','mortgage','auto-loan'].includes(account.accountType);
-}
-function updateStatementEditor() {
-  $('statement-components-panel').hidden = !statementMethod();
-  const month = isMonthPeriod($('month-filter').value) ? $('month-filter').value : '';
-  $('statement-coverage-period').textContent = month ? `Complete statement declaration applies only to ${month}, for the selected account.` : 'Select an activity month above. No coverage can be declared without a month.';
+  activityList.applyFocus();
 }
 function resolveHoldings(card, account) {
   if (!account.holdings?.reasons.includes('conflicting-holdings')) return;
@@ -788,26 +650,6 @@ function resolveHoldings(card, account) {
       }, null, 'select-holdings-evidence');
     });
   }
-}
-function balanceEvents(accountId) {
-  return (session.ledger.positionEvents || []).filter(event => event.eventType === 'balance-snapshot' && event.accountId === accountId);
-}
-function populateAnchors() {
-  const month = isMonthPeriod($('month-filter').value) ? $('month-filter').value : '';
-  const events = balanceEvents($('reconcile-account').value);
-  let opening, closing;
-  if (month && isCalendarDate(month + '-01')) {
-    const date = new Date(month + '-01T00:00:00Z'); date.setUTCDate(0);
-    opening = date.toISOString().slice(0,10);
-    date.setUTCMonth(date.getUTCMonth()+2, 0); closing = date.toISOString().slice(0,10);
-  }
-  const options = date => events.filter(event => event.effectiveDate === date).map(event => [event.eventId, `${event.effectiveDate} · ${event.currency} ${event.amountText} · ${event.source?.reference || 'No reference'}`]);
-  const openings = options(opening), closings = options(closing);
-  addOptions($('reconcile-opening'), openings, $('reconcile-opening').value, 'Choose opening anchor');
-  addOptions($('reconcile-closing'), closings, $('reconcile-closing').value, 'Choose closing anchor');
-  $('reconcile-anchor-help').textContent = !month ? 'Select an activity month above to choose balance evidence.'
-    : !$('reconcile-account').value ? 'Choose an account to see its month-end balance evidence.'
-    : `Required balance dates: opening ${opening}; closing ${closing}. ${!openings.length || !closings.length ? `Add dated balance evidence for the missing ${!openings.length ? 'opening' : ''}${!openings.length && !closings.length ? ' and ' : ''}${!closings.length ? 'closing' : ''} anchor before reconciling.` : 'Inspect source references before choosing. Conflicting evidence still requires a separate resolution.'}`;
 }
 // Accounts: institution-grouped list on the left, one account's detail on the
 // right (a pushed page on narrow screens). The list and the detail render only
@@ -892,32 +734,23 @@ function renderPosition() {
     selectedCoverageMonth = null;
   }
   pages.setAccountAvailable(selectedAccountId !== null);
+  // With no account yet, the only next step on this page is adding one.
+  if (!session.ledger.accounts.length) $('add-account').open = true;
   const options = session.ledger.accounts.map(account => [account.accountId, account.displayName]);
   addOptions($('balance-account'), options, $('balance-account').value || selectedAccountId || '', 'Choose account');
   addOptions($('reconcile-account'), session.ledger.accounts.filter(account => STATEMENT_TYPES.includes(account.accountType)).map(account => [account.accountId, account.displayName]), $('reconcile-account').value, 'Choose account');
   addOptions($('holdings-account'), session.ledger.accounts.filter(account => INVESTMENT.includes(account.accountType)).map(account => [account.accountId, account.displayName]), $('holdings-account').value, 'Choose investment account');
-  for (const id of ['balance-account', 'holdings-account', 'reconcile-account']) editorAccounts.set(id, $(id).value);
-  populateAnchors(); updateStatementEditor();
+  editors.syncAccounts();
   renderAccountPane();
 }
-// Unfinished evidence belongs to the account it was typed for.
-function unfinishedAccountEvidence() {
-  return ['balance-date','balance-amount','balance-source','holdings-date','holdings-source','closure-source'].some(id => $(id).value.trim()) || holdingRows.length > 0;
-}
-function clearAccountEvidence() {
-  for (const id of ['balance-date','balance-amount','balance-source','holdings-date','holdings-source','closure-source']) $(id).value = '';
-  holdingRows.length = 0; $('holdings-rows').replaceChildren(); $('holdings-scope').value = 'partial';
-}
-// Evidence staged for another account moves the detail to that account, so the
-// result (including any conflict to resolve) is visible where it was entered.
 function selectStagedAccount(accountId) {
   if (!accountId || accountId === selectedAccountId) return;
   selectedAccountId = accountId; selectedCoverageMonth = null; paneKey = null;
 }
 function selectAccount(accountId, {navigate = false} = {}) {
   if (accountId !== selectedAccountId) {
-    if (unfinishedAccountEvidence() && !window.confirm('Switch account and clear the unfinished evidence form? Unsaved changes stay unchanged.')) return;
-    clearAccountEvidence();
+    if (editors.unfinishedAccountEvidence() && !window.confirm('Switch account and clear the unfinished evidence form? Unsaved changes stay unchanged.')) return;
+    editors.clearAccountEvidence();
     selectedAccountId = accountId; selectedCoverageMonth = null;
     renderAccountPane();
   }
@@ -959,16 +792,16 @@ function renderAccountPane() {
   balanceCheckPage.render(ledgerAccount);
   const cashAccount = CASH_TYPES.includes(account.accountType);
   $('balance-backfill').hidden = !cashAccount;
-  if (balanceBackfillPreview?.accountId !== account.accountId) { balanceBackfillPreview = null; $('balance-backfill-preview').replaceChildren(); }
-  addOptions($('backfill-anchor'), cashAccount ? balanceEvents(account.accountId).filter(event => event.basis !== 'derived')
+  editors.keepPreviewFor(account.accountId);
+  addOptions($('backfill-anchor'), cashAccount ? balanceEvents(session.ledger, account.accountId).filter(event => event.basis !== 'derived')
     .map(event => [event.eventId, `${dateLabel(event.effectiveDate)} · ${money(event.amountText, event.currency)}`]) : [], $('backfill-anchor').value, 'Choose a bank balance');
   const investment = INVESTMENT.includes(account.accountType);
   $('account-holdings').hidden = !investment; $('holdings-editor').hidden = !investment;
   if (investment) renderAccountHoldings(account);
   // Editors act on the selected account.
-  $('balance-account').value = account.accountId; editorAccounts.set('balance-account', account.accountId);
-  if (investment) { $('holdings-account').value = account.accountId; editorAccounts.set('holdings-account', account.accountId); }
-  const zeros = balanceEvents(account.accountId).filter(event => /^0(?:\.0+)?$/.test(event.amountText));
+  editors.chooseAccount('balance-account', account.accountId);
+  if (investment) editors.chooseAccount('holdings-account', account.accountId);
+  const zeros = balanceEvents(session.ledger, account.accountId).filter(event => /^0(?:\.0+)?$/.test(event.amountText));
   addOptions($('closure-anchor'), zeros.map(event => [event.eventId, `${event.effectiveDate} · ${event.amountText} · ${event.source.reference}`]), $('closure-anchor').value, zeros.length ? 'Choose zero-balance evidence' : 'No zero balance recorded');
   const records = (session.ledger.positionEvents || []).filter(event => event.accountId === account.accountId);
   $('account-evidence').append(evidenceDetails(`Evidence records (${records.length})`, () => (session.ledger.positionEvents || []).filter(event => event.accountId === account.accountId)));
@@ -1006,7 +839,7 @@ function renderCoverageGap(account, cells, observations) {
   // Next steps, most fundamental first: settle conflicting evidence, bring in the
   // month's activity (cash accounts import it), add bank balances on both sides
   // of the month, then review in Activity. Investments and loans use statements.
-  const steps = [], dated = balanceEvents(account.accountId);
+  const steps = [], dated = balanceEvents(session.ledger, account.accountId);
   const has = date => dated.some(event => event.effectiveDate === date);
   const cash = CASH_TYPES.includes(account.accountType);
   const independent = dated.filter(event => event.basis !== 'derived').map(event => event.effectiveDate);
@@ -1039,7 +872,7 @@ function renderCoverageGap(account, cells, observations) {
 const monthShortName = month => new Date(month + '-01T00:00:00Z').toLocaleDateString('en-US', {month:'long', timeZone:'UTC'});
 function openBalanceEditor(date) {
   const editor = $('balance-editor'); editor.open = true;
-  $('balance-account').value = selectedAccountId; editorAccounts.set('balance-account', selectedAccountId);
+  editors.chooseAccount('balance-account', selectedAccountId);
   // Prefill the date unless the owner has already started typing this record.
   if (!$('balance-amount').value.trim() && !$('balance-source').value.trim()) $('balance-date').value = date;
   $('balance-basis').value = 'statement';
@@ -1051,11 +884,11 @@ function openMonthInActivity(accountId, month, destination) {
     const option = node('option', monthLabel(month)); option.value = month; $('month-filter').append(option);
   }
   $('month-filter').value = month;
-  if (destination === 'reconciliation') { $('reconcile-account').value = accountId; editorAccounts.set('reconcile-account', accountId); }
+  if (destination === 'reconciliation') editors.chooseAccount('reconcile-account', accountId);
   // Review keeps the owner's account scope: it sets the period and the Needs review
   // filter only, so returning to Accounts shows the same accounts as before.
-  else { $('review-only').checked = true; listLimit = PAGE_ROWS; }
-  page = 0; render(); pages.go(destination);
+  else { $('review-only').checked = true; activityList.firstPage(); }
+  render(); pages.go(destination);
   announce(destination === 'reconciliation' ? `Reconciling ${monthLabel(month)}. The activity period is now ${monthLabel(month)}.`
     : `Showing ${monthLabel(month)} activity that needs review. The account scope is unchanged.`, 'info');
 }
@@ -1066,7 +899,7 @@ function renderBalanceConflict(account) {
   card.append(rationale);
   // One row per candidate record: what it says, where it came from, and the choice.
   const list = node('ul', undefined, 'conflict-candidates'); card.append(list);
-  for (const event of balanceEvents(account.accountId).filter(event => account.candidateEventIds.includes(event.eventId))) {
+  for (const event of balanceEvents(session.ledger, account.accountId).filter(event => account.candidateEventIds.includes(event.eventId))) {
     const reference = event.source?.reference || 'No reference', amount = money(event.amountText, account.currency);
     const row = node('li', undefined, 'conflict-candidate'), copy = node('span', undefined, 'conflict-candidate-copy');
     copy.append(node('strong', amount), node('small', `${event.basis === 'statement' ? 'Statement' : event.basis === 'derived' ? 'Estimate' : 'Bank app or manual'} · ${reference}`));
@@ -1110,405 +943,6 @@ function renderAccountHoldings(account) {
 // Source review is part of the same in-memory draft and explicit-save path.
 // Pagination bounds DOM work without hiding the remaining source evidence.
 // Needs review offers Match transfers when any row has a suggested other side.
-function renderTransferMatchLink() {
-  const {pairs, choices} = transferMatchPage.counts(), total = pairs + choices;
-  $('transfer-match-open').hidden = !$('review-only').checked || !total;
-  $('transfer-match-count').textContent = String(pairs || choices);
-  $('transfer-match-open').setAttribute('aria-label', `Match transfers: ${[pairs ? plural(pairs, 'suggested pair') : '', choices ? `${choices} to choose` : ''].filter(Boolean).join(', ')}`);
-}
-function renderActivityList() {
-  const view = listView;
-  quickControls.length = 0;
-  renderFacets();
-  renderActiveFilters();
-  renderRangeFields();
-  const filtered = filtersActive();
-  const sort = $('activity-sort').value || 'newest';
-  // Phones keep Sort inside the sheet, so a non-default order is also stated here.
-  $('filter-count').textContent = `${view.filteredCount} matching activities of ${view.totalCount} in this account ${searchesEveryDate() ? 'across every date' : 'and period'}.` +
-    (sort === 'newest' ? '' : ` Sorted by ${SORT_LABELS[sort].toLowerCase()}.`);
-  $('clear-activity-filters').hidden = !filtered;
-  reviewButtons.clear(); decideButtons.clear();
-  $('transaction-rows').replaceChildren();
-  const groups = new Map(view.groups.map(group => [group.month, group]));
-  const grouped = view.groups.length > 0;
-  $('transaction-table-wrap').dataset.grouped = String(grouped);
-  let month;
-  for (const row of view.rows) {
-    const rowMonth = (row.reportingDate ?? row.effectiveDate)?.slice(0, 7) ?? null;
-    if (grouped && rowMonth !== month) {
-      month = rowMonth;
-      $('transaction-rows').append(monthHeader(groups.get(rowMonth), filtered));
-    }
-    $('transaction-rows').append(transactionRow(row));
-    if (quickOpen === row.activityId && session.canEdit()) $('transaction-rows').append(quickReviewRow(row));
-  }
-  if (quickOpen && !view.rows.some(row => row.activityId === quickOpen)) quickOpen = null;
-  $('empty-state').hidden = view.filteredCount > 0;
-  if (!view.filteredCount) $('empty-state').textContent = filtered
-    ? 'No activities match these filters. Remove a filter or clear the search to see more.'
-    : 'No activities match this selection. Change the account, month or search to see other records.';
-  $('transaction-table-wrap').hidden = !view.filteredCount;
-  const remaining = view.filteredCount - view.rows.length;
-  $('page-status').textContent = view.filteredCount ? `Showing ${view.rows.length} of ${view.filteredCount}` : 'No transactions to display';
-  $('show-more').hidden = !view.hasMore;
-  $('show-more').textContent = `Show ${Math.min(PAGE_ROWS, remaining)} more`;
-  const count = activeFilterCount();
-  $('filter-badge').hidden = count === 0; $('filter-badge').textContent = String(count);
-  $('open-filters').setAttribute('aria-label', count ? `Filters, ${count} active` : 'Filters');
-  $('apply-filter-sheet').textContent = view.filteredCount === 1 ? 'Show 1 activity' : `Show ${view.filteredCount} activities`;
-}
-function monthHeader(group, filtered) {
-  const tr = node('tr', undefined, 'month-group'); tr.setAttribute('role', 'row');
-  const th = node('th', undefined, 'month-group-cell'); th.setAttribute('role', 'rowheader'); th.setAttribute('scope', 'colgroup'); th.setAttribute('colspan', '5');
-  const head = node('div', undefined, 'month-head');
-  const title = node('p', undefined, 'month-title');
-  title.append(node('strong', group?.month ? monthLabel(group.month) : 'Date unknown'), node('span', plural(group?.count ?? 0, 'activity', 'activities'), 'month-count'));
-  const totals = node('p', undefined, 'month-totals');
-  const zero = value => /^0+(\.0+)?$/.test(value);
-  if (!group || !group.totals.length) totals.append(node('span', 'No posted totals', 'month-note'));
-  // Posted transfers count as neither money in nor out; say so rather than show $0.00 pairs.
-  else if (group.totals.every(total => zero(total.income) && zero(total.spending))) totals.append(node('span', 'No income or spending', 'month-note'));
-  else {
-    if (filtered) {
-      const basis = node('span', 'Shown', 'month-basis');
-      basis.setAttribute('title', 'Totals of the matching posted rows only, not the whole month.');
-      totals.append(basis, node('span', ' (matching posted rows only)', 'visually-hidden'));
-    }
-    for (const total of group.totals) {
-      const income = node('span', undefined, 'month-figure figure-in'); income.append(node('span', 'In ', 'month-figure-label'), node('strong', money(total.income, total.currency)));
-      const spending = node('span', undefined, 'month-figure figure-out'); spending.append(node('span', 'Out ', 'month-figure-label'), node('strong', money(total.spending, total.currency)));
-      totals.append(income, spending);
-    }
-  }
-  if (group?.notCounted) {
-    const note = node('span', `${group.notCounted} not counted`, 'month-note');
-    note.setAttribute('title', 'Pending, unclassified or unconfirmed activity stays out of totals.');
-    totals.append(note);
-  }
-  head.append(title, totals); th.append(head); tr.append(th);
-  return tr;
-}
-function transactionRow(row) {
-  const tr = node('tr', undefined, 'transaction-record'), description = node('td'); tr.setAttribute('role', 'row');
-  tr.setAttribute('data-kind', row.activityKind);
-  tr.setAttribute('data-review', String(row.needsReview));
-  const metadata = node('small', row.accountName, 'transaction-detail');
-  const inlineDate = node('span', ` · ${row.reportingDate || 'Unknown date'}`, 'list-date');
-  inlineDate.setAttribute('aria-hidden', 'true'); metadata.append(inlineDate);
-  description.append(node('strong', row.sourceDescription), metadata);
-  const classification = node('td');
-  const detailText = row.activityKind === 'transfer' ? transferPath(row) : categoryLabel(row.categoryId);
-  const detail = node('small', undefined, 'transaction-detail');
-  if (row.activityKind !== 'transfer' && row.categoryId) detail.append(categorySwatch(row.categoryId));
-  detail.append(node('span', detailText));
-  classification.append(node('span', label(row.activityKind), 'classification-badge'), detail);
-  if (postingLabel(row)) classification.append(node('span', postingLabel(row), 'posting-state'));
-  if (row.needsReview) classification.append(node('small', 'Needs review: ' + row.reviewReasons.map(reviewReason).join(', '), 'transaction-detail review-reasons'));
-  if (row.reviewReasons.some(reason => INLINE_REASONS.has(reason)) && session.canEdit()) {
-    const decide = node('button', quickOpen === row.activityId ? 'Close' : 'Decide', 'decide-button');
-    decide.type = 'button'; decide.disabled = busy;
-    decide.setAttribute('aria-expanded', String(quickOpen === row.activityId));
-    decide.setAttribute('aria-controls', 'quick-review');
-    decide.setAttribute('aria-label', `${quickOpen === row.activityId ? 'Close decision for' : 'Decide'} ${row.sourceDescription} on ${row.reportingDate || 'unknown date'}`);
-    decide.addEventListener('click', () => toggleQuickReview(row.activityId));
-    decideButtons.set(row.activityId, decide);
-    classification.append(decide);
-  }
-  const inspect = node('button', undefined, 'text-button transaction-open'); inspect.type = 'button'; inspect.setAttribute('aria-label', `Open ${row.sourceDescription} on ${row.reportingDate || 'unknown date'}`); inspect.append(chevron());
-  reviewButtons.set(row.activityId, inspect);
-  inspect.setAttribute('aria-controls', 'activity-detail');
-  inspect.addEventListener('click', () => inspectActivity(row.activityId));
-  tr.addEventListener('click', event => {
-    // Keep descriptions selectable. The explicit button is also the keyboard
-    // action; a bubbled button click must not open the detail twice.
-    if (event.target === inspect || event.target?.closest?.('button')) return;
-    if (!window.getSelection?.()?.toString()) inspectActivity(row.activityId);
-  });
-  const actionCell = node('td'); actionCell.append(inspect);
-  tr.append(node('td', row.reportingDate || 'Unknown date'), description, classification, node('td', money(row.amountText, row.currency)), actionCell);
-  for (const cell of tr.children) cell.setAttribute('role', 'cell');
-  return tr;
-}
-
-// Inline review: type and category for a flagged row without leaving the list,
-// and, for an unknown posting status, confirming it as posted on a date.
-// Amount corrections, other posting changes and transfer links stay in the full view.
-const quickControls = [];
-function quickTypes(row) {
-  const sign = typeof row.amountText === 'string' ? (row.amountText.startsWith('-') ? -1 : /^0+(\.0+)?$/.test(row.amountText) ? 0 : 1) : 0;
-  if (sign < 0) return ['spending', 'transfer'];
-  if (sign > 0) return ['income', 'refund', 'transfer'];
-  return [];
-}
-function toggleQuickReview(activityId) {
-  if (busy) return;
-  quickOpen = quickOpen === activityId ? null : activityId;
-  quickFocus = quickOpen ? 'quick-type' : activityId;
-  render();
-}
-function quickReviewRow(row) {
-  quickControls.length = 0;
-  // A row that only needs its posting status confirmed may keep a type the quick list does not offer.
-  const unknownPosting = row.reviewReasons.includes('unknown-lifecycle');
-  // An unclassified row still needs a type, so it gets the quick types only.
-  const keepType = unknownPosting && row.activityKind !== 'unclassified' && !quickTypes(row).includes(row.activityKind);
-  const types = keepType ? [row.activityKind, ...quickTypes(row)] : quickTypes(row);
-  // The owner's Fidelity rule: a Fidelity row's Run Date is its posting date. Only the import source decides it.
-  const fidelity = unknownPosting && fidelityActivityIds(session.ledger).has(row.activityId);
-  const draft = quickDrafts.get(row.activityId) ?? {
-    type: types.includes(row.activityKind) ? row.activityKind : types[0],
-    category: row.categoryId ?? '', newCategory: '', newParent: '', transferAccount: row.transferAccountId ?? '', link: false, note: '', noteEdited: false, rule: false,
-    posted: fidelity, postedDate: fidelity && isCalendarDate(row.effectiveDate) ? row.effectiveDate : ''};
-  quickDrafts.set(row.activityId, draft);
-  const tr = node('tr', undefined, 'quick-review'); tr.setAttribute('role', 'row');
-  const td = node('td'); td.setAttribute('colspan', '5'); td.setAttribute('role', 'cell');
-  const body = node('div', undefined, 'quick-review-body'); body.id = 'quick-review';
-  body.setAttribute('role', 'group'); body.setAttribute('aria-label', `Decision for ${row.sourceDescription}`);
-  const elsewhere = row.reviewReasons.filter(reason => !INLINE_REASONS.has(reason));
-  const fields = node('div', undefined, 'quick-fields');
-  const typeLabel = node('label', 'Type'); const type = node('select'); type.id = 'quick-type';
-  for (const value of types) {
-    const option = node('option', keepType && value === row.activityKind ? `Keep: ${value === 'unclassified' ? 'not classified yet' : typeName(value)}` : TYPE_LABELS[value]);
-    option.value = value; type.append(option);
-  }
-  type.value = draft.type; typeLabel.append(type);
-  const categoryField = node('label', 'Category'); const category = node('select'); category.id = 'quick-category';
-  categoryField.append(category);
-  const newField = node('label', 'New category name'); const newCategory = node('input'); newCategory.type = 'text'; newCategory.maxLength = 60;
-  newCategory.setAttribute('autocomplete', 'off'); newCategory.value = draft.newCategory; newField.append(newCategory);
-  const parentField = node('label', 'Inside'); const parent = node('select'); parentField.append(parent);
-  // The category list follows the chosen type: income categories for income.
-  let filledFor = null;
-  const fillCategories = () => {
-    if (filledFor === directionFor(type.value)) return;
-    filledFor = directionFor(type.value);
-    const keep = filledFor === directionFor(draft.type) ? draft.category : '';
-    fillCategorySelect(category, filledFor, row.categoryId);
-    category.value = keep; if (category.value !== keep) category.value = row.categoryId ?? '';
-    fillParentSelect(parent, filledFor, draft.newParent);
-  };
-  fillCategories();
-  const noteField = node('label', 'Note for the history', 'quick-note'); const note = node('textarea'); note.rows = 3; note.maxLength = 300;
-  note.setAttribute('autocomplete', 'off'); note.value = draft.note; noteField.append(note);
-  const ruleField = node('label', undefined, 'checkbox-field quick-rule'); const rule = node('input'); rule.type = 'checkbox'; rule.checked = draft.rule;
-  ruleField.append(rule, node('span', 'Make a rule from this decision'));
-  const accountField = node('label', moneyOut(row) ? 'To account' : 'From account'); const account = node('select'); account.id = 'quick-transfer-account';
-  addOptions(account, otherAccounts(row), draft.transferAccount, 'Choose an account'); accountField.append(account);
-  const linkField = node('label', undefined, 'checkbox-field quick-link'); const link = node('input'); link.type = 'checkbox'; link.id = 'quick-transfer-link'; link.checked = draft.link;
-  const linkText = node('span'); linkField.append(link, linkText);
-  let candidate = null, candidateFor = null;
-  const findCandidate = () => {
-    const key = type.value === 'transfer' ? account.value : '';
-    if (candidateFor === key) return;
-    candidateFor = key;
-    candidate = key ? transferCandidates(session.ledger, row.activityId, key)[0] ?? null : null;
-    if (candidate) linkText.textContent = `Link with ${candidate.sourceDescription} on ${candidate.effectiveDate} (${money(candidate.amountText, candidate.currency)})`;
-  };
-  // Posting: confirm an unknown status as posted, on a date the source does not give.
-  const postingField = node('fieldset', undefined, 'quick-posting'); postingField.hidden = !unknownPosting;
-  const postingLegend = node('legend', 'Posting status');
-  const postedField = node('label', undefined, 'checkbox-field'); const posted = node('input'); posted.type = 'checkbox'; posted.id = 'quick-posted'; posted.checked = draft.posted;
-  postedField.append(posted, node('span', 'Confirm as posted'));
-  const dateField = node('label', 'Posting date'); const postedDate = node('input'); postedDate.type = 'date'; postedDate.id = 'quick-posted-date'; postedDate.value = draft.postedDate;
-  dateField.append(postedDate);
-  const sameDay = node('button', `Use the transaction date, ${row.effectiveDate ?? 'unknown'}`, 'text-button'); sameDay.type = 'button'; sameDay.id = 'quick-posted-same';
-  const postingHelp = node('p', fidelity ? 'From a Fidelity export, which has no posting status: the Run Date is the posting date. The source row stays unchanged.'
-    : 'Confirm from the bank\'s evidence. Only posted transactions count in totals. The source dates stay unchanged.', 'field-help');
-  postingField.append(postingLegend, postedField, dateField, sameDay, postingHelp);
-  fields.append(typeLabel, accountField, linkField, categoryField, newField, parentField, postingField, noteField, ruleField);
-  const help = node('p', '', 'field-help quick-help'); help.id = 'quick-help';
-  const actions = node('div', undefined, 'quick-actions');
-  const stage = node('button', 'Apply decision', 'primary-button'); stage.type = 'button'; stage.setAttribute('aria-describedby', 'quick-help');
-  const cancel = node('button', 'Cancel', 'text-button'); cancel.type = 'button';
-  const full = node('button', 'Open full view', 'link-button'); full.type = 'button';
-  actions.append(stage, cancel, full);
-  // A transfer is never income or spending, so it takes no category.
-  const choice = () => type.value === 'transfer' ? {categoryId:null, newCategory:null, text:''} : chosenCategory(category, newCategory, parent, directionFor(type.value));
-  const linking = () => type.value === 'transfer' && Boolean(candidate) && link.checked;
-  const confirming = () => unknownPosting && posted.checked && isCalendarDate(postedDate.value);
-  const changesCategory = next => Boolean(next.newCategory) || Boolean(next.categoryId && next.categoryId !== row.categoryId);
-  const suggested = () => {
-    const parts = [], next = choice();
-    if (type.value !== row.activityKind) parts.push(`classified as ${typeName(type.value)} (was ${typeName(row.activityKind)})`);
-    if (changesCategory(next)) parts.push(`category set to ${next.newCategory ? 'new category ' + next.text : next.text} (was ${categoryName(row.categoryId)})`);
-    if (type.value === 'transfer' && account.value && account.value !== (row.transferAccountId ?? '')) parts.push(`${moneyOut(row) ? 'to' : 'from'} ${accountName(account.value)}`);
-    if (linking()) parts.push(`linked with ${candidate.sourceDescription} on ${candidate.effectiveDate}`);
-    if (confirming()) parts.push(`confirmed as posted on ${postedDate.value}${fidelity && postedDate.value === row.effectiveDate ? ' (the Fidelity Run Date)' : ''}`);
-    if (!parts.length) return '';
-    return `Reviewed in Activity: ${parts.join('; ')}.`;
-  };
-  const update = () => {
-    fillCategories(); findCandidate();
-    accountField.hidden = type.value !== 'transfer';
-    linkField.hidden = !candidate;
-    const next = choice(), categoryChanges = changesCategory(next);
-    const namesAccount = type.value === 'transfer' && Boolean(account.value) && account.value !== (row.transferAccountId ?? '');
-    ruleField.hidden = !categoryChanges && !namesAccount && type.value === row.activityKind;
-    if (ruleField.hidden) rule.checked = false;
-    categoryField.hidden = type.value === 'transfer';
-    if (!draft.noteEdited) note.value = suggested();
-    Object.assign(draft, {type:type.value, category:category.value, newCategory:newCategory.value, newParent:parent.value, transferAccount:account.value, link:link.checked, note:note.value, rule:rule.checked,
-      posted:posted.checked, postedDate:postedDate.value});
-    dateField.hidden = sameDay.hidden = !posted.checked;
-    sameDay.hidden ||= !isCalendarDate(row.effectiveDate) || postedDate.value === row.effectiveDate;
-    newField.hidden = parentField.hidden = categoryField.hidden || category.value !== NEW_CATEGORY;
-    const needsCategory = type.value === 'refund' && !row.originalActivityId && !next.categoryId && !next.newCategory && !row.categoryId;
-    const blocked = busy ? 'Wait for the current action to finish.' : !session.canEdit() ? 'Reopen an editable session before making a decision.'
-      : needsCategory ? 'A refund without a linked purchase needs a category.' : category.value === NEW_CATEGORY && !next.newCategory ? 'Enter a category name.'
-      : type.value === 'transfer' && !account.value ? 'Choose the account on the other side of this transfer.'
-      : unknownPosting && posted.checked && !isCalendarDate(postedDate.value) ? 'Enter the posting date.'
-      : !suggested() ? 'Choose a different type or category.'
-      : !note.value.trim() ? 'Add a short note for the history.' : '';
-    stage.disabled = Boolean(blocked);
-    for (const control of [type, account, link, category, newCategory, parent, posted, postedDate, sameDay, note, rule, cancel, full]) control.disabled = busy;
-    const after = elsewhere.length ? ` Still needs the full view: ${elsewhere.map(reviewReason).join(', ').toLowerCase()}.` : '';
-    help.textContent = blocked || ('Nothing is saved until you choose Save. The note is filled in from your change; edit it to add your own reason.' + after);
-  };
-  quickControls.push(update);
-  note.addEventListener('input', () => { draft.noteEdited = true; });
-  for (const control of [type, account, link, category, newCategory, parent, posted, postedDate, note, rule]) { control.addEventListener('input', update); control.addEventListener('change', update); }
-  sameDay.addEventListener('click', () => { if (sameDay.disabled) return; postedDate.value = row.effectiveDate; update(); postedDate.focus?.(); });
-  cancel.addEventListener('click', () => { quickDrafts.delete(row.activityId); toggleQuickReview(row.activityId); });
-  full.addEventListener('click', () => { quickOpen = null; inspectActivity(row.activityId); });
-  stage.addEventListener('click', () => {
-    if (stage.disabled) return;
-    const next = choice();
-    const ids = listView.rows.filter(item => item.reviewReasons.some(reason => INLINE_REASONS.has(reason))).map(item => item.activityId);
-    const following = ids[ids.indexOf(row.activityId) + 1] ?? null;
-    return run('Applying the decision.', () => {
-      session.quickClassify({activityId:row.activityId, activityKind:type.value, categoryId:next.categoryId === (row.categoryId ?? null) ? null : next.categoryId,
-        newCategory:next.newCategory, transferAccountId:type.value === 'transfer' ? account.value || null : null,
-        linkActivityId:linking() ? candidate.activityId : null, postedDate:confirming() ? postedDate.value : null, rationale:note.value});
-      quickDrafts.delete(row.activityId); quickOpen = null;
-      quickFocus = following ?? 'filter-count';
-      if (rule.checked) { rulesPage.startFrom(row.activityId); return; }
-      render();
-      announce('Decision applied. Save changes to keep it.', 'success');
-    }, null, 'stage-correction');
-  });
-  body.append(fields, help, actions);
-  td.append(body); tr.append(td);
-  update();
-  return tr;
-}
-function refreshQuickReview() { for (const update of quickControls) update(); }
-
-function applyQuickFocus() {
-  if (!quickFocus) return;
-  const target = quickFocus === 'quick-type' ? document.getElementById('quick-type')
-    : quickFocus === 'filter-count' ? $('filter-count') : decideButtons.get(quickFocus) ?? reviewButtons.get(quickFocus);
-  quickFocus = null;
-  if (target === $('filter-count')) target.setAttribute('tabindex', '-1');
-  target?.focus?.();
-}
-
-function facetInputs() { return [...$('type-options').children, ...$('category-options').children].map(item => item.children?.[0]).filter(Boolean); }
-function facetOption(container, set, {id, count}, text) {
-  const option = node('label', undefined, 'facet-option');
-  const input = node('input'); input.type = 'checkbox'; input.value = id; input.checked = set.has(id); input.disabled = busy;
-  input.addEventListener('change', () => {
-    if (busy) return;
-    if (input.checked) set.add(id); else set.delete(id);
-    listLimit = PAGE_ROWS; render();
-  });
-  option.append(input);
-  if (container === $('category-options') && id) option.append(categorySwatch(id));
-  option.append(node('span', text, 'facet-option-label'), node('span', String(count), 'facet-option-count'));
-  container.append(option);
-}
-function renderFacets() {
-  const facets = listView.facets;
-  $('type-options').replaceChildren(); $('category-options').replaceChildren();
-  const typeIds = new Set(facets.types.map(item => item.id));
-  for (const id of activityFilters.types) if (!typeIds.has(id)) facets.types.push({id, count:0});
-  for (const item of facets.types) facetOption($('type-options'), activityFilters.types, item, TYPE_LABELS[item.id] ?? label(item.id));
-  const categoryIds = new Set(facets.categories.map(item => item.id));
-  for (const id of activityFilters.categories) if (!categoryIds.has(id)) facets.categories.push({id, count:0});
-  const categories = [...facets.categories].sort((a, b) => Number(a.id === '') - Number(b.id === '') || categoryLabel(a.id).localeCompare(categoryLabel(b.id), 'en'));
-  for (const item of categories) facetOption($('category-options'), activityFilters.categories, item, categoryLabel(item.id));
-  if (!categories.length) $('category-options').append(node('p', 'No categories in this account and period.', 'facet-empty'));
-  const summary = (set, names) => set.size === 0 ? '' : set.size === 1 ? names([...set][0]) : String(set.size);
-  $('type-facet-summary').textContent = summary(activityFilters.types, id => TYPE_LABELS[id] ?? label(id));
-  $('category-facet-summary').textContent = summary(activityFilters.categories, categoryLabel);
-  $('review-facet-count').textContent = String(facets.review);
-  $('pending-facet-count').textContent = String(facets.pending);
-  $('pending-chip').hidden = facets.pending === 0 && !$('pending-only').checked;
-}
-function renderActiveFilters() {
-  const chips = [];
-  const query = $('transaction-search').value.trim();
-  if (query) chips.push([`“${query}”`, 'search', () => { $('transaction-search').value = ''; }]);
-  const date = dateSearch(), amount = amountSearch();
-  if (date) chips.push([dateSearchText(date), 'date', () => { for (const id of ['date-filter-mode', 'date-filter-from', 'date-filter-to']) $(id).value = ''; }]);
-  if (amount) chips.push([amountSearchText(amount), 'amount', () => { for (const id of ['amount-filter-comparison', 'amount-filter-value', 'amount-filter-max']) $(id).value = ''; }]);
-  for (const id of activityFilters.types) chips.push([TYPE_LABELS[id] ?? label(id), 'type', () => activityFilters.types.delete(id)]);
-  for (const id of activityFilters.categories) chips.push([categoryLabel(id), 'category', () => activityFilters.categories.delete(id)]);
-  if ($('review-only').checked) chips.push(['Needs review', 'status', () => { $('review-only').checked = false; }]);
-  if ($('pending-only').checked) chips.push(['Pending', 'status', () => { $('pending-only').checked = false; }]);
-  $('active-filter-chips').replaceChildren();
-  chips.forEach(([text, kind, remove], index) => {
-    const item = node('li'); item.dataset.kind = kind;
-    const button = node('button', undefined, 'active-chip'); button.type = 'button'; button.disabled = busy;
-    button.setAttribute('aria-label', `Remove filter: ${kind === 'search' ? 'search ' : ''}${text}`);
-    button.append(node('span', text));
-    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS?.(ns, 'svg');
-    if (svg) {
-      svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('fill', 'none'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'icon');
-      const path = document.createElementNS(ns, 'path'); path.setAttribute('d', 'm7 7 10 10M17 7 7 17'); svg.append(path); button.append(svg);
-    }
-    button.addEventListener('click', () => {
-      if (busy) return;
-      remove(); listLimit = PAGE_ROWS; render();
-      const next = $('active-filter-chips').children[Math.min(index, $('active-filter-chips').children.length - 1)]?.children?.[0];
-      (next ?? $('transaction-search')).focus();
-    });
-    item.append(button); $('active-filter-chips').append(item);
-  });
-  $('active-filters').hidden = chips.length === 0;
-  // Wide screens already show status chips inline; avoid an orphaned Clear all row.
-  $('active-filters').dataset.statusOnly = String(chips.length > 0 && chips.every(([, kind]) => kind === 'status'));
-}
-const dateSearchText = ({from, to}) => from && from === to ? `On ${from}` : from && to ? `${from} to ${to}` : from ? `From ${from}` : `Through ${to}`;
-const amountSearchText = amount => amount.comparison === 'between' ? `${money(amount.amount, amount.currency)} to ${money(amount.maxAmount, amount.currency)}`
-  : `${{exactly:'Exactly', 'more-than':'More than', 'less-than':'Less than'}[amount.comparison]} ${money(amount.amount, amount.currency)}`;
-/** Show the inputs each choice needs, the currency only when the ledger has more than one, and the facet summaries. */
-function renderRangeFields() {
-  const mode = $('date-filter-mode').value, comparison = $('amount-filter-comparison').value;
-  $('date-filter-from-field').hidden = !mode; $('date-filter-to-field').hidden = mode !== 'between';
-  $('date-filter-from-label').textContent = mode === 'between' ? 'From' : 'Date';
-  const currencies = [...new Set(session.ledger.accounts.map(account => account.currency))].sort();
-  addOptions($('amount-filter-currency'), currencies.map(code => [code, code]), $('amount-filter-currency').value || currencies[0]);
-  $('amount-filter-value-field').hidden = !comparison; $('amount-filter-max-field').hidden = comparison !== 'between';
-  $('amount-filter-currency-field').hidden = !comparison || currencies.length < 2;
-  $('amount-filter-value-label').textContent = comparison === 'between' ? 'From' : 'Amount';
-  const date = dateSearch(), amount = amountSearch();
-  $('date-facet-summary').textContent = date ? dateSearchText(date) : '';
-  $('amount-facet-summary').textContent = amount ? amountSearchText(amount) : '';
-  $('date-filter-help').textContent = mode && !date ? 'Choose a date. For Between, the first date must not be after the second.'
-    : 'Searches every date in the account. Between includes both days; leave one empty for an open end.';
-  $('amount-filter-help').textContent = comparison && !amount ? 'Enter amounts such as 25 or 25.50. For Between, the first amount must not be more than the second.'
-    : 'The size of the amount, money in or out, in one currency. Between includes both amounts. Searches every date in the account.';
-}
-function closeFacetPanels() {
-  for (const id of ['type-facet-toggle', 'category-facet-toggle', 'date-facet-toggle', 'amount-facet-toggle']) $(id).setAttribute('aria-expanded', 'false');
-  openFacet = null;
-}
-// Phones use one sheet for every filter; wider screens keep the controls inline.
-function openFilterSheet() {
-  const sheet = $('filter-sheet');
-  if (busy || !session.ledger || typeof sheet.showModal !== 'function' || sheet.open) return;
-  closeFacetPanels();
-  $('filter-sheet-body').append($('activity-facets')); facetsInSheet = true;
-  sheet.showModal();
-  $('close-filter-sheet').focus();
-}
-function closeFilterSheet() {
-  const sheet = $('filter-sheet');
-  if (sheet.open && typeof sheet.close === 'function') sheet.close();
-  if (facetsInSheet) { $('facet-home').append($('activity-facets')); facetsInSheet = false; }
-}
-
 function renderSourceReviews() {
   sourceReviewUpdates.length = 0;
   const scope = JSON.stringify([view.scope.accountId, view.scope.month]);
@@ -1604,258 +1038,12 @@ function evidenceDetails(title, read) {
   });
   return details;
 }
-function inspectActivity(activityId) {
-  if (busy) return;
-  if (selectedActivity === activityId) {
-    pages.openDetail(); refresh(); $('detail-title').focus(); return;
-  }
-  if (!confirmDiscardDetail()) return;
-  showDetail(activityId);
-}
-function showDetail(activityId, {navigate = true} = {}) {
-  const detail = getWorkspaceActivity(session.ledger, activityId);
-  if (!detail) return;
-  selectedActivity = activityId;
-  const activity = detail.activity;
-  pages.openDetail({navigate});
-  $('detail-title').textContent = activity.sourceDescription;
-  $('detail-description').textContent = `${detail.account.displayName} · ${activity.effectiveDate || 'Unknown date'} · ${label(activity.lifecycleStatus)} · ${label(activity.activityKind)}${activity.activityKind === 'transfer' ? ' (' + transferPath({...activity, accountName:detail.account.displayName}) + ')' : ''} · ${activity.categoryId ? categoryLabel(activity.categoryId) : 'No category'}${activity.reviewReasons?.length ? '. Needs review: ' + activity.reviewReasons.map(reviewReason).join(', ') : ''}`;
-  $('detail-amount').textContent = money(activity.amountText, activity.currency);
-  const transferPanel = $('transfer-link-panel');
-  transferPanel.hidden = true;
-  $('transfer-link-status').textContent = '';
-  $('transfer-counterparty').replaceChildren();
-  $('transfer-link-rationale').value = '';
-  if (activity.transferGroupId && activity.transferCounterpartyActivityId) {
-    const counterpart = getWorkspaceActivity(session.ledger, activity.transferCounterpartyActivityId);
-    if (counterpart) {
-      const from = activity.transferRole === 'outgoing' ? detail.account.displayName : counterpart.account.displayName;
-      const to = activity.transferRole === 'incoming' ? detail.account.displayName : counterpart.account.displayName;
-      $('transfer-link-status').textContent = `Verified relationship: ${from} → ${to}. Both original activities and source evidence remain unchanged.`;
-      transferPanel.hidden = false;
-    }
-  } else if (activity.activityKind === 'transfer' && activity.amountText?.startsWith('-')) {
-    const amount = activity.amountText.slice(1);
-    const candidates = getEffectiveActivities(session.ledger).filter(candidate => candidate.active &&
-      candidate.activityKind === 'transfer' &&
-      candidate.currency === activity.currency && candidate.accountId !== activity.accountId &&
-      (!activity.transferAccountId || candidate.accountId === activity.transferAccountId) &&
-      !candidate.transferGroupId && exactSignedDecimal(candidate) === amount);
-    const accountById = new Map(session.ledger.accounts.map(account => [account.accountId, account]));
-    const placeholder = node('option', 'Choose the matching incoming activity');
-    placeholder.value = '';
-    $('transfer-counterparty').append(placeholder);
-    for (const candidate of candidates) {
-      const account = accountById.get(candidate.accountId);
-      const option = node('option', `${account?.displayName || 'Other account'} · ${candidate.effectiveDate || 'Unknown date'} · ${candidate.sourceDescription}`);
-      option.value = candidate.activityId;
-      $('transfer-counterparty').append(option);
-    }
-    $('transfer-link-status').textContent = candidates.length
-      ? `Found ${candidates.length} exact-amount incoming candidate(s) in another account. Review the date and description, then choose the matching activity. No pair is linked automatically.`
-      : 'No exact-amount incoming candidate is currently available. Both activities must be classified as transfers, in different accounts, with the same currency and opposite equal amounts.';
-    transferPanel.hidden = false;
-  }
-  $('detail-source').replaceChildren();
-  for (const observation of detail.observations) {
-    const source = node('article', undefined, 'review-item');
-    source.append(node('strong', observation.candidate.sourceDescription || 'Source observation'),
-      node('p', `Source row ${observation.rowOrdinal} · ${label(observation.disposition)} · ${observation.candidate.effectiveDate || 'Unknown date'}`, 'review-meta'));
-    const run = detail.imports.find(item => item.importRunId === observation.importRunId);
-    if (run) source.append(node('p', `Declared coverage: ${run.declaredCoverage.start} to ${run.declaredCoverage.end} · import ${label(run.status)}`, 'review-meta'));
-    source.append(evidenceDetails('Inspect original source evidence', () => observation));
-    $('detail-source').append(source);
-  }
-  if (!detail.observations.length) $('detail-source').append(node('p', 'No linked source observation is available.'));
-  $('detail-history').replaceChildren();
-  const historyEvents = [...detail.events];
-  const transferEvent = session.ledger.events.find(event => event.eventType === 'transfer-link' &&
-    (event.activityId === activity.activityId || event.counterpartyActivityId === activity.activityId));
-  if (transferEvent && !historyEvents.some(event => event.eventId === transferEvent.eventId)) historyEvents.push(transferEvent);
-  for (const event of historyEvents) {
-    const entry = node('article', undefined, 'history-item');
-    entry.append(node('strong', label(event.eventType)), node('p', `Recorded ${recordedLabel(event.recordedAt)}`, 'review-meta'));
-    if (event.eventType === 'classification') entry.append(node('p', `${label(event.priorActivityKind)} → ${label(event.activityKind)}`));
-    if (event.eventType === 'category-correction') {
-      entry.append(node('p', `${event.priorCategoryId || 'No category'} → ${event.categoryId}`));
-      const rule = event.prospectiveRule;
-      entry.append(node('p', rule?.enabled ? 'Applies to later imports with the same description.' : rule?.version === 2 && rule.requested ? 'Rule requested, but this description is empty, so it applies to this transaction only.' : rule?.version === 2 ? 'This transaction only. No rule for later imports.' : 'This transaction only.', 'field-help'));
-    }
-    if (event.eventType === 'posting-status-correction') entry.append(node('p',
-      `${label(event.priorValues.lifecycleStatus)} (${event.priorValues.postedDate || 'no posting date'}) → ${label(event.proposedValues.lifecycleStatus)} (${event.proposedValues.postedDate || 'no posting date'})`));
-    if (event.eventType === 'transfer-link') {
-      const source = getWorkspaceActivity(session.ledger, event.activityId);
-      const target = getWorkspaceActivity(session.ledger, event.counterpartyActivityId);
-      entry.append(node('p', `${source?.account.displayName || 'Source account'} → ${target?.account.displayName || 'Destination account'} · ${money(source?.activity.amountText, source?.activity.currency)}`));
-    }
-    const rationale = event.evidence?.rationale || event.evidence?.reason;
-    if (typeof rationale === 'string') entry.append(node('p', rationale));
-    entry.append(evidenceDetails('Inspect audit record', () => event));
-    $('detail-history').append(entry);
-  }
-  if (detail.reviewDecisions.length) $('detail-history').append(evidenceDetails('Inspect source review decisions', () => detail.reviewDecisions));
-  if (!detail.events.length && !detail.reviewDecisions.length) $('detail-history').append(node('p', 'No corrections recorded.'));
-  $('classification').value = ['income', 'spending', 'transfer', 'unclassified'].includes(activity.activityKind) ? activity.activityKind : 'unclassified';
-  addOptions($('transfer-account'), otherAccounts(activity), activity.transferAccountId ?? '', 'Choose an account');
-  fillCategorySelect($('category'), directionFor(activity.activityKind), activity.categoryId);
-  $('category').value = activity.categoryId && !catalog().retired(activity.categoryId) ? activity.categoryId : '';
-  fillParentSelect($('category-new-parent'), directionFor(activity.activityKind)); $('category-new-name').value = '';
-  $('amount').value = activity.amountText || '';
-  $('posting-status').value = ['posted', 'pending', 'unknown'].includes(activity.lifecycleStatus) ? activity.lifecycleStatus : 'unknown';
-  $('posting-date').value = activity.postedDate || '';
-  if (activity.lifecycleStatus === 'unknown') $('correction-type').value = 'posting-status-correction';
-  // A transfer takes no category, so its category correction is not offered.
-  $('correction-type-category').disabled = activity.activityKind === 'transfer';
-  if (activity.activityKind === 'transfer' && $('correction-type').value === 'category-correction') $('correction-type').value = 'classification';
-  $('correction-rationale').value = ''; $('category-rule').checked = false;
-  detailActivity = activity; detailNoteEdited = false;
-  detailEditorBaseline = detailEditorValues();
-  correctionFields();
-refresh(); if (pages.current === 'activity-detail') $('detail-title').focus();
-}
-function correctionFields() {
-  const type = $('correction-type').value;
-  $('classification-field').hidden = type !== 'classification';
-  $('transfer-account-field').hidden = type !== 'classification' || $('classification').value !== 'transfer' || Boolean(detailActivity?.transferGroupId);
-  $('category-field').hidden = type !== 'category-correction';
-  $('category-rule-field').hidden = type !== 'category-correction';
-  $('category-new-fields').hidden = type !== 'category-correction' || $('category').value !== NEW_CATEGORY;
-  $('amount-field').hidden = type !== 'bank-correction';
-  $('posting-status-field').hidden = type !== 'posting-status-correction';
-  const postingDate = type === 'posting-status-correction' && $('posting-status').value === 'posted';
-  $('posting-date-field').hidden = !postingDate;
-  $('posting-date').required = postingDate;
-  suggestDetailNote();
-}
-action('stage-balance', 'Validating dated balance evidence locally.', async () => {
-  const basis = $('balance-basis').value;
-  selectStagedAccount($('balance-account').value);
-  session.recordPosition({type:'balance-snapshot', accountId:$('balance-account').value, effectiveDate:$('balance-date').value, amountText:$('balance-amount').value.trim(), basis, source:{kind:basis === 'statement' ? 'statement' : 'manual', reference:$('balance-source').value.trim() || (basis === 'statement' ? 'Statement balance' : 'Balance shown by the bank')}});
-  // The staged record is now evidence; the form is ready for the next one.
-  for (const id of ['balance-date','balance-amount','balance-source']) $(id).value = '';
-  $('balance-editor').open = false;
-  render(); announce('Balance added. If another balance shares its date, choose one. Save changes to keep it.', 'success');
-});
-const backfillMessages={
-  'unsupported-backfill-account':'Backfill supports checking, savings, and credit card accounts.',
-  'backfill-anchor-required':'Choose a non-derived dated balance as the starting anchor.',
-  'backfill-anchor-conflict':'Resolve the starting balance conflict before backfilling.',
-  'backfill-coverage-does-not-reach-anchor':'No import or quiet period covers the selected balance date.',
-  'backfill-unknown-source-date':'An activity or source row has an unknown date.',
-  'backfill-quiet-period-contradicted':'A transaction falls inside a quiet period. Review or withdraw that period before estimating balances.',
-  'backfill-unresolved-source':'Resolve source rows before backfilling.',
-  'backfill-pending-activity':'Pending activity prevents a reliable backfill.',
-  'backfill-unresolved-activity':'Unresolved activity prevents a reliable backfill.',
-  'backfill-refund-posting-date-required':'A refund needs its posting date before backfilling.',
-  'backfill-unknown-activity-amount':'Activity has an unknown amount or currency.',
-  'backfill-negative-liability':'The calculated credit card balance would be negative, which this account model does not support.',
-  'backfill-existing-balance-conflict':'Resolve the existing month end balance conflict before backfilling.',
-  'backfill-stale-existing-estimate':'An existing estimate is stale. Review the current activity before backfilling again.',
-  'backfill-existing-balance-differs':'The calculated balance differs from existing balance evidence. Backfill stopped at that month end.',
-  'backfill-no-covered-months':'No other full month ends fall inside continuous declared coverage around this balance date.',
-  'backfill-no-new-estimates':'The covered months already have matching balance evidence.'
-};
-function renderBalanceBackfillPreview(accountId,anchorEventId) {
-  const result=planCashBalanceBackfill(session.ledger,{accountId,anchorEventId});
-  balanceBackfillPreview={ledger:session.ledger,accountId,anchorEventId,...result};
-  const root=$('balance-backfill-preview');root.replaceChildren();
-  if(!result.commands.length)root.append(node('p',backfillMessages[result.reason]||'No estimates are available.'));
-  else {
-    root.append(node('p',`${result.snapshots.length} month-end estimates can be added. Estimates never check a month.`));
-    const list=node('ul',undefined,'gap-reasons');
-    for(const snapshot of result.snapshots)list.append(node('li',`${snapshot.effectiveDate}: ${money(snapshot.amountText,snapshot.currency)} calculated through ${snapshot.movementEnd} from ${snapshot.activityCount} posted activities${snapshot.refreshed?'; prior estimate retained in history':''}`));
-    root.append(list);
-    if(result.reason!=='backfill-ready'&&backfillMessages[result.reason])root.append(node('p',backfillMessages[result.reason]));
-  }
-  refresh();
-}
-action('preview-balance-backfill','Calculating month-end estimates locally.',async()=>renderBalanceBackfillPreview(selectedAccountId,$('backfill-anchor').value));
-action('stage-balance-backfill','Adding month-end estimates.',async()=>{
-  const preview=balanceBackfillPreview;
-  if(!preview||preview.ledger!==session.ledger||preview.accountId!==selectedAccountId||preview.anchorEventId!==$('backfill-anchor').value) { balanceBackfillPreview=null;refresh();announce('The draft or selection changed. Preview the backfill again.','error');return; }
-  const count=preview.snapshots.length;session.recordPositions(preview.commands);balanceBackfillPreview=null;
-  render();announce(`${count} month-end estimates added. Estimates never check a month. Save changes to keep them.`,'success');
-});
-action('stage-closure', 'Checking closure evidence locally.', async () => {
-  const anchor = session.ledger.positionEvents.find(event => event.eventId === $('closure-anchor').value);
-  session.recordPosition({type:'account-closure', accountId:anchor.accountId, effectiveDate:anchor.effectiveDate, balanceEventId:anchor.eventId, source:{kind:'manual', reference:$('closure-source').value.trim()}});
-  $('closure-source').value = '';
-  render(); announce('Account closure recorded. Account history remains intact. Save changes to keep it.', 'success');
-});
-$('closure-form').addEventListener('submit', event => event.preventDefault());
-action('stage-reconciliation', 'Checking reconciliation evidence locally.', async () => {
-  const statement = statementMethod(), month = $('month-filter').value;
-  const command = {type:'reconciliation', accountId:$('reconcile-account').value, month, openingBalanceEventId:$('reconcile-opening').value, closingBalanceEventId:$('reconcile-closing').value, source:{kind:statement ? 'statement' : 'manual', reference:$('reconcile-source').value.trim()}};
-  if (statement) {
-    command.method = 'statement-components'; command.scope = 'account-total';
-    command.components = componentRows.map(row => ({kind:row.fields.kind.value, amountText:row.fields.amountText.value.trim(), source:{kind:'statement',reference:row.fields.reference.value.trim()}}));
-    if ($('statement-full-month').checked) { const end = new Date(month + '-01T00:00:00Z'); end.setUTCMonth(end.getUTCMonth()+1); end.setUTCDate(0); command.statementCoverage = {start:month+'-01',end:end.toISOString().slice(0,10)}; }
-  }
-  session.recordPosition(command);
-  $('statement-full-month').checked = false;
-  render(); announce('Statement check recorded. Its result shows in the account’s coverage.', 'success');
-});
-action('stage-account', 'Validating a synthetic account locally.', async () => {
-  session.addAccount({displayName:$('new-account-name').value.trim(), institutionId:$('new-account-institution').value, accountType:$('new-account-type').value, currency:$('new-account-currency').value.trim()});
-  $('new-account-name').value = '';
-  render(); announce('Account added. Add dated evidence before using it in financial position.', 'success');
-});
-$('account-form').addEventListener('submit', event => event.preventDefault());
-action('stage-holdings', 'Checking dated holdings locally.', async () => {
-  selectStagedAccount($('holdings-account').value);
-  session.recordPosition({type:'holdings-snapshot', accountId:$('holdings-account').value, effectiveDate:$('holdings-date').value, scope:$('holdings-scope').value, source:{kind:'statement',reference:$('holdings-source').value.trim()}, holdings:holdingRows.map(row => ({symbol:row.fields.symbol.value.trim(), assetType:row.fields.assetType.value, quantity:row.fields.quantity.value.trim(), valueText:row.fields.valueText.value.trim()}))});
-  for (const id of ['holdings-date','holdings-source']) $(id).value = '';
-  holdingRows.length = 0; $('holdings-rows').replaceChildren(); $('holdings-scope').value = 'partial';
-  render(); announce('Holdings added. Review completeness, balance discrepancy and any conflicts before saving.', 'success');
-});
-$('holdings-form').addEventListener('submit', event => event.preventDefault());
-$('add-holding').addEventListener('click', () => { if (!busy && session.canEdit()) addEditorRow('holding'); });
-$('add-component').addEventListener('click', () => { if (!busy && session.canEdit()) addEditorRow('component'); });
-$('position-form').addEventListener('submit', event => event.preventDefault());
-$('reconciliation-form').addEventListener('submit', event => event.preventDefault());
 $('position-date').addEventListener('change', () => { if (!busy && session.ledger) { if (!isCalendarDate($('position-date').value)) { $('position-date').value = renderedPositionDate; announce('Choose a valid position date.', 'error'); return; } render(); } });
-for (const id of positionInputs) $(id).addEventListener('input', refresh);
-// Evidence belongs to the account it was entered for, not whichever account is selected next.
-for (const [id, fields, rows] of [
-  ['balance-account', ['balance-date','balance-amount','balance-source'], null],
-  ['holdings-account', ['holdings-date','holdings-source'], holdingRows]
-]) $(id).addEventListener('change', () => {
-  const prior = editorAccounts.get(id), next = $(id).value;
-  if (prior && prior !== next && (fields.some(field => $(field).value.trim()) || rows?.length)) {
-    if (!window.confirm('Change account and clear this unfinished evidence form? Unsaved changes will remain unchanged.')) {
-      $(id).value = prior; refresh(); return;
-    }
-    for (const field of fields) $(field).value = '';
-    if (rows) { rows.length = 0; $('holdings-rows').replaceChildren(); $('holdings-scope').value = 'partial'; }
-  }
-  editorAccounts.set(id, next); refresh();
-});
-function changeReconciliationScope(control, prior) {
-  if ($(control).value === prior) return true;
-  const hasEvidence = componentRows.length || $('statement-full-month').checked || $('reconcile-source').value.trim();
-  if (hasEvidence && !window.confirm('Change the statement check and clear this unfinished form? Unsaved changes will remain unchanged.')) {
-    $(control).value = prior; refresh(); return false;
-  }
-  $('statement-full-month').checked = false; $('reconcile-source').value = '';
-  componentRows.length = 0; $('component-rows').replaceChildren();
-  $('reconciliation-form-status').textContent = '';
-  return true;
-}
-$('reconcile-account').addEventListener('change', () => {
-  if (!changeReconciliationScope('reconcile-account', editorAccounts.get('reconcile-account'))) return;
-  editorAccounts.set('reconcile-account', $('reconcile-account').value);
-  populateAnchors(); updateStatementEditor(); refresh();
-});
-$('backfill-anchor').addEventListener('change', () => { balanceBackfillPreview = null; $('balance-backfill-preview').replaceChildren(); refresh(); });
-$('month-filter').addEventListener('change', () => {
-  if (!changeReconciliationScope('month-filter', view?.scope.month || '')) return;
-  updateStatementEditor();
-});
 // The folder title chooses the class (owner decision, 2026-11-27). A folder whose
 // title contains "synthetic" gets the invented 2025 year; any other new folder is
 // an empty private database, never seeded with invented data.
 action('create-ledger', 'Creating a copy in a new empty folder. Keep this tab open.', async () => {
-  if ((session.dirty || hasUnfinishedDetail() || hasUnfinishedEvidence()) && !window.confirm('Create a new folder and replace the records in this tab? Your unsaved changes are discarded only after the new copy is verified.')) return;
+  if ((session.dirty || detail.hasUnfinished() || hasUnfinishedEvidence()) && !window.confirm('Create a new folder and replace the records in this tab? Your unsaved changes are discarded only after the new copy is verified.')) return;
   const navigationRevision = pages.revision;
   await persistence.createNewCopy(async dataClass => dataClass === 'synthetic'
     ? freshYearLedger ?? (await createSyntheticFinancialYear()).ledger
@@ -1916,7 +1104,7 @@ action('stage-backup','Checking the local backup. No folder is selected or writt
   } finally {$('restore-password').value='';}
 });
 action('restore-backup','Restoring the validated preview to a new empty folder and verifying it. Keep this tab open.',async()=>{
-  if (!confirmDiscardDetail()) return;
+  if (!detail.confirmDiscard()) return;
   await persistence.restoreBackupToNewCopy();render({reset:true});
   announce('Backup restored to a new synthetic copy and independently verified. The original folder was not changed.','success');return true;
 });
@@ -1970,7 +1158,7 @@ $('draft-status-link').addEventListener('click', event => {
   if (!$('verify-save-outcome').disabled) $('verify-save-outcome').focus();
 });
 action('release-ledger', 'Closing this folder in this tab.', async () => {
-  if ((session.dirty || hasUnfinishedDetail() || hasUnfinishedEvidence()) && !window.confirm('Close this folder without saving? After verified closure, loaded records and unsaved edits will be cleared from this tab. Saved Drive records are unchanged.')) { announce('Cancelled. Your unsaved changes and the open folder are unchanged.'); return; }
+  if ((session.dirty || detail.hasUnfinished() || hasUnfinishedEvidence()) && !window.confirm('Close this folder without saving? After verified closure, loaded records and unsaved edits will be cleared from this tab. Saved Drive records are unchanged.')) { announce('Cancelled. Your unsaved changes and the open folder are unchanged.'); return; }
   await persistence.release(); clearLoadedWorkspace(); announce('Folder closed. Loaded records, unsaved edits and this tab’s access token were cleared. This does not erase browser or device traces.', 'success');
 });
 action('recover-ledger', 'Recovering the interrupted transaction. Your local draft stays in this tab.', async () => {
@@ -1980,14 +1168,9 @@ action('recover-stale', 'Checking stale-session recovery.', async () => {
   if (!window.confirm('Confirm every prior tab and device using this synthetic folder has stopped. Recover this stale session?')) { announce('Recovery cancelled. The stopped session has not been recovered.'); return; }
   await persistence.recover({ stale: true }); announce('Session recovered. Reopen saved records before editing.');
 });
-action('link-transfer', 'Recording and validating this transfer relationship locally.', async () => {
-  session.linkTransfer({ outgoingActivityId: selectedActivity, counterpartyActivityId: $('transfer-counterparty').value, rationale: $('transfer-link-rationale').value });
-  render(); showDetail(selectedActivity);
-  announce('Transfer activities linked with an auditable relationship. Save changes to persist the link.', 'success');
-});
 async function undoLastChange() {
   session.undoLastStagedChange(); render();
-  if (selectedActivity && getWorkspaceActivity(session.ledger, selectedActivity)) showDetail(selectedActivity, {navigate:false});
+  detail.reshow();
   announce('Last change undone. No saved records were changed.', 'success');
 }
 action('undo-last-change', 'Undoing the last change. No Drive write.', undoLastChange);
@@ -1997,94 +1180,10 @@ action('revert-all-changes', 'Discarding all unsaved changes. No Drive write.', 
     announce('Cancelled. Your unsaved changes are unchanged.'); return;
   }
   session.revertAllStagedChanges(); render();
-  if (selectedActivity && getWorkspaceActivity(session.ledger, selectedActivity)) showDetail(selectedActivity, {navigate:false});
+  detail.reshow();
   announce('All unsaved changes discarded. No saved records were changed.', 'success');
 });
-action('stage-correction', 'Checking your correction locally.', async () => {
-  const category = detailCategory();
-  if ($('correction-type').value === 'category-correction' && $('category').value === NEW_CATEGORY && !category.newCategory) fail('category-name-required');
-  session.correct({ activityId: selectedActivity, type: $('correction-type').value, activityKind: $('classification').value, transferAccountId: $('classification').value === 'transfer' ? $('transfer-account').value || null : null, categoryId: category.categoryId, newCategory: category.newCategory, amountText: $('amount').value,
-    lifecycleStatus: $('posting-status').value, postedDate: $('posting-status').value === 'posted' ? $('posting-date').value : null, rationale: $('correction-rationale').value,
-  });
-  if ($('correction-type').value === 'category-correction' && $('category-rule').checked) { rulesPage.startFrom(selectedActivity); return; }
-  render(); showDetail(selectedActivity);
-  announce(session.mode === 'preview' ? 'Correction added to this local preview only. Source evidence is unchanged.' : 'Correction applied. The original bank row is unchanged. Save changes to keep it.', 'success');
-});
-$('correction-form').addEventListener('submit', event => event.preventDefault());
-$('close-detail').addEventListener('click', () => {
-  if (busy || !confirmDiscardDetail()) return;
-  pages.closeDetail();
-  if (pages.current === 'transactions') (reviewButtons.get(selectedActivity) || $('transaction-search')).focus();
-  else if (pages.current === 'overview') (homeButtons.get(selectedActivity) || $('page-title')).focus();
-  else $('page-title').focus();
-  selectedActivity = null; detailEditorBaseline = null; detailActivity = null; refresh();
-});
-$('correction-type').addEventListener('change', correctionFields);
-$('posting-status').addEventListener('change', correctionFields);
-$('posting-date').addEventListener('input', refresh);
-$('correction-rationale').addEventListener('input', () => { detailNoteEdited = true; refresh(); });
-$('category').addEventListener('change', correctionFields);
-$('classification').addEventListener('change', correctionFields);
-$('transfer-account').addEventListener('change', suggestDetailNote);
-for (const id of ['classification', 'category', 'category-new-name', 'category-new-parent', 'amount', 'posting-date', 'category-rule']) {
-  $(id).addEventListener('input', suggestDetailNote); $(id).addEventListener('change', suggestDetailNote);
-}
-$('transfer-counterparty').addEventListener('change', refresh);
-$('transfer-link-rationale').addEventListener('input', refresh);
-for (const id of ['account-filter', 'month-filter', 'review-only', 'pending-only', 'activity-sort']) $(id).addEventListener('change', () => { if (!busy) { page = 0; listLimit = PAGE_ROWS; render(); } });
-for (const id of RANGE_INPUTS) $(id).addEventListener(id.endsWith('-value') || id.endsWith('-max') ? 'input' : 'change', () => {
-  if (busy || !session.ledger) return;
-  listLimit = PAGE_ROWS; quickOpen = null; render();
-});
-for (const id of ['type-facet-toggle', 'category-facet-toggle', 'date-facet-toggle', 'amount-facet-toggle']) $(id).addEventListener('click', () => {
-  if (busy) return;
-  const open = openFacet !== id;
-  closeFacetPanels();
-  if (!open) return;
-  $(id).setAttribute('aria-expanded', 'true'); openFacet = id;
-  ({'type-facet-toggle':() => $('type-options').children[0]?.children?.[0], 'category-facet-toggle':() => $('category-options').children[0]?.children?.[0],
-    'date-facet-toggle':() => $('date-filter-mode'), 'amount-facet-toggle':() => $('amount-filter-comparison')})[id]()?.focus?.();
-});
-// A facet panel closes on Escape or a press outside it, returning focus to its toggle.
-document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape') return;
-  if (!openFacet) return;
-  const toggle = $(openFacet);
-  event.preventDefault?.(); closeFacetPanels(); toggle.focus();
-});
-document.addEventListener('pointerdown', event => {
-  if (!openFacet || !event.target?.closest || event.target.closest('.facet')) return;
-  closeFacetPanels();
-});
-$('open-filters').addEventListener('click', openFilterSheet);
-$('close-filter-sheet').addEventListener('click', () => { closeFilterSheet(); $('open-filters').focus(); });
-$('apply-filter-sheet').addEventListener('click', () => { closeFilterSheet(); $('filter-count').setAttribute('tabindex', '-1'); $('filter-count').focus(); });
-$('filter-sheet').addEventListener('close', () => closeFilterSheet());
-$('filter-sheet').addEventListener('click', event => { if (event.target === $('filter-sheet')) { closeFilterSheet(); $('open-filters').focus(); } });
-$('clear-sheet-filters').addEventListener('click', () => { if (busy || !session.ledger) return; cancelSearch(); $('transaction-search').value = ''; resetActivityFilters(); render(); });
-window.matchMedia?.('(min-width: 761px)')?.addEventListener?.('change', event => { if (event.matches) closeFilterSheet(); });
-$('show-more').addEventListener('click', () => {
-  if (busy || !listView?.hasMore) return;
-  const first = listView.rows.length;
-  listLimit += PAGE_ROWS; render();
-  // Continue from the first newly shown row instead of jumping back to the top.
-  const nextRow = listView.rows[first];
-  if (nextRow) reviewButtons.get(nextRow.activityId)?.focus();
-});
-$('transaction-search').addEventListener('input', scheduleSearch);
-$('clear-activity-filters').addEventListener('click', () => {
-  if (busy || !session.ledger) return;
-  cancelSearch(); $('transaction-search').value = ''; resetActivityFilters(); page = 0; render(); $('transaction-search').focus();
-});
-// Escape is the keyboard path back from a transaction, like the Back button.
-document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || event.defaultPrevented || pages.current !== 'activity-detail' || $('close-detail').disabled) return;
-  if (event.target?.closest?.('select')) return;
-  event.preventDefault(); $('close-detail').click();
-});
-$('transaction-search').addEventListener('compositionstart', () => { composingSearch = true; cancelSearch(); });
-$('transaction-search').addEventListener('compositionend', () => { composingSearch = false; scheduleSearch(); });
-window.addEventListener('beforeunload', event => { if (busy || session.dirty || hasUnfinishedDetail() || hasUnfinishedEvidence()) { event.preventDefault(); event.returnValue = ''; } });
+window.addEventListener('beforeunload', event => { if (busy || session.dirty || detail.hasUnfinished() || hasUnfinishedEvidence()) { event.preventDefault(); event.returnValue = ''; } });
 window.addEventListener('offline', () => { providerImportWorkflow?.reset(); historicalSummaryWorkflow?.reset(); persistence.invalidate(); refresh(); announce('Offline. Loaded records remain visible; saved-copy edits and saves are blocked. Reconnect and reopen after returning online.'); });
 window.addEventListener('online', refresh);
 providerImportWorkflow = mountProviderImportWorkflow({
@@ -2093,7 +1192,7 @@ providerImportWorkflow = mountProviderImportWorkflow({
   canStage: () => !busy && session.canEdit(),
   getUnavailableReason: () => {
     if (busy || session.busy) return 'Wait for the current workspace or storage action to finish.';
-    if (!session.ledger) return 'Open or create a synthetic ledger before importing.';
+    if (!session.ledger) return 'Open or create a folder before importing.';
     if (navigator.onLine === false) return 'Reconnect before changing a saved ledger.';
     if (session.needsReopen) return 'Reopen the saved ledger before importing another file.';
     if (session.unverified) return 'Verify or recover the saved ledger before importing.';
@@ -2171,11 +1270,11 @@ insightsPage = mountInsightsPage({$, node, money, monthLabel, dateLabel,
   onRestore: finding => stageInsight(finding, false),
   onOpenCategory: (categoryId, month) => {
     if (busy || !session.ledger) return;
-    resetActivityFilters(); activityFilters.categories.add(categoryId); $('account-filter').value = '';
+    activityList.showCategory(categoryId); $('account-filter').value = '';
     if (!choosePeriod(month)) return;
-    page = 0; listLimit = PAGE_ROWS; render(); pages.go('transactions');
+    render(); pages.go('transactions');
   },
-  onOpenActivity: activityId => inspectActivity(activityId),
+  onOpenActivity: activityId => detail.inspect(activityId),
   onOpenMonth: month => { $('account-filter').value = ''; choosePeriod(month, 'transactions'); },
   onOpenPlanning: () => pages.go('planning')});
 qualityPage = mountDataQuality({$, node, money, monthLabel, dateLabel,
@@ -2192,4 +1291,4 @@ persistence.prepare().then(() => { configured = true; refresh(); }).catch(error 
   $('connection-status').textContent = showDiagnostic(error, {surface: 'workspace', target: $('connection-status'), page: pages.current});
   refresh();
 });
-correctionFields(); refresh();
+detail.showFields(); refresh();

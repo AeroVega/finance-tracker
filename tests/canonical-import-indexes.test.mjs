@@ -4,6 +4,7 @@ import {
   createLedger, registerAccount, prepareCanonicalImport, applyReviewDecision,
   reverseReviewDecision, applyFinancialEvent, getEffectiveActivities, validateLedger,
 } from '../js/canonical-import.mjs';
+import {applyLegacyEvent} from './helpers/legacy-correction-rule.mjs';
 
 const options=()=>{
   let n=0;
@@ -152,14 +153,14 @@ test('indexed validation preserves prospective boundaries, bank correction and r
   const purchaseId=ledger.activities[0].activityId;
   ledger=applyFinancialEvent(ledger,{type:'classification',activityId:purchaseId,activityKind:'spending',categoryId:'initial',commandId:'invented-classify'},opt);
   ledger=applyFinancialEvent(ledger,{type:'bank-correction',activityId:purchaseId,amountText:'-10.00',commandId:'invented-correction',evidence:{reason:'Invented correction'}},opt);
-  ledger=applyFinancialEvent(ledger,{type:'category-correction',activityId:purchaseId,categoryId:'groceries',commandId:'invented-rule'},opt);
+  ledger=applyLegacyEvent(ledger,{type:'category-correction',activityId:purchaseId,categoryId:'groceries',commandId:'invented-rule'},opt);
   ledger=prepareCanonicalImport(ledger,input(accountId,[row(0,{effectiveDate:'2026-01-20'}),row(2,{amountText:'2.00',postedDate:'2026-02-02'})],'invented-future'),opt).ledger;
   const refundId=ledger.activities.at(-1).activityId;
   ledger=applyFinancialEvent(ledger,{type:'refund-link',activityId:refundId,originalActivityId:purchaseId,commandId:'invented-refund',evidence:{reason:'Invented link'}},opt);
   let view=getEffectiveActivities(ledger);
   assert.deepEqual(view.map(a=>a.categoryId),['groceries',null,'groceries','groceries']);
   assert.equal(view[0].amountMinor,-1000);assert.equal(ledger.activities[0].amountMinor,-1234);
-  ledger=applyFinancialEvent(ledger,{type:'category-correction',activityId:purchaseId,categoryId:'updated',commandId:'invented-rule-update'},opt);
+  ledger=applyLegacyEvent(ledger,{type:'category-correction',activityId:purchaseId,categoryId:'updated',commandId:'invented-rule-update'},opt);
   view=getEffectiveActivities(ledger);
   assert.deepEqual(view.map(a=>a.categoryId),['updated',null,'groceries','updated']);
   assert.equal(view[3].activityKind,'refund');assert.equal(view[3].postedDate,'2026-02-02');

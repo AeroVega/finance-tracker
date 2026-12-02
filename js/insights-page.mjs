@@ -5,7 +5,9 @@ import {rateLabel, sourceTag, SOURCES} from './home-period-report.mjs';
 import {INSIGHT_LIMIT} from './insights.mjs';
 
 const points = tenths => `${(Math.abs(tenths) / 10).toFixed(1)} points`;
+const FAILED = 'Insights could not be calculated. Your records are unchanged. More, Recovery and diagnostics, lists the report under Recent problems.';
 const WITHHELD = {
+  'no-accounts':() => 'Insights need an account with imported transactions. Add an account and import a file first.',
   currency:() => 'Insights need one currency. Your accounts use more than one, and currencies are never combined.',
   'missing-months':(item, monthLabel) => `Spending, savings and large-transaction checks need money in and out for every compared month. Missing: ${[...item.months].sort().map(monthLabel).join(', ')}. Missing data is not zero.`,
   'not-broken-down':() => 'Category checks need category detail for every compared month. Some history months are not broken down by category.',
@@ -14,7 +16,7 @@ const WITHHELD = {
 };
 
 export function mountInsightsPage({$, node, money, monthLabel, dateLabel, onDismiss, onRestore, onOpenCategory, onOpenActivity, onOpenMonth, onOpenPlanning}) {
-  let result = null, editable = false;
+  let result = null, editable = false, failed = false;
   const buttons = [];
 
   const headline = finding => {
@@ -99,7 +101,7 @@ export function mountInsightsPage({$, node, money, monthLabel, dateLabel, onDism
   function drawHome() {
     const body = $('home-insights-body');
     body.replaceChildren();
-    if (!result) { body.append(node('p', 'Open a ledger to see what stands out.', 'block-meta')); return; }
+    if (!result) { body.append(node('p', failed ? FAILED : 'Open a ledger to see what stands out.', 'block-meta')); return; }
     const count = result.shown.length;
     body.append(node('p', count ? `${count} ${count === 1 ? 'finding' : 'findings'} for ${monthLabel(result.month)}` : `Nothing stands out for ${monthLabel(result.month)}.`, 'block-meta'));
     if (count) body.append(node('p', headline(result.shown[0]), 'home-insight-lead'));
@@ -109,7 +111,7 @@ export function mountInsightsPage({$, node, money, monthLabel, dateLabel, onDism
     buttons.length = 0;
     const list = $('insights-list'), dismissed = $('insights-dismissed-list'), notes = $('insights-withheld');
     list.replaceChildren(); dismissed.replaceChildren(); notes.replaceChildren();
-    if (!result) { $('insights-meta').textContent = 'Open a ledger to see insights.'; $('insights-dismissed').hidden = true; return; }
+    if (!result) { $('insights-meta').textContent = failed ? FAILED : 'Open a ledger to see insights.'; $('insights-dismissed').hidden = true; return; }
     const range = `${monthLabel(result.months[0])} to ${monthLabel(result.months.at(-1))}`;
     $('insights-meta').textContent = `${monthLabel(result.month)}, the last full month, compared with ${range}. At most ${INSIGHT_LIMIT} findings, largest dollar impact first.`;
     if (result.shown.length) for (const finding of result.shown) list.append(card(finding, false));
@@ -124,6 +126,7 @@ export function mountInsightsPage({$, node, money, monthLabel, dateLabel, onDism
   return {
     render(next) { result = next; drawHome(); drawPage(); },
     refresh(canEdit) { editable = canEdit; for (const button of buttons) button.disabled = !editable; },
-    clear() { result = null; drawHome(); drawPage(); },
+    /** Forget the findings; `failed` says they could not be calculated for the open ledger. */
+    clear({failed: didFail = false} = {}) { result = null; failed = didFail; drawHome(); drawPage(); },
   };
 }
