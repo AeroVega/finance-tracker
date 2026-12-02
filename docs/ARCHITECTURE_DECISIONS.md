@@ -142,6 +142,20 @@ Neither limit was derived from a measurement. The 8 MiB snapshot limit arrived w
 
 Google Drive with the `drive.file` scope and a $0 recurring cost. The canonical ledger model, with append-only events and import provenance. Verified saves and fail-closed recovery. [ADR-010](#adr-010-local-only-original-csv-files) and [ADR-011](#adr-011--single-user-single-active-device-operation).
 
+### Prototype measurements (2026-12-01)
+
+`js/lean-ledger-codec.mjs` is a lossless record encoding. An activity is stored as the position of the observation that created it plus only the fields that differ, and an observation's `candidate` drops the fields it repeats from the observation. Decoding restores the exact canonical bytes, and `encodeLeanLedger` checks that before returning. `tests/lean-ledger-codec.test.mjs` covers invented fixtures and records that differ from their source.
+
+`node tests/benchmark-lean-ledger.mjs` replaces every fixture ID with a random UUID first, because sequential fixture IDs compress unrealistically well. Bytes per transaction:
+
+| Ledger | Full-snapshot v1 | Lean records | Full-snapshot v1, gzip | Lean records, gzip |
+| --- | --- | --- | --- | --- |
+| Synthetic year, 253 transactions | 3,691 | 2,232 | 312 | 208 |
+| Dense, 1 year, 2,340 transactions | 2,593 | 1,728 | 237 | 171 |
+| Dense, 5 years, 11,700 transactions | 2,596 | 1,728 | 235 | 169 |
+
+Compression is the main lever: about 11 times. The record encoding saves a further 28% after compression. In the lean shape, events are the largest remaining part, mostly the `commandSignature` string, which repeats each command. At the owner's volume, five years at about 210 bytes per transaction is about 0.75 MB. Real descriptions vary more than invented ones, so real data will compress somewhat less.
+
 ### Open questions for the design
 
 - **Record shape.** Store each source row once and derive parsed fields on load. Omit empty fields. Hypothesis: 200 to 400 bytes per transaction before compression.
