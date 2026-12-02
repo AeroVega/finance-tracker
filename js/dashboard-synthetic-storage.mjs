@@ -122,18 +122,6 @@ async function accountFingerprint(id) {
   const bytes = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode('finance-tracker-account-v1:' + id));
   return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
 }
-// Production only: a per-browser hash of (designated account, folder). It can
-// refuse a folder, never admit one; Google OAuth and Drive permissions remain
-// the access authority. It is not logged, published or sent anywhere.
-const FOLDER_KEY = 'finance-tracker.designated-private-folder.v1';
-async function folderFingerprint(accountId, folderId) {
-  const bytes = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode('finance-tracker-folder-v1:' + accountId + ':' + folderId));
-  return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
-}
-function readFolderPin() {
-  try { return window.localStorage.getItem(FOLDER_KEY); }
-  catch (cause) { throw new AppError('account-designation-unavailable', {cause}); }
-}
 async function verifiedAccount(token) {
   let response;
   try { response = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(permissionId,emailAddress,me)', {
@@ -167,8 +155,6 @@ export class DashboardSyntheticStorage {
     // Release gate first: an unreleased class cannot even be selected.
     this.releaseProfile = release;
     this.dataClass = releasedDataClass(dataClass, release);
-    this.folderFingerprint = "";
-    this.folderDesignation = null;
     this.diagnosticSurface = SURFACES.has(diagnosticSurface) ? diagnosticSurface : 'workspace';
     this.onStatus = onStatus;
     this.onSnapshot = onSnapshot;
@@ -191,7 +177,6 @@ export class DashboardSyntheticStorage {
   setDataClass(dataClass) {
     if (this.busy || this.lifecycle) throw new AppError('release-before-preview');
     this.dataClass = releasedDataClass(dataClass, this.releaseProfile);
-    this.folderFingerprint = ""; this.folderDesignation = null;
     return this.dataClass;
   }
 
@@ -214,22 +199,6 @@ export class DashboardSyntheticStorage {
   #lifecycle(folderId) {
     return new FullSnapshotApplication({folderId,accessToken:()=>this.token(),fetchImpl:(url,options)=>this.driveFetch(url,options),dataClass:this.dataClass,release:this.releaseProfile,
       onStatus:status=>this.publish(status.state,"",status.code?"error":"info",status.code?{code:status.code}:null)});
-  }
-
-  /** Production: record a new designated folder only after independent verification. */
-  commitFolderDesignation() {
-    if (this.dataClass !== 'production') return;
-    const fingerprint = this.folderDesignation;
-    if (!fingerprint) return;
-    if (fingerprint !== this.folderFingerprint || !this.lifecycle || this.lifecycle.folderId !== this.folderId) throw new AppError('reconnect-required');
-    try {
-      window.localStorage.setItem(FOLDER_KEY, fingerprint);
-      if (window.localStorage.getItem(FOLDER_KEY) !== fingerprint) throw new AppError('account-designation-unavailable');
-    } catch (cause) {
-      if (cause instanceof AppError) throw cause;
-      throw new AppError('account-designation-unavailable', {cause});
-    }
-    this.folderDesignation = null;
   }
 
   async prepare() {
@@ -356,25 +325,7 @@ export class DashboardSyntheticStorage {
         picker.setVisible(true);
       });
 
-      // Production designation is local and read-only: refuse a different
-      // folder before the privacy proof, any content read, session release or write.
       const dataClass = folder.dataClass;
-      let fingerprint = "", designation = null;
-      if (dataClass === "production") {
-        fingerprint = await folderFingerprint(candidate.accountId, folder.id);
-        const pinned = readFolderPin();
-        if (pinned !== fingerprint) {
-          // Opening an existing folder re-designates it without asking, after the
-          // full history verifies (commitFolderDesignation). Creating or restoring asks.
-          if (!requireExisting) {
-            const question = pinned
-              ? "Replace this browser’s designated private database folder with “" + folder.name + "”? The current designation stays until the new copy is independently verified. The previous folder is not changed or deleted."
-              : "Designate “" + folder.name + "” as the only private database folder in this browser? A non-secret fingerprint is remembered locally, not the folder name or ID.";
-            if (!window.confirm(question)) throw new AppError("authorization-cancelled");
-          }
-          designation = fingerprint;
-        }
-      }
       // A Picker result is a candidate, not proof of ownership or privacy.
       // Run before inspecting contents, releasing the old session, or writing.
       await provePrivateGoogleFolder({ folderId: folder.id, ...candidate });
@@ -403,8 +354,6 @@ export class DashboardSyntheticStorage {
       this.accountId = candidate.accountId;
       this.folderId = folder.id;
       this.folderName = folder.name;
-      this.folderFingerprint = fingerprint;
-      this.folderDesignation = designation;
       if (!this.lifecycle) this.lifecycle = this.#lifecycle(this.folderId);
       try {
         if (this.lifecycle.coordinator?.canWrite && this.lifecycle.state === "recovery-required") {
@@ -426,8 +375,6 @@ export class DashboardSyntheticStorage {
         if (!requireExisting || requireEmpty || !['stale-session', 'session-active', 'ownership-lost'].includes(error?.code)) throw error;
         await this.lifecycle.recoverStaleSession({ confirm: true, takeover: error.code !== 'stale-session', admission });
       }
-      // An existing copy is designated only after its full history verified.
-      if (requireExisting) this.commitFolderDesignation();
       const snapshot = await this.readSnapshot();
       this.onSnapshot(snapshot);
       this.publish("ready", (this.dataClass === "production" ? "Private database connected." : "Synthetic storage connected.") + " CSV imports remain local to this page.", "success");
@@ -538,7 +485,6 @@ export class DashboardSyntheticStorage {
       this.accessToken = "";
       this.tokenExpiresAt = 0;
       this.lifecycle = null;
-      this.folderFingerprint = ""; this.folderDesignation = null;
       this.publish("disconnected", this.dataClass === "production" ? "Private database session released." : "Synthetic storage session released.", "success");
       this.onSnapshot([]);
       return result;

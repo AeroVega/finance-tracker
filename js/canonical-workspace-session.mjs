@@ -29,7 +29,7 @@ export class CanonicalWorkspaceSession {
     this.baselineLedger = null;
     this.stagedHistory = [];
     this.backupPreview=false;this.backupSource=null;this.restoreExpected=null;this.restoreFolderId=null;this.pendingSave=null;this.recoveryOutcome=null;
-    this.designationFailed=false;this.recoveryCause=null;
+    this.recoveryCause=null;
   }
 
   invalidate() { if (this.mode === 'saved') this.needsReopen = true; }
@@ -42,14 +42,6 @@ export class CanonicalWorkspaceSession {
     return validateLedgerOfClass(ledger, this.dataClass);
   }
   validateLedger(ledger) { return this.#validate(ledger); }
-
-  // Designation only narrows later Opens and never admits anything. A failed
-  // write must not mark the verified copy unverified, but it is not hidden:
-  // the previous designation still applies until it is recorded.
-  #designateVerifiedFolder() {
-    this.designationFailed = false;
-    try { this.storage.commitFolderDesignation?.(); } catch { this.designationFailed = true; }
-  }
 
   ready() {
     const lifecycle = this.storage.lifecycle;
@@ -188,7 +180,6 @@ export class CanonicalWorkspaceSession {
         this.pendingSave=null;this.recoveryOutcome=null;
         if(this.restoreExpected)return this.#verifyRestoredCopy();
         this.backupPreview=false;this.backupSource=null;
-        this.#designateVerifiedFolder();
         return reopened;
       } catch (error) {
         const uncertain = writeStarted && (writeVerified || !store?.base);
@@ -319,7 +310,6 @@ export class CanonicalWorkspaceSession {
       const lifecycle=this.storage.lifecycle,store=this.storage.createLedgerStore(),actual=await store.load();
       if(!this.ready()||lifecycle!==this.storage.lifecycle||!same(actual,expected)||!same(reportContents(actual),reportContents(expected)))fail('restore-verification-mismatch');
       this.store=store;this.ledger=actual;this.baselineLedger=structuredClone(actual);this.mode='saved';this.dirty=false;this.unverified=false;this.needsReopen=false;this.backupPreview=false;this.backupSource=null;this.restoreExpected=null;this.restoreFolderId=null;this.pendingSave=null;this.savedEventCount=actual.events.length;this.stagedHistory=[];
-      this.#designateVerifiedFolder();
       return actual;
     }catch(error){this.unverified=true;this.needsReopen=true;this.recoveryOutcome='unverifiable';throw error;}
   }

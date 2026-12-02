@@ -80,7 +80,7 @@ identity in More, Q5). The Activity, Accounts and Planning tabs are hidden.
   the other class, so a private ledger in a folder titled "synthetic", or a
   synthetic copy in a folder with another title, is refused with
   `data-class-mismatch`. A title never authorizes a folder: the designated account,
-  the private-folder proof, the production folder designation and the manifest
+  the private-folder proof and the manifest
   checks all still run.
 - **Create.** **Create a new folder** connects an empty folder first. A synthetic
   title seeds the invented 2025 year; any other title starts an empty private
@@ -106,18 +106,10 @@ checks that can only refuse:
    account is refused; reauthorization must return the same account.
 2. **One exact private folder.** The [private-folder proof](../js/google-private-folder-proof.mjs)
    requires an unshared, non-shared-drive folder owned only by the designated
-   account before any session release, manifest read or write. In addition, a
-   production session keeps a per-browser fingerprint of (account, folder).
-   Open re-designates the chosen folder without asking, after its full history
-   verifies. The privacy proof still runs before any folder-content read. A first
-   Open of an existing folder asks nothing.
-   Creating or restoring into a new empty folder asks to replace the designation, and the fingerprint moves
-   only after that new copy is independently verified; a failed restore keeps
-   the previous designation. If the browser cannot record a new designation, the
-   verified copy stays open and verified, the app says the designation was not
-   updated, and the previous designation still applies. Clearing site data removes the fingerprint and
-   requires designation again. The fingerprint is not a credential, never
-   leaves the browser, and is not written to diagnostics.
+   account before any session release, manifest read or write.
+   The browser remembers no folder. Open accepts any folder that passes the proof,
+   the data class check and the full history verification. Creating or restoring
+   into a new empty folder asks you to confirm the folder is new and empty.
 3. **One active device.** The existing best-effort session marker: an active
    claim refuses another device; a conclusively expired one is reclaimed
    through normal Open without publishing the abandoned draft. There is no
