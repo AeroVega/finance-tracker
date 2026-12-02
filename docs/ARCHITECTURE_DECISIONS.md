@@ -158,10 +158,13 @@ Compression is the main lever: about 11 times. The record encoding saves a furth
 
 ### Open questions for the design
 
+The owner left these open on 2026-12-01. Owner decisions are marked; the others are engineering choices for the design document.
+
+
 - **Record shape.** Store each source row once and derive parsed fields on load. Omit empty fields. Hypothesis: 200 to 400 bytes per transaction before compression.
-- **Compression.** Browser `CompressionStream` gzip, available in Safari 16.4 and later. The minimum supported Safari version must be checked.
-- **Retention.** Keep the current ledger plus periodic checkpoints instead of every save. Encrypted backups already keep long-term copies.
-- **Audit on Open.** Which history Open must verify, and what a periodic full audit covers.
+- **Compression and minimum Safari (owner decision).** Browser `CompressionStream` gzip needs Safari 16.4 or later (iOS 16.4, March 2023). Open: whether the owner's iPhone and iPad run iOS 16.4 or later, and whether older Safari must still open a lean ledger v1 folder.
+- **Retention (owner decision).** At about 210 bytes per transaction and weekly saves, five years of retained saves is roughly 100 MB. Option A keeps every save, and Open audits only recent saves plus a periodic full audit; no history is deleted. Option B keeps the current ledger plus periodic checkpoints and relies on encrypted backups for long-term copies; it deletes older saved copies, which the project has never done. The agent recommended option A on 2026-12-01.
+- **Audit on Open.** Which history Open must verify, and what a periodic full audit covers. This follows the retention decision and changes the full-snapshot v1 rule that Open audits the complete ancestry.
 - **Limits.** Derive each limit from a measurement, such as iPhone Safari parse memory or Drive upload behavior, and record the derivation beside the limit.
 - **Upload method.** The app uploads with `uploadType=multipart`. Check Google's current Drive API documentation for the size guidance on multipart uploads.
 - **Timing.** Whether lean ledger v1 ships before v1.0.0 is an owner decision. At the owner's volume, full-snapshot v1 holds about three years.
