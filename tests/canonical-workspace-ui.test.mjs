@@ -26,7 +26,7 @@ const recipe = await createSyntheticFinancialYear();
 const positionRecipe = await createSyntheticFinancialPosition();
 const text = element => [element.textContent, ...element.children.map(text)].join(' ');
 
-async function workspacePage({ledger = recipe.ledger} = {}) {
+async function workspacePage({ledger = recipe.ledger, overrides = {}} = {}) {
   const state = {connects:[],writes:0,snapshotReads:0,releases:0,recovers:0,connectionError:null,saveGate:null,readbackGate:null,
     loseResponse:false,failSave:false,releaseVerified:true,snapshotError:false,recoveryGate:null};
   let storage, session, browserNavigator, lifecycle, http;
@@ -110,7 +110,7 @@ async function workspacePage({ledger = recipe.ledger} = {}) {
         if (options.pageSize === 4) state.homeReads = (state.homeReads || 0) + 1;
         return reader.view(options);
       }};
-    },getWorkspaceActivity,getEffectiveActivities,exactSignedDecimal,isCalendarDate,buildFinancialPosition,buildAccountMonthCoverage,planCashBalanceBackfill,createSyntheticFinancialPosition,createSyntheticFinancialYear,googleStartupMessage,TypeError},
+    },getWorkspaceActivity,getEffectiveActivities,exactSignedDecimal,isCalendarDate,buildFinancialPosition,buildAccountMonthCoverage,planCashBalanceBackfill,createSyntheticFinancialPosition,createSyntheticFinancialYear,googleStartupMessage,TypeError,...overrides},
   {htmlPath:'index.html',scriptPath:'js/canonical-workspace.mjs',timers});
   browserNavigator = page.navigator;
   return {...page,state,get manifest(){return lifecycle.engine.verifiedManifest;},storage,get lifecycle(){return lifecycle;},modelSession:session,timeouts,flushSearch,
@@ -2713,4 +2713,54 @@ test('the balance check shows each check, and a gap can be declared as days with
   await h.click('draft-undo');
   assert.equal(h.get('balance-check-summary').textContent, '1 of 2 checks match');
   assert.equal(h.state.writes, 0);
+});
+
+test('an empty database names its first steps on every tab until the first import', async () => {
+  const {createLedger} = await import('../js/canonical-import.mjs');
+  const empty = createLedger({now:'2026-12-01T00:00:00.000Z', idFactory:() => 'f00d0004-0000-4000-8000-000000000001'});
+  const h = await workspacePage({ledger:empty}); await h.click('open-ledger');
+  // Home: the checklist, and no currency or "no issues" reason for an empty database.
+  assert.equal(h.get('first-run').hidden, false);
+  assert.deepEqual([h.get('first-run-account').dataset.done, h.get('first-run-import').dataset.done], ['false', 'false']);
+  assert.match(text(h.get('summary-empty')), /No accounts yet/);
+  assert.equal(h.get('summary-cards').hidden, true);
+  assert.match(text(h.get('category-legend')), /No accounts yet/);
+  assert.doesNotMatch(text(h.get('category-legend')), /currencies/);
+  assert.equal(h.get('home-quality-link-text').textContent, 'Data quality: no accounts yet');
+  assert.match(h.get('quality-meta').textContent, /No accounts yet, so nothing is checked/);
+  assert.match(text(h.get('insights-withheld')), /Insights need an account with imported transactions/);
+  assert.doesNotMatch(text(h.get('insights-withheld')), /more than one/);
+  // Activity points to Import; Import points to Accounts; Accounts opens its form.
+  await h.navigate('#transactions');
+  assert.equal(h.get('empty-state').textContent, 'No transactions yet. Choose Import to add a CSV file from your bank.');
+  const importNote = () => h.get('provider-import-workflow').children.find(child => /no accounts yet/.test(child.textContent));
+  assert.equal(importNote().hidden, false);
+  assert.equal(h.get('add-account').open, true);
+  h.get('add-account').open = false;
+  await h.navigate('#add-account'); await new Promise(setImmediate);
+  assert.equal(h.get('add-account').open, true);
+  assert.equal(h.observed.focused, h.get('new-account-name'));
+  h.get('new-account-name').value = 'Invented first checking'; await h.get('new-account-name').emit('input');
+  h.get('new-account-currency').value = 'USD'; await h.get('new-account-currency').emit('input');
+  await h.click('stage-account');
+  assert.equal(h.modelSession.ledger.accounts.length, 1);
+  assert.deepEqual([h.get('first-run-account').dataset.done, h.get('first-run-import').dataset.done], ['true', 'false']);
+  assert.equal(h.get('first-run').hidden, false, 'the checklist stays until the first import');
+  assert.equal(importNote().hidden, true);
+});
+
+test('a database with imports shows no first-run checklist', async () => {
+  const h = await workspacePage(); await h.click('open-ledger');
+  assert.equal(h.get('first-run').hidden, true);
+});
+
+test('Insights and Data quality say they failed, not that nothing is open', async () => {
+  const fail = () => { throw Object.assign(new Error('Invented calculation failure'), {code:'invalid-canonical-ledger'}); };
+  const h = await workspacePage({overrides:{buildInsights:fail, buildDataQuality:fail}}); await h.click('open-ledger');
+  assert.match(h.get('insights-meta').textContent, /Insights could not be calculated/);
+  assert.match(text(h.get('home-insights-body')), /Insights could not be calculated/);
+  assert.match(h.get('quality-meta').textContent, /Data quality could not be checked/);
+  assert.match(text(h.get('home-net-worth-body')), /Net worth could not be calculated/);
+  // The open still succeeds; the report stays under Recent problems.
+  assert.ok(text(h.get('recent-problems')).length > 0);
 });

@@ -12,7 +12,7 @@ const EFFECTS = {
 };
 
 export function mountDataQuality({$, node, money, monthLabel, dateLabel, onOpenAccount, onImport}) {
-  let result = null;
+  let result = null, failed = false;
 
   function problem(issue) {
     if (issue.kind === 'balance') {
@@ -39,7 +39,7 @@ export function mountDataQuality({$, node, money, monthLabel, dateLabel, onOpenA
   function drawNetWorth() {
     const body = $('home-net-worth-body');
     body.replaceChildren();
-    if (!result) { body.append(node('p', 'Open a ledger to see net worth.', 'block-meta')); return; }
+    if (!result) { body.append(node('p', failed ? 'Net worth could not be calculated. Your records are unchanged.' : 'Open a ledger to see net worth.', 'block-meta')); return; }
     if (result.empty) { body.append(node('p', 'No accounts yet. Net worth is unavailable, not $0.', 'block-meta')); return; }
     for (const item of result.netWorth) {
       const figure = node('article', undefined, 'metric-card');
@@ -68,13 +68,14 @@ export function mountDataQuality({$, node, money, monthLabel, dateLabel, onOpenA
   }
   function drawAttention() {
     const count = result?.issues.length ?? 0;
-    $('home-quality-link-text').textContent = !result ? 'Data quality' : count ? `Data quality: ${count} ${count === 1 ? 'issue' : 'issues'}` : 'Data quality: no issues';
+    $('home-quality-link-text').textContent = !result ? 'Data quality' : result.empty ? 'Data quality: no accounts yet' : count ? `Data quality: ${count} ${count === 1 ? 'issue' : 'issues'}` : 'Data quality: no issues';
   }
   function drawPage() {
     const list = $('quality-list');
     list.replaceChildren();
-    if (!result) { $('quality-meta').textContent = 'Open a ledger to check data quality.'; return; }
-    $('quality-meta').textContent = result.issues.length
+    if (!result) { $('quality-meta').textContent = failed ? 'Data quality could not be checked. Your records are unchanged. More, Recovery and diagnostics, lists the report under Recent problems.' : 'Open a ledger to check data quality.'; return; }
+    $('quality-meta').textContent = result.empty ? 'No accounts yet, so nothing is checked. Add an account and import a file, and this page lists stale balances, stale imports and coverage gaps.'
+      : result.issues.length
       ? `${result.issues.length} ${result.issues.length === 1 ? 'issue' : 'issues'} across accounts, as of ${dateLabel(result.asOf)}. A balance or import is stale after 35 days.`
       : `No stale balances, stale imports, coverage gaps or months that need a fix, as of ${dateLabel(result.asOf)}. This is not proof that every transaction is present.`;
     for (const kind of Object.keys(KIND_TITLES)) {
@@ -95,6 +96,7 @@ export function mountDataQuality({$, node, money, monthLabel, dateLabel, onOpenA
   }
   return {
     render(next) { result = next; drawNetWorth(); drawAttention(); drawPage(); },
-    clear() { result = null; drawNetWorth(); drawAttention(); drawPage(); },
+    /** Forget the result; `failed` says it could not be calculated for the open ledger. */
+    clear({failed: didFail = false} = {}) { result = null; failed = didFail; drawNetWorth(); drawAttention(); drawPage(); },
   };
 }

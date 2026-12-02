@@ -92,6 +92,13 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
     const accountName = view.scope.accountId ? view.accounts.find(a => a.accountId === view.scope.accountId)?.displayName : 'All accounts';
     if (!report.currency) {
       $('summary-scope').textContent = `${periodTitle(report.period)} · ${accountName}`;
+      // With no account there is nothing to total; say so instead of a currency reason.
+      if (!view.accounts.length) {
+        cards.hidden = true; empty.hidden = false;
+        const message = node('p', undefined, 'period-empty-copy');
+        message.append(node('strong', 'No accounts yet.'), node('span', ' Add an account, then import a CSV from your bank. Totals stay unavailable, not $0, until then.'));
+        empty.append(message); return;
+      }
       drawCurrencyFallback(view); return;
     }
     const {summary, comparison, kind} = report;
@@ -247,7 +254,7 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
     legend.replaceChildren(); $('category-readout').replaceChildren();
     if (!report.currency) {
       wrap.hidden = true; $('categories-meta').textContent = '';
-      legend.append(node('li', 'Choose one account to see categories. Different currencies are not combined.', 'quiet-placeholder'));
+      legend.append(node('li', current?.accounts.length ? 'Choose one account to see categories. Different currencies are not combined.' : 'No accounts yet. Categories appear after your first import.', 'quiet-placeholder'));
       return;
     }
     const {rows, refunds, whole} = categoryRows();

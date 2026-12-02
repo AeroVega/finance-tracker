@@ -112,6 +112,15 @@
 
         <div id="overview-loaded" class="home" hidden>
           <div class="home-main">
+            <section id="first-run" class="home-block first-run" hidden aria-labelledby="first-run-heading">
+              <h2 id="first-run-heading">Start here</h2>
+              <p class="block-meta">This database has no imported transactions yet.</p>
+              <ol class="first-run-steps">
+                <li id="first-run-account"><a href="#add-account">Add an account</a> for each bank account or card you track. Do not enter account numbers.<span class="visually-hidden" data-done-text> Done.</span></li>
+                <li id="first-run-import"><a href="#import">Import a CSV file</a> exported from Wells Fargo, SoFi or Fidelity.<span class="visually-hidden" data-done-text> Done.</span></li>
+                <li>Review what needs a decision, then choose <strong>Save changes</strong> to keep it in your folder.</li>
+              </ol>
+            </section>
             <section class="home-block home-summary" aria-labelledby="summary-heading">
               <div class="block-head"><h2 id="summary-heading">Money in and out</h2><p id="summary-scope" class="block-meta">No ledger loaded</p></div>
               <div id="summary-empty" class="period-empty" hidden></div>
@@ -421,7 +430,7 @@
             </details>
             <div id="position-accounts" class="account-groups"></div>
             <p class="coverage-key" aria-hidden="true"><span><i data-state="reconciled"></i>Checked</span><span><i data-state="imported"></i>Not checked</span><span><i data-state="provisional"></i>Estimated</span><span><i data-state="declared"></i>No transactions</span><span><i data-state="none"></i>No data</span><span><i data-state="needs-fix"></i>Needs a fix</span></p>
-            <details class="disclosure manage-accounts"><summary>Add an account</summary>
+            <details id="add-account" class="disclosure manage-accounts"><summary>Add an account</summary>
               <form id="account-form" class="position-form">
                 <p>Do not enter account numbers. This adds an account without connecting to an institution. Invented account names only in synthetic copies.</p>
                 <label for="new-account-name">Display name<input id="new-account-name" type="text" maxlength="200" disabled></label>

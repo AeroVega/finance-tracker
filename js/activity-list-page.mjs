@@ -93,7 +93,9 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
     }
     if (quickOpen && !view.rows.some(row => row.activityId === quickOpen)) quickOpen = null;
     $('empty-state').hidden = view.filteredCount > 0;
-    if (!view.filteredCount) $('empty-state').textContent = filtered
+    if (!view.filteredCount) $('empty-state').textContent = !session.ledger.activities.length
+      ? 'No transactions yet. Choose Import to add a CSV file from your bank.'
+      : filtered
       ? 'No activities match these filters. Remove a filter or clear the search to see more.'
       : 'No activities match this selection. Change the account, month or search to see other records.';
     $('transaction-table-wrap').hidden = !view.filteredCount;

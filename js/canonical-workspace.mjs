@@ -60,6 +60,11 @@ const pages = createWorkspacePages({document, window, onAlias: name => {
     if (investment) selectAccount(investment.accountId);
     return;
   }
+  if (name === 'add-account') {
+    $('add-account').open = true;
+    Promise.resolve().then(() => { if (!$('new-account-name').disabled) $('new-account-name').focus(); });
+    return;
+  }
   // #review is the Needs review view of Activity. Apply it once the controller is ready.
   $('review-only').checked = true;
   Promise.resolve().then(() => { if (session?.ledger && !busy) { activityList.firstPage(); render(); } });
@@ -131,9 +136,9 @@ const homeDashboard = mountHomeDashboard({document, $, node, money, monthLabel, 
     if (insightsKey?.[0] === ledger && insightsKey[1] === today) return;
     insightsKey = key;
     try { insightsPage?.render(buildInsights({ledger, history, view, reader, today, checkedMonth})); }
-    catch (error) { insightsPage?.clear(); announce(showDiagnostic(error, {surface:'workspace', target:$('action-status'), page:pages.current}), 'error'); }
+    catch (error) { insightsPage?.clear({failed:true}); announce(showDiagnostic(error, {surface:'workspace', target:$('action-status'), page:pages.current}), 'error'); }
     try { qualityPage?.render(buildDataQuality(ledger, {today})); }
-    catch (error) { qualityPage?.clear(); announce(showDiagnostic(error, {surface:'workspace', target:$('action-status'), page:pages.current}), 'error'); }
+    catch (error) { qualityPage?.clear({failed:true}); announce(showDiagnostic(error, {surface:'workspace', target:$('action-status'), page:pages.current}), 'error'); }
   }});
 $('period-month').addEventListener('click', () => {
   const period = $('month-filter').value, today = currentMonth();
@@ -541,6 +546,13 @@ function clearLoadedWorkspace() {
   $('account-title').textContent = 'No account selected';
   pages.setAccountAvailable(false);
 }
+// The first-run steps, from an empty database to a first import. Hidden once both exist.
+function renderFirstRun() {
+  const {accounts, imports} = session.ledger;
+  $('first-run').hidden = accounts.length > 0 && imports.length > 0;
+  $('first-run-account').dataset.done = String(accounts.length > 0);
+  $('first-run-import').dataset.done = String(imports.length > 0);
+}
 function render({ reset = false } = {}) {
   activityList.cancelSearch();
   if (!session.ledger) return;
@@ -576,6 +588,7 @@ function render({ reset = false } = {}) {
     homeView = viewReader.view({accountId:view.scope.accountId, month:view.scope.month, pageSize:4});
   }
   homeDashboard.refresh(session.ledger, viewReader, view);
+  renderFirstRun();
   planningPage?.refresh(session.ledger, viewReader, view);
   categoriesPage.render();
   rulesPage.render();
@@ -721,6 +734,8 @@ function renderPosition() {
     selectedCoverageMonth = null;
   }
   pages.setAccountAvailable(selectedAccountId !== null);
+  // With no account yet, the only next step on this page is adding one.
+  if (!session.ledger.accounts.length) $('add-account').open = true;
   const options = session.ledger.accounts.map(account => [account.accountId, account.displayName]);
   addOptions($('balance-account'), options, $('balance-account').value || selectedAccountId || '', 'Choose account');
   addOptions($('reconcile-account'), session.ledger.accounts.filter(account => STATEMENT_TYPES.includes(account.accountType)).map(account => [account.accountId, account.displayName]), $('reconcile-account').value, 'Choose account');
@@ -1177,7 +1192,7 @@ providerImportWorkflow = mountProviderImportWorkflow({
   canStage: () => !busy && session.canEdit(),
   getUnavailableReason: () => {
     if (busy || session.busy) return 'Wait for the current workspace or storage action to finish.';
-    if (!session.ledger) return 'Open or create a synthetic ledger before importing.';
+    if (!session.ledger) return 'Open or create a folder before importing.';
     if (navigator.onLine === false) return 'Reconnect before changing a saved ledger.';
     if (session.needsReopen) return 'Reopen the saved ledger before importing another file.';
     if (session.unverified) return 'Verify or recover the saved ledger before importing.';
