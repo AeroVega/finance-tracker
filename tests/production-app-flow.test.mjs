@@ -231,7 +231,7 @@ test('a backup header selects the class only after it decodes, and a restore ref
  }finally{await h.close();}
 });
 
-test('wrong, shared, unverifiable or undesignated folders and canceled authorization change nothing',async()=>{
+test('shared, unverifiable or undesignated folders and canceled authorization change nothing',async()=>{
  const h=await setup();const a=h.folder('a','invented private ledger'),b=h.folder('b','invented other private'),shared=h.folder('c','invented shared',{shared:true}),broken=h.folder('d','invented broken',{proofStatus:500});
  try{
   await createPrivate(h,a);
@@ -240,7 +240,7 @@ test('wrong, shared, unverifiable or undesignated folders and canceled authoriza
   for(const [http,code] of [[shared,'private-folder-proof-failed'],[broken,'private-folder-proof-failed']]){
    h.pick(http);await assert.rejects(h.session.open(),{code:'private-folder-proof-failed'});
   }
-  // Canceled authorization, Picker cancellation and a declined designation.
+  // Canceled authorization, Picker cancellation and an Open that asks nothing.
   h.pick(a);h.oauth('access_denied');await assert.rejects(h.session.open(),{code:'authorization-cancelled'});h.oauth(null);
   h.picker('cancel');await assert.rejects(h.session.open());h.picker(null);
   for(const value of [h.storage.lifecycle===lifecycle,h.session.ledger.accounts.length===draft.accounts.length,h.session.dirty])assert.equal(value,true);
@@ -342,8 +342,10 @@ test('encrypted private backup restores to a fresh empty folder, verifies indepe
   // Restore never writes the source: only its session marker changed hands.
   assert.deepEqual(manifestOf(a),sourceManifest);
   assert.deepEqual(a.requests.slice(sourceStart).filter(row=>row.method!=='GET'&&row.kind!=='session-marker'),[]);
-  h.pick(a);await h.session.open();assert.deepEqual(h.session.ledger,source);await h.session.release();
-  h.pick(b);await h.session.open();assert.deepEqual(h.session.ledger,source);
+  // Open re-designates the chosen folder: the fingerprint moves to a, then back to b.
+  const pinsAtB=new Map(h.pins);
+  h.pick(a);await h.session.open();assert.deepEqual(h.session.ledger,source);assert.notDeepEqual(h.pins,pinsAtB);await h.session.release();
+  h.pick(b);await h.session.open();assert.deepEqual(h.session.ledger,source);assert.deepEqual(h.pins,pinsAtB);
  }finally{await h.close();}
 });
 
