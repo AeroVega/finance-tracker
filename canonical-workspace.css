@@ -277,11 +277,12 @@ pre { margin: var(--s2) 0 0; padding: var(--s4); max-width: 100%; max-height: 32
 .metric-value { color: var(--text); font-size: var(--fs-figure); font-weight: 650; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; }
 .metric-note { color: var(--muted); font-size: var(--fs-xs); }
 .metric-card[data-state] .metric-note { color: var(--text-2); }
-/* A month with nothing recorded says so in place of the figures. */
+/* Start here: the first steps in an empty database. */
 .first-run { display: grid; gap: var(--s3); padding: var(--s5); border-radius: var(--radius); background: var(--surface); }
 .first-run-steps { display: grid; gap: var(--s3); margin: 0; padding-left: 1.4em; color: var(--text-2); }
 .first-run-steps li[data-done="true"] { color: var(--muted); text-decoration: line-through; }
 .first-run-steps li:not([data-done="true"]) [data-done-text] { display: none; }
+/* A month with nothing recorded says so in place of the figures. */
 .period-empty { display: grid; justify-items: start; gap: var(--s4); padding: var(--s5) 0; border-block: 1px solid var(--line); }
 .period-empty-copy { max-width: 46ch; color: var(--text-2); font-size: var(--fs-sm); }
 .period-empty-copy strong { display: block; text-wrap: balance; margin-bottom: var(--s1); color: var(--text); font-size: var(--fs-lg); font-weight: 650; }
