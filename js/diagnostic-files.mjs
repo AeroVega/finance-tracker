@@ -59,6 +59,7 @@ export const DIAGNOSTIC_FILES = Object.freeze([
   "js/import-reconciliation.mjs",
   "js/insights.mjs",
   "js/insights-page.mjs",
+  "js/lean-ledger-codec.mjs",
   "js/more-drawer.mjs",
   "js/planning-contract.mjs",
   "js/planning-page.mjs",

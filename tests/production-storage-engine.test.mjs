@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {createFullSnapshotStorage,inspectManifest} from '../js/full-snapshot-storage.mjs';
+import {STORAGE_FORMAT,LEAN} from './helpers/storage-format.mjs';
 import {RELEASE_PROFILE} from '../js/release-profile.mjs';
 import {encodeFullSnapshotBackup,decodeFullSnapshotBackup} from '../js/full-snapshot-backup.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
 import {replayFixture} from './helpers/ledger-replay-fixtures.mjs';
 
-const options={cryptoImpl:webcrypto,password:'invented-archive-password',dataClass:'production'};
+const options={cryptoImpl:webcrypto,password:'invented-archive-password',dataClass:'production',format:STORAGE_FORMAT};
 const fixture=()=>replayFixture(1).ledger;
 const prospective=({syntheticOnly,...ledger})=>({...ledger,version:3,dataClass:'production'});
 // The production engine is the same native engine with class-bound headers.
@@ -15,7 +16,7 @@ const prospective=({syntheticOnly,...ledger})=>({...ledger,version:3,dataClass:'
 // A test-only release profile stands in for a future approved release.
 const LOCKED_RELEASE=Object.freeze({dataClasses:Object.freeze(['synthetic'])});
 const TEST_RELEASE=Object.freeze({dataClasses:Object.freeze(['synthetic','production'])});
-const engine=(http,dataClass,release=TEST_RELEASE)=>createFullSnapshotStorage({folderId:http.folderId,accessToken:()=> 'invented-test-token',
+const engine=(http,dataClass,release=TEST_RELEASE)=>createFullSnapshotStorage({folderId:http.folderId,format:STORAGE_FORMAT,accessToken:()=> 'invented-test-token',
  fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},dataClass,release});
 const connect=async http=>engine(http,'production');
 
@@ -46,13 +47,13 @@ test('native simulator recovers a durably pending v2 publication and independent
   assert.equal(pending.pending.base.dataClass,'production');
   assert.equal(pending.pending.base.revision,'0');
   const commit=http.json(pending.head.fileId);
-  assert.equal(commit.version,2);
-  assert.equal(commit.profile,'canonical-ledger-production-v3');
+  assert.equal(commit.version,LEAN?1:2);
+  assert.equal(commit.profile,LEAN?'lean-ledger-v1-production':'canonical-ledger-production-v3');
   assert.equal(commit.dataClass,'production');
   assert.equal(commit.snapshot.fileId.length>0,true);
   assert.equal(store.verifiedManifest,null);
-  await assert.rejects(inspectManifest(store.adapter,store.manifestFileId),{code:'data-class-mismatch'});
-  assert.equal((await inspectManifest(store.adapter,store.manifestFileId,{dataClass:'production'})).dataClass,'production');
+  await assert.rejects(inspectManifest(store.adapter,store.manifestFileId,{format:STORAGE_FORMAT}),{code:'data-class-mismatch'});
+  assert.equal((await inspectManifest(store.adapter,store.manifestFileId,{dataClass:'production',format:STORAGE_FORMAT})).dataClass,'production');
   http.respond=original;
   assert.deepEqual(await store.recover(),ledger);
   assert.equal(store.verifiedManifest,null);
@@ -72,7 +73,7 @@ test('native invented v2 archive round-trip restores to fresh lineage and the sy
  const sourceHttp=new HttpFullSnapshotDrive(),source=await connect(sourceHttp);
  const destinationHttp=new HttpFullSnapshotDrive(),destination=await connect(destinationHttp);
  const syntheticHttp=new HttpFullSnapshotDrive();
- const synthetic=createFullSnapshotStorage({folderId:syntheticHttp.folderId,accessToken:()=> 'invented-test-token',
+ const synthetic=createFullSnapshotStorage({folderId:syntheticHttp.folderId,format:STORAGE_FORMAT,accessToken:()=> 'invented-test-token',
   fetchImpl:syntheticHttp.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},
   dataClass:'synthetic'});
  const ledger=prospective(fixture());

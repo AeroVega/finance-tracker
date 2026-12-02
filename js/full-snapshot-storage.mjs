@@ -1,4 +1,7 @@
-// Fresh-copy full-snapshot protocol, used by the explicit experimental application route.
+// The verified-snapshot protocol for both storage formats: full-snapshot v1
+// (docs/FULL_SNAPSHOT_STORAGE.md) and lean ledger v1 (docs/LEAN_LEDGER_STORAGE.md).
+// The formats differ only in their names, snapshot encoding, snapshot limit and
+// how much history Open audits. Every check below applies to both.
 import {persistenceDataClass} from './persistence-data-class.mjs';
 import {releasedDataClass} from './release-profile.mjs';
 import {fail,AppError} from './app-error.mjs';
@@ -9,20 +12,44 @@ import {canonicalizeJcs} from './transaction-protocol.mjs';
 import {validateLedger,validateProductionLedger} from './canonical-import.mjs';
 import {assertCanonicalLedgerTransition} from './canonical-history.mjs';
 import {utf8ByteLength} from './utf8-length.mjs';
+import {encodeLeanSnapshot,decodeLeanSnapshot,LEAN_LEDGER_LIMITS} from './lean-ledger-codec.mjs';
 
 export const FULL_SNAPSHOT_LIMITS=Object.freeze({snapshotBytes:8*1024*1024,envelopeBytes:16384,manifestBytes:16384,maxHistory:10000});
 export const FULL_SNAPSHOT_MANIFEST_NAME='finance-tracker-full-snapshot-manifest.json';
-const MANIFEST='finance-tracker-full-snapshot-manifest',ENVELOPE='finance-tracker-full-snapshot-commit',PROFILE='canonical-ledger-full-v1';
-const SYNTHETIC_PROFILE=Object.freeze({
- class:'synthetic',marker:'syntheticOnly',markerValue:true,version:1,commitProfile:PROFILE,validateLedger
+export const LEAN_LEDGER_MANIFEST_NAME='finance-tracker-lean-ledger-manifest.json';
+// Every new folder, including a restore, uses this format. Existing folders keep theirs.
+export const NEW_FOLDER_FORMAT='lean-ledger-v1';
+const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+const bytes=(value,max)=>{const text=canonicalizeJcs(value);if(utf8ByteLength(text)>max)fail('byte-limit');return enc.encode(text);};
+// The manifest's format field and its Drive kind are the same string.
+const FORMATS=Object.freeze({
+ 'full-snapshot-v1':Object.freeze({format:'full-snapshot-v1',manifestName:FULL_SNAPSHOT_MANIFEST_NAME,manifest:'finance-tracker-full-snapshot-manifest',
+  envelope:'finance-tracker-full-snapshot-commit',filePrefix:'ft-full-',snapshotBytes:FULL_SNAPSHOT_LIMITS.snapshotBytes,openAuditRevisions:Infinity,maxHistory:FULL_SNAPSHOT_LIMITS.maxHistory,
+  versions:{synthetic:1,production:2},commitProfiles:{synthetic:'canonical-ledger-full-v1',production:'canonical-ledger-production-v3'},
+  encode:async input=>{const raw=bytes(input,FULL_SNAPSHOT_LIMITS.snapshotBytes);return {raw,candidate:JSON.parse(dec.decode(raw))};},
+  decode:async raw=>JSON.parse(dec.decode(raw))}),
+ // Open audits the head and its parent: the newest transition, which is what
+ // a save re-reads after publication and what recovery of a pending save needs.
+ // No operation reads older revisions, so their count bounds no cost. The
+ // history limit only keeps revision numbers small; see docs/LEAN_LEDGER_STORAGE.md#limits.
+ 'lean-ledger-v1':Object.freeze({format:'lean-ledger-v1',manifestName:LEAN_LEDGER_MANIFEST_NAME,manifest:'finance-tracker-lean-ledger-manifest',
+  envelope:'finance-tracker-lean-ledger-commit',filePrefix:'ft-lean-',snapshotBytes:LEAN_LEDGER_LIMITS.storedBytes,openAuditRevisions:2,maxHistory:1e6,
+  versions:{synthetic:1,production:1},commitProfiles:{synthetic:'lean-ledger-v1-synthetic',production:'lean-ledger-v1-production'},
+  encode:async input=>{const {bytes:raw,ledger:candidate}=await encodeLeanSnapshot(input);return {raw,candidate};},
+  decode:decodeLeanSnapshot})
 });
-// Same immutable references, ownership, pending publication and readback as
-// synthetic. Only the class-bound headers and ledger validator differ.
-const PRODUCTION_PROFILE=Object.freeze({
- class:'production',marker:'dataClass',markerValue:'production',version:2,
- commitProfile:'canonical-ledger-production-v3',validateLedger:validateProductionLedger
+export const STORAGE_FORMATS=Object.freeze(Object.keys(FORMATS));
+/** The storage format whose manifest file this is, or null. */
+export const manifestFormatOf=file=>Object.values(FORMATS).find(f=>file?.name===f.manifestName||file?.appProperties?.financeTrackerKind===f.manifest)?.format??null;
+/** Refuses a ledger the new-folder format cannot store, before any folder is touched. */
+export async function assertNewFolderLedgerFits(ledger){await FORMATS[NEW_FOLDER_FORMAT].encode(ledger);}
+// Same immutable references, ownership, pending publication and readback for
+// both classes. Only the class-bound headers and ledger validator differ.
+const CLASSES=Object.freeze({
+ synthetic:{class:'synthetic',marker:'syntheticOnly',markerValue:true,validateLedger},
+ production:{class:'production',marker:'dataClass',markerValue:'production',validateLedger:validateProductionLedger}
 });
-const PROFILES=Object.freeze({synthetic:SYNTHETIC_PROFILE,production:PRODUCTION_PROFILE});
+const formatFor=format=>Object.hasOwn(FORMATS,format)?FORMATS[format]:fail('invalid-engine-config');
 // Read concurrency bounds. Closing checks read witness metadata in groups of
 // WITNESS_READS. A history audit holds at most SNAPSHOT_READS snapshots, read
 // or in flight, which bounds its memory to a few snapshots.
@@ -30,8 +57,10 @@ const WITNESS_READS=8,SNAPSHOT_READS=2;
 // Settle every started request before judging any result, so no read outlives
 // the operation that issued it. The first rejection in argument order wins.
 const settled=async promises=>{const results=await Promise.allSettled(promises),failed=results.find(r=>r.status==='rejected');if(failed)throw failed.reason;return results.map(r=>r.value);};
-const profileFor=dataClass=>Object.hasOwn(PROFILES,dataClass)?PROFILES[dataClass]:fail('invalid-engine-config');
-const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+const profileFor=(dataClass,format='full-snapshot-v1')=>{
+ if(!Object.hasOwn(CLASSES,dataClass))fail('invalid-engine-config');const f=formatFor(format);
+ return Object.freeze({...CLASSES[dataClass],...f,version:f.versions[dataClass],commitProfile:f.commitProfiles[dataClass]});
+};
 const clone=x=>structuredClone(x),same=(a,b)=>canonicalizeJcs(a)===canonicalizeJcs(b);
 const metadataFields=['id','name','mimeType','parents','appProperties','size','version','trashed'];
 const sameExceptVersion=(a,b)=>{const {version:av,...aa}=a,{version:bv,...bb}=b;return same(aa,bb);};
@@ -41,14 +70,13 @@ const fields=(x,names)=>{if(!x||Object.getPrototypeOf(x)!==Object.prototype||Obj
 const id=x=>{if(typeof x!=='string'||!x.length||x.length>256)fail('invalid-identity');return x;};
 const hash=x=>{if(typeof x!=='string'||!(/^[a-f0-9]{64}$/).test(x))fail('invalid-hash');return x;};
 const revision=x=>{if(typeof x!=='string'||!(/^(0|[1-9][0-9]*)$/).test(x)||x.length>16)fail('invalid-count');return BigInt(x);};
-const bytes=(value,max)=>{const text=canonicalizeJcs(value);if(utf8ByteLength(text)>max)fail('byte-limit');return enc.encode(text);};
 const reference=(r,max)=>{fields(r,['fileId','sha256','byteLength']);id(r.fileId);hash(r.sha256);if(!Number.isSafeInteger(r.byteLength)||r.byteLength<1||r.byteLength>max)fail('byte-limit');return r;};
-const clean=(profile,databaseId,copyId,rev,head)=>({format:MANIFEST,version:profile.version,[profile.marker]:profile.markerValue,databaseId,copyId,revision:rev,head,pending:null});
-function manifest(m,allowPending=true,profile=SYNTHETIC_PROFILE){
+const clean=(profile,databaseId,copyId,rev,head)=>({format:profile.manifest,version:profile.version,[profile.marker]:profile.markerValue,databaseId,copyId,revision:rev,head,pending:null});
+function manifest(m,allowPending,profile){
  // A recognized header of the other class is refused as such, before shape.
  const declared=persistenceDataClass('manifest',m);if(declared&&declared!==profile.class)fail('data-class-mismatch');
  fields(m,['format','version',profile.marker,'databaseId','copyId','revision','head','pending']);
- if(persistenceDataClass('manifest',m)!==profile.class)fail('unsupported-canonical-layout');
+ if(m.format!==profile.manifest||persistenceDataClass('manifest',m)!==profile.class)fail('unsupported-canonical-layout');
  id(m.databaseId);id(m.copyId);const n=revision(m.revision);
  if((n===0n)!==(m.head===null))fail('history-mismatch');if(m.head)reference(m.head,FULL_SNAPSHOT_LIMITS.envelopeBytes);
  if(m.pending!==null){if(!allowPending)fail('recovery-required');fields(m.pending,['state','base']);if(m.pending.state!=='published')fail('invalid-shape');manifest(m.pending.base,false,profile);const b=m.pending.base;if(b.databaseId!==m.databaseId||b.copyId!==m.copyId||revision(b.revision)+1n!==n)fail('history-mismatch');}
@@ -57,11 +85,11 @@ function manifest(m,allowPending=true,profile=SYNTHETIC_PROFILE){
 // A bounded read-only admission receipt. It is checked again under ownership
 // and is never used as a save baseline or claim of provider atomicity.
 const hasExactParent=(value,folderId)=>Array.isArray(value.parents)&&value.parents.length===1&&value.parents[0]===folderId;
-export async function inspectManifest(adapter,fileId,{dataClass='synthetic'}={}){
- const profile=profileFor(dataClass),folderId=id(adapter.folderId);
+export async function inspectManifest(adapter,fileId,{dataClass='synthetic',format='full-snapshot-v1'}={}){
+ const profile=profileFor(dataClass,format),folderId=id(adapter.folderId);
  const checkMetadata=m=>{
-  if(m?.id!==fileId||m.name!==FULL_SNAPSHOT_MANIFEST_NAME||m.trashed!==false||
-    m.appProperties?.financeTrackerKind!==MANIFEST||!hasExactParent(m,folderId)||
+  if(m?.id!==fileId||m.name!==profile.manifestName||m.trashed!==false||
+    m.appProperties?.financeTrackerKind!==profile.manifest||!hasExactParent(m,folderId)||
     typeof m.version!=='string'||!/^[1-9][0-9]*$/.test(m.version)||
     typeof m.size!=='string'||!(/^[1-9][0-9]*$/).test(m.size))fail('manifest-metadata-mismatch');
  };
@@ -84,14 +112,15 @@ export async function inspectManifest(adapter,fileId,{dataClass='synthetic'}={})
  }
  let value;
  try{value=JSON.parse(dec.decode(raw));}catch(cause){fail('invalid-json',{cause});}
- return Object.freeze({folderId,fileId,dataClass,canonical:canonicalizeJcs(manifest(value,true,profile))});
+ return Object.freeze({folderId,fileId,dataClass,format,canonical:canonicalizeJcs(manifest(value,true,profile))});
 }
 function envelope(e,m,ref,profile){
- fields(e,['format','version','databaseId','copyId','revision','transactionId','parent','previousManifestHash','snapshot','profile',...(profile===PRODUCTION_PROFILE?['dataClass']:[])]);
- if(e.format!==ENVELOPE||e.version!==profile.version||e.profile!==profile.commitProfile||
-  (profile===PRODUCTION_PROFILE&&e.dataClass!==profile.markerValue))fail('unsupported-canonical-profile');
+ const production=profile.class==='production';
+ fields(e,['format','version','databaseId','copyId','revision','transactionId','parent','previousManifestHash','snapshot','profile',...(production?['dataClass']:[])]);
+ if(e.format!==profile.envelope||e.version!==profile.version||e.profile!==profile.commitProfile||
+  (production&&e.dataClass!==profile.markerValue))fail('unsupported-canonical-profile');
  if(e.databaseId!==m.databaseId||e.copyId!==m.copyId||e.revision!==m.revision||revision(e.revision)===0n)fail('history-mismatch');
- id(e.transactionId);hash(e.previousManifestHash);reference(e.snapshot,FULL_SNAPSHOT_LIMITS.snapshotBytes);
+ id(e.transactionId);hash(e.previousManifestHash);reference(e.snapshot,profile.snapshotBytes);
  if((revision(e.revision)===1n)!==(e.parent===null))fail('history-mismatch');if(e.parent)reference(e.parent,FULL_SNAPSHOT_LIMITS.envelopeBytes);
  if(e.snapshot.fileId===ref.fileId)fail('invalid-plan');return e;
 }
@@ -99,8 +128,8 @@ function envelope(e,m,ref,profile){
 // The data class is fixed per engine. Every constructor applies the release
 // gate, so a synthetic-only build cannot build a production engine here either.
 export function createFullSnapshotStorage({folderId,accessToken,fetchImpl=globalThis.fetch,cryptoImpl=globalThis.crypto,
- setIntervalImpl=globalThis.setInterval,clearIntervalImpl=globalThis.clearInterval,visibilityDelayMs=500,dataClass='synthetic',release}={}) {
- return new FullSnapshotStorage({folderId,accessToken,fetchImpl,cryptoImpl,setIntervalImpl,clearIntervalImpl,visibilityDelayMs},profileFor(releasedDataClass(dataClass,release)));
+ setIntervalImpl=globalThis.setInterval,clearIntervalImpl=globalThis.clearInterval,visibilityDelayMs=500,dataClass='synthetic',format='full-snapshot-v1',release}={}) {
+ return new FullSnapshotStorage({folderId,accessToken,fetchImpl,cryptoImpl,setIntervalImpl,clearIntervalImpl,visibilityDelayMs},profileFor(releasedDataClass(dataClass,release),format));
 }
 class FullSnapshotStorage {
 #profile;
@@ -110,10 +139,11 @@ class FullSnapshotStorage {
   Object.defineProperty(this,'folderId',{value:id(folderId),enumerable:true});this.crypto=cryptoImpl;this.setIntervalImpl=setIntervalImpl;this.clearIntervalImpl=clearIntervalImpl;
   this.coordinator=new SessionCoordinator({adapter:createDriveSessionAdapter({folderId,accessToken,fetchImpl,cryptoImpl})});
   this.adapter=new GoogleDriveTransactionAdapter({folderId,accessToken,fetchImpl,cryptoImpl,visibilityDelayMs,visibilityMaxDelayMs:visibilityDelayMs,
-   responseLimits:{'snapshot-object':FULL_SNAPSHOT_LIMITS.snapshotBytes,'commit-record':FULL_SNAPSHOT_LIMITS.envelopeBytes,'stored-object':FULL_SNAPSHOT_LIMITS.manifestBytes,manifest:FULL_SNAPSHOT_LIMITS.manifestBytes},
+   responseLimits:{'snapshot-object':profile.snapshotBytes,'commit-record':FULL_SNAPSHOT_LIMITS.envelopeBytes,'stored-object':FULL_SNAPSHOT_LIMITS.manifestBytes,manifest:FULL_SNAPSHOT_LIMITS.manifestBytes},
    captureMutationGuard:()=>this.#capture({write:true}),onExpiredMutation:()=>this.invalidate()});
  }
  get dataClass(){return this.#profile.class;}
+ get format(){return this.#profile.format;}
  get saveAttempt(){return this.#saveAttempt?clone(this.#saveAttempt):null;}
  get manifestFileId(){return this.#manifestId;}
  get recoveryRequired(){return this.#recoveryRequired;}
@@ -144,9 +174,9 @@ class FullSnapshotStorage {
  }
  #metadata(m,fileId,kind,sha,transactionId){
   if(m?.id!==fileId||m.trashed!==false||!m.parents?.includes(this.folderId)||
-    (this.#profile===PRODUCTION_PROFILE&&!hasExactParent(m,this.folderId))||typeof m.version!=='string'||!(/^[1-9][0-9]*$/).test(m.version)||!(/^(0|[1-9][0-9]*)$/).test(m.size))fail('metadata-mismatch');
+    (this.#profile.class==='production'&&!hasExactParent(m,this.folderId))||typeof m.version!=='string'||!(/^[1-9][0-9]*$/).test(m.version)||!(/^(0|[1-9][0-9]*)$/).test(m.size))fail('metadata-mismatch');
   if(kind&&m.appProperties?.financeTrackerKind!==kind)fail('metadata-mismatch');
-  if(sha&&(m.appProperties?.financeTrackerHash!==sha||m.name!=='ft-full-'+sha+'.bin'||m.mimeType!=='application/octet-stream'))fail('metadata-mismatch');
+  if(sha&&(m.appProperties?.financeTrackerHash!==sha||m.name!==this.#profile.filePrefix+sha+'.bin'||m.mimeType!=='application/octet-stream'))fail('metadata-mismatch');
   if(transactionId&&m.appProperties?.financeTrackerTransaction!==transactionId)fail('metadata-mismatch');return m;
  }
  // Drive version includes invisible server-side changes. Never ignore drift:
@@ -154,12 +184,12 @@ class FullSnapshotStorage {
  // byte/attempt budget. All non-version bindings remain exact; authority does
  // not use this exception.
  async #settleImmutable(expected,current,ref,kind,transactionId){
-  const check=this.#capture(),max=kind==='snapshot-object'?FULL_SNAPSHOT_LIMITS.snapshotBytes:FULL_SNAPSHOT_LIMITS.envelopeBytes,signal=this.#context.controller?.signal;
+  const check=this.#capture(),max=kind==='snapshot-object'?this.#profile.snapshotBytes:FULL_SNAPSHOT_LIMITS.envelopeBytes,signal=this.#context.controller?.signal;
   for(let attempt=0;attempt<3;attempt++){
    check();this.#metadata(current,ref.fileId,kind,ref.sha256,transactionId);
    if(same(expected,current))return current;
    if(!sameExceptVersion(expected,current)||BigInt(current.version)<=BigInt(expected.version))metadataChanged(expected,current);
-   if(this.#context.revalidationReads>=8||this.#context.revalidationBytes+ref.byteLength>3*FULL_SNAPSHOT_LIMITS.snapshotBytes)metadataChanged(expected,current,'revalidation-limit');
+   if(this.#context.revalidationReads>=8||this.#context.revalidationBytes+ref.byteLength>3*this.#profile.snapshotBytes)metadataChanged(expected,current,'revalidation-limit');
    this.#context.revalidationBytes+=ref.byteLength;this.#context.revalidationReads++;
    const raw=await this.adapter.readBytes(ref.fileId,{kind,maxBytes:max,signal});check();
    if(raw.length!==ref.byteLength||String(raw.length)!==current.size||await this.#digest(raw)!==ref.sha256)fail('hash-mismatch');check();
@@ -176,13 +206,14 @@ class FullSnapshotStorage {
  // so the opening metadata read overlaps the media read. The closing metadata
  // read starts after both settle and enrolls the witness.
  async #fetch(ref,kind,transactionId){
-  const max=kind==='snapshot-object'?FULL_SNAPSHOT_LIMITS.snapshotBytes:FULL_SNAPSHOT_LIMITS.envelopeBytes;reference(ref,max);
+  const max=kind==='snapshot-object'?this.#profile.snapshotBytes:FULL_SNAPSHOT_LIMITS.envelopeBytes;reference(ref,max);
   const check=this.#capture();check();
   const signal=this.#context.controller?.signal;
   const [opening,raw]=await settled([this.adapter.readMetadata(ref.fileId,{signal}),this.adapter.readBytes(ref.fileId,{kind,maxBytes:max,signal})]);check();
   const before=this.#metadata(opening,ref.fileId,kind,ref.sha256,transactionId);
   if(raw.length!==ref.byteLength||String(raw.length)!==before.size||await this.#digest(raw)!==ref.sha256)fail('hash-mismatch');check();
-  const value=JSON.parse(dec.decode(raw)),closing=(async()=>{
+  const value=kind==='snapshot-object'?await this.#profile.decode(raw):JSON.parse(dec.decode(raw));check();
+  const closing=(async()=>{
    const observed=this.#metadata(await this.adapter.readMetadata(ref.fileId,{signal}),ref.fileId,kind,ref.sha256,transactionId);check();
    const after=await this.#settleImmutable(before,observed,ref,kind,transactionId);check();
    this.#remember(ref,kind,transactionId,after);return after;
@@ -193,12 +224,12 @@ class FullSnapshotStorage {
  async #selected(){
   const check=this.#capture();check();
   const readMetadata=async()=>{
-   const m=this.#metadata(await this.adapter.readMetadata(this.#manifestId),this.#manifestId,MANIFEST);check();
+   const m=this.#metadata(await this.adapter.readMetadata(this.#manifestId),this.#manifestId,this.#profile.manifest);check();
    if(!hasExactParent(m,this.folderId))fail('manifest-metadata-mismatch');
    return m;
   };
   let before=await readMetadata();
-  if(before.name!==FULL_SNAPSHOT_MANIFEST_NAME)fail('manifest-metadata-mismatch');
+  if(before.name!==this.#profile.manifestName)fail('manifest-metadata-mismatch');
   const raw=await this.adapter.readBytes(this.#manifestId,{kind:'manifest',maxBytes:FULL_SNAPSHOT_LIMITS.manifestBytes});check();
   const mismatch=(reason,after)=>{const error=new AppError('manifest-version-mismatch');error.details={reason,fields:changedFields(before,after)};throw error;};
   if(before.size!==String(raw.length))mismatch('content-size-mismatch',before);
@@ -257,17 +288,18 @@ class FullSnapshotStorage {
   if(known){const [{envelope:e},ledger]=await settled([this.#envelope(m),this.#snapshot(known)]);if(!same(e,known))fail('history-mismatch');return {ledger,envelope:e};}
   const {envelope:e}=await this.#envelope(m);return {ledger:await this.#snapshot(e),envelope:e};
  }
- // Walks the envelope chain from the head. The walk moves to the parent once a
- // body is hash-verified; each closing metadata read finishes before the audit
- // returns. Each snapshot read starts when its envelope names it. Transitions
- // are checked newest first, as each snapshot arrives in chain order. Returns
- // the selected ledger and its head envelope.
- async #audit(m){
+ // Walks the envelope chain from the head, at most `depth` revisions. The walk
+ // moves to the parent once a body is hash-verified; each closing metadata read
+ // finishes before the audit returns. Each snapshot read starts when its envelope
+ // names it. Transitions are checked newest first, as each snapshot arrives in
+ // chain order. The first ledger is checked as such only when the walk reaches
+ // it. Returns the selected ledger and its head envelope.
+ async #audit(m,depth=this.#profile.openAuditRevisions){
   const reads=[],tails=[],seen=new Set();let cursor=m,count=0,newer,selected=null,head=null;
   const next=async()=>{const ledger=await reads.shift();if(newer===undefined)selected=ledger;else assertCanonicalLedgerTransition(ledger,newer);newer=ledger;this.#capture()();};
   try{
-   while(cursor.head!==null){
-    if(++count>FULL_SNAPSHOT_LIMITS.maxHistory||seen.has(cursor.head.fileId))fail('history-mismatch');seen.add(cursor.head.fileId);
+   while(cursor.head!==null&&count<depth){
+    if(++count>this.#profile.maxHistory||seen.has(cursor.head.fileId))fail('history-mismatch');seen.add(cursor.head.fileId);
     const {envelope:e,prior}=await this.#envelope(cursor,tails),read=this.#snapshot(e);read.catch(()=>{});reads.push(read);head??=e;
     while(reads.length>=SNAPSHOT_READS)await next();
     cursor=prior;
@@ -275,14 +307,14 @@ class FullSnapshotStorage {
    while(reads.length)await next();
    await settled(tails);
   }catch(error){await Promise.allSettled([...reads,...tails]);throw error;}
-  if(newer!==undefined)assertCanonicalLedgerTransition(null,newer);
+  if(newer!==undefined&&cursor.head===null)assertCanonicalLedgerTransition(null,newer);
   return {ledger:selected,envelope:head};
  }
  // Allocates the file ID and digest before any upload, so a parent can name it.
  async #plan(raw){const check=this.#capture(),fileId=await this.adapter.allocateFileId();check();const sha256=await this.#digest(raw);check();return {fileId,sha256,byteLength:raw.length};}
  async #create(raw,ref,kind,transactionId){
   const check=this.#capture(),{fileId,sha256}=ref;
-  let receipt,dispatched=false;try{receipt=await this.adapter.createImmutable({fileId,name:'ft-full-'+sha256+'.bin',kind,transactionId,content:raw,expectedSha256:sha256,maxBytes:kind==='snapshot-object'?FULL_SNAPSHOT_LIMITS.snapshotBytes:FULL_SNAPSHOT_LIMITS.envelopeBytes,beforeMutation:async()=>{check();dispatched=true;}});check();}
+  let receipt,dispatched=false;try{receipt=await this.adapter.createImmutable({fileId,name:this.#profile.filePrefix+sha256+'.bin',kind,transactionId,content:raw,expectedSha256:sha256,maxBytes:kind==='snapshot-object'?this.#profile.snapshotBytes:FULL_SNAPSHOT_LIMITS.envelopeBytes,beforeMutation:async()=>{check();dispatched=true;}});check();}
   catch(error){if(dispatched){this.#recoveryRequired=true;fail('write-unresolved',{cause:error});}throw error;}
   // Native receipt contains detached bytes from the actual exact-ID GET, not
   // upload bytes or the POST response. Bind it independently, then bracket the
@@ -314,7 +346,7 @@ class FullSnapshotStorage {
  // witness, ownership and the exact manifest again under ownership.
  #earlyAudit(admission,recoverStale){
   const transport=getNativeDriveReadCheck(this.adapter);
-  if(!admission||this.#context||!transport||admission.folderId!==this.folderId||admission.dataClass!==this.#profile.class)return null;
+  if(!admission||this.#context||!transport||admission.folderId!==this.folderId||admission.dataClass!==this.#profile.class||admission.format!==this.#profile.format)return null;
   let m;try{m=manifest(JSON.parse(admission.canonical),true,this.#profile);}catch{return null;}
   if(m.pending&&!recoverStale)return null;
   const context=this.#readContext(transport,new AbortController());this.#context=context;this.#manifestId=admission.fileId;
@@ -341,13 +373,13 @@ class FullSnapshotStorage {
    this.#capture()();
    const [listed,admitted]=await Promise.allSettled(early?[early.listing,early.selected]:[this.adapter.listChildren()]);this.#capture()();
    if(listed.status==='rejected')throw listed.reason;const files=listed.value;
-   const candidates=files.filter(f=>f.name===FULL_SNAPSHOT_MANIFEST_NAME||f.appProperties?.financeTrackerKind===MANIFEST);
+   const candidates=files.filter(f=>f.name===this.#profile.manifestName||f.appProperties?.financeTrackerKind===this.#profile.manifest);
    if(candidates.length>1)fail('ambiguous-manifest');
    if(candidates.length){this.#manifestId=candidates[0].id;if(initialize)fail('new-empty-folder-required');}
    else {
     if(!initialize||files.some(f=>f.appProperties?.financeTrackerSession!=='v1'))fail('new-empty-folder-required');
     this.#manifestId=await this.adapter.allocateFileId();this.#capture()();const m=clean(this.#profile,this.crypto.randomUUID(),this.crypto.randomUUID(),'0',null),raw=bytes(m,FULL_SNAPSHOT_LIMITS.manifestBytes);
-    let dispatched=false;try{await this.adapter.createImmutable({fileId:this.#manifestId,name:FULL_SNAPSHOT_MANIFEST_NAME,kind:MANIFEST,transactionId:this.crypto.randomUUID(),content:raw,expectedSha256:await this.#digest(raw),maxBytes:FULL_SNAPSHOT_LIMITS.manifestBytes,beforeMutation:async()=>{await this.#owned();const latest=await this.adapter.listChildren();this.#capture()();if(latest.some(f=>f.appProperties?.financeTrackerSession!=='v1'))fail('new-empty-folder-required');dispatched=true;}});}
+    let dispatched=false;try{await this.adapter.createImmutable({fileId:this.#manifestId,name:this.#profile.manifestName,kind:this.#profile.manifest,transactionId:this.crypto.randomUUID(),content:raw,expectedSha256:await this.#digest(raw),maxBytes:FULL_SNAPSHOT_LIMITS.manifestBytes,beforeMutation:async()=>{await this.#owned();const latest=await this.adapter.listChildren();this.#capture()();if(latest.some(f=>f.appProperties?.financeTrackerSession!=='v1'))fail('new-empty-folder-required');dispatched=true;}});}
     catch(error){if(dispatched){this.#recoveryRequired=true;fail('write-unresolved',{cause:error});}throw error;}
    }
    let m;if(early&&this.#manifestId===admission.fileId){if(admitted.status==='rejected')throw admitted.reason;m=admitted.value;}else m=await this.#selected();
@@ -375,11 +407,13 @@ class FullSnapshotStorage {
    throw error;
   }
  }
- async open(){return this.#run(async()=>{const m=await this.#selected();if(m.pending)fail('recovery-required');const {ledger,envelope:e}=await this.#audit(m);await this.#close(m);this.#baseline={manifest:clone(m),owner:this.#context.owner,envelope:clone(e)};this.#recoveryRequired=false;return clone(ledger);});}
+ // `full` audits every saved revision instead of the format's Open depth. No
+ // screen uses it for lean ledger v1; it re-reads copies each save already verified.
+ async open({full=false}={}){return this.#run(async()=>{const m=await this.#selected();if(m.pending)fail('recovery-required');const {ledger,envelope:e}=await this.#audit(m,full?Infinity:undefined);await this.#close(m);this.#baseline={manifest:clone(m),owner:this.#context.owner,envelope:clone(e)};this.#recoveryRequired=false;return clone(ledger);});}
  async save(input){
   // Size admission precedes detached byte-buffer allocation and all writes. The
   // serializer may allocate a string; this is not a constant-memory promise.
-  this.#profile.validateLedger(input);const raw=bytes(input,FULL_SNAPSHOT_LIMITS.snapshotBytes),candidate=JSON.parse(dec.decode(raw));
+  this.#profile.validateLedger(input);const {raw,candidate}=await this.#profile.encode(input);
   return this.#run(async()=>{
    this.#saveAttempt=null;
    const baseline=this.#baseline;if(!baseline)fail('verified-base-required');baseline.owner();
@@ -390,14 +424,14 @@ class FullSnapshotStorage {
    // A changed manifest is the conflict, whatever the overlapped base read reports.
    if(selected.status==='rejected')throw selected.reason;const base=selected.value;if(!same(base,baseline.manifest)||base.pending)fail('base-conflict');
    if(read.status==='rejected')throw read.reason;const current=read.value;
-   if(revision(base.revision)>=BigInt(FULL_SNAPSHOT_LIMITS.maxHistory))fail('byte-limit');
+   if(revision(base.revision)>=BigInt(this.#profile.maxHistory))fail('byte-limit');
    assertCanonicalLedgerTransition(current.ledger,candidate);
    // An unchanged ledger is verified and returned. Otherwise the closing check
    // before the first publication covers the base.
    if(same(current.ledger,candidate)){await this.#close(base);return clone(current.ledger);}
    const transactionId=this.crypto.randomUUID(),snapshot=await this.#plan(raw);
-   const value={format:ENVELOPE,version:this.#profile.version,databaseId:base.databaseId,copyId:base.copyId,revision:String(revision(base.revision)+1n),transactionId,parent:base.head,previousManifestHash:await this.#digest(bytes(base,FULL_SNAPSHOT_LIMITS.manifestBytes)),snapshot,profile:this.#profile.commitProfile,
-    ...(this.#profile===PRODUCTION_PROFILE?{dataClass:this.#profile.markerValue}:{})};
+   const value={format:this.#profile.envelope,version:this.#profile.version,databaseId:base.databaseId,copyId:base.copyId,revision:String(revision(base.revision)+1n),transactionId,parent:base.head,previousManifestHash:await this.#digest(bytes(base,FULL_SNAPSHOT_LIMITS.manifestBytes)),snapshot,profile:this.#profile.commitProfile,
+    ...(this.#profile.class==='production'?{dataClass:this.#profile.markerValue}:{})};
    const sealed=bytes(value,FULL_SNAPSHOT_LIMITS.envelopeBytes),head=await this.#plan(sealed);
    const next=clean(this.#profile,base.databaseId,base.copyId,value.revision,head),published={...next,pending:{state:'published',base:clone(base)}};
    manifest(published,true,this.#profile);envelope(value,published,head,this.#profile);this.#capture()();
@@ -419,7 +453,7 @@ class FullSnapshotStorage {
   });
  }
  #assertAdmission(admission,m){
-  if(admission&&(admission.folderId!==this.folderId||admission.fileId!==this.#manifestId||admission.dataClass!==this.#profile.class||
+  if(admission&&(admission.folderId!==this.folderId||admission.fileId!==this.#manifestId||admission.dataClass!==this.#profile.class||admission.format!==this.#profile.format||
     admission.canonical!==canonicalizeJcs(m)))fail('base-conflict');
  }
  async recover({admission}={}){

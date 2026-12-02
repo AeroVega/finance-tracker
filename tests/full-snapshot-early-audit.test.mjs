@@ -3,13 +3,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {createFullSnapshotStorage} from '../js/full-snapshot-storage.mjs';
+import {STORAGE_FORMAT,MANIFEST_KIND} from './helpers/storage-format.mjs';
 import {inspectFullSnapshotFolder} from '../js/full-snapshot-application.mjs';
 import {GoogleDriveTransactionAdapter} from '../js/drive-transaction-engine.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
 import {replayFixture} from './helpers/ledger-replay-fixtures.mjs';
 import {applyFinancialEvent,getEffectiveActivities} from '../js/canonical-import.mjs';
 
-const make=http=>createFullSnapshotStorage({folderId:http.folderId,accessToken:()=> 'invented-test-token',
+const make=http=>createFullSnapshotStorage({folderId:http.folderId,format:STORAGE_FORMAT,accessToken:()=> 'invented-test-token',
  fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{}});
 const admit=http=>inspectFullSnapshotFolder(new GoogleDriveTransactionAdapter({folderId:http.folderId,
  accessToken:()=> 'invented-test-token',fetchImpl:http.fetch}),{requireExisting:true}).then(result=>result.admission);
@@ -66,7 +67,7 @@ test('corruption found by an early audit fails the open as a serial audit does',
  const codes=[];
  for(const early of [true,false]){
   const {http}=await saved(),admission=await admit(http);
-  const id=[...http.files.values()].find(f=>f.metadata.appProperties?.financeTrackerKind==='finance-tracker-full-snapshot-manifest').metadata.id;
+  const id=[...http.files.values()].find(f=>f.metadata.appProperties?.financeTrackerKind===MANIFEST_KIND).metadata.id;
   const head=http.json(http.json(id).head.fileId),file=http.files.get(http.json(head.parent.fileId).snapshot.fileId);
   file.bytes=file.bytes.slice();file.bytes[0]^=1;
   const store=make(http),start=http.requests.length;
@@ -89,7 +90,7 @@ test('a manifest changed after admission is refused and the new claim is release
 
 test('a save whose manifest changed reports base-conflict even when the overlapped base read also fails',async()=>{
  const {http,owner,ledger}=await saved({release:false});
- const manifestFile=[...http.files.values()].find(f=>f.metadata.appProperties?.financeTrackerKind==='finance-tracker-full-snapshot-manifest');
+ const manifestFile=[...http.files.values()].find(f=>f.metadata.appProperties?.financeTrackerKind===MANIFEST_KIND);
  const changed=http.json(manifestFile.metadata.id);changed.copyId='f0110002-0000-4000-8000-000000000001';
  manifestFile.bytes=new TextEncoder().encode(JSON.stringify(changed));
  const head=http.json(http.json(manifestFile.metadata.id).head?.fileId??owner.verifiedManifest.head.fileId);

@@ -177,6 +177,8 @@ const extra = Object.freeze({
   'base-conflict': 'The saved copy changed. Reopen verified records before deciding what to retry.',
   'drive-network-error': 'A storage request failed to reach Google. Keep the folder unchanged and inspect its saved state before retrying any write.',
   'drive-request-failed': 'Google did not complete a storage request. Keep the folder unchanged and copy diagnostics before retrying any write.',
+  'compression-unavailable': 'This browser cannot compress or decompress data, which lean ledger v1 folders need. Use Safari 16.4 or later. Nothing was opened or changed.',
+  'invalid-compressed-data': 'A stored or backed-up ledger could not be decompressed. Keep the folder and backup file unchanged and copy diagnostics.',
   'storage-not-ready': 'Storage is not ready for this action. Keep your draft and follow the connection or recovery controls before continuing.'
 });
 const startup = Object.freeze({
@@ -329,7 +331,7 @@ const codeGroups = {
     unsupported-persisted-event unsupported-synthetic-retention-or-completeness uuid-v4-required
   `,
   lifecycle: `
-    base-conflict catalog-required crypto-unavailable invalid-config invalid-path manifest-unavailable
+    base-conflict catalog-required compression-unavailable crypto-unavailable invalid-compressed-data invalid-config invalid-path manifest-unavailable
     object-integrity-failure object-metadata-mismatch object-not-found paged-required recovery-required
     storage-not-ready synthetic-folder-required private-folder-proof-failed verification-scope-closed
     data-class-mismatch data-class-not-released
@@ -396,7 +398,7 @@ const stateCodes = new Set(`no-rule-matches transfer-pair-unavailable offline au
  preview-required verified-preview-required existing-copy-required data-class-not-released`.split(/\s+/).filter(Boolean));
 const defectCodes = new Set(`unknown unexpected-error diagnostic-self-test module-load-failed
  invalid-options invalid-adapter invalid-adapter-config invalid-engine-config invalid-clock
- adapter-contract adapter-precondition-failed crypto-unavailable`.split(/\s+/).filter(Boolean));
+ adapter-contract adapter-precondition-failed compression-unavailable crypto-unavailable`.split(/\s+/).filter(Boolean));
 const fixedFallback = 'An application check failed. Keep the tab and selected folder unchanged, and copy diagnostics before retrying.';
 const userAction = 'Keep the tab and selected folder unchanged. Copy diagnostics for inspection before retrying a write.';
 const entries = Object.create(null);

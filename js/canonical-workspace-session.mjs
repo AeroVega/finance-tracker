@@ -5,8 +5,7 @@ import { validateLedgerOfClass, ledgerDataClass, getEffectiveActivities, summari
 import { persistenceDataClass } from './persistence-data-class.mjs';
 import { canonicalizeJcs } from './transaction-protocol.mjs';
 import { buildFinancialPosition } from './financial-position.mjs';
-import { FULL_SNAPSHOT_LIMITS } from './full-snapshot-storage.mjs';
-import { utf8ByteLength } from './utf8-length.mjs';
+import { assertNewFolderLedgerFits } from './full-snapshot-storage.mjs';
 import { encodeFullSnapshotBackup, decodeFullSnapshotBackup, fullSnapshotBackupDataClass } from './full-snapshot-backup.mjs';
 
 const same = (a, b) => canonicalizeJcs(a) === canonicalizeJcs(b);
@@ -119,8 +118,8 @@ export class CanonicalWorkspaceSession {
     // Reject a cross-class or oversized ledger before connecting, which may
     // initialize the destination. The folder title must select the same class.
     this.#validate(this.ledger);
-    if (utf8ByteLength(canonicalizeJcs(this.ledger)) > FULL_SNAPSHOT_LIMITS.snapshotBytes) appFail('byte-limit');
     const proposal = structuredClone(this.ledger);
+    await assertNewFolderLedgerFits(proposal);
     return this.#writeNewCopy({ dataClass: this.dataClass }, () => proposal);
   }
 
@@ -132,7 +131,7 @@ export class CanonicalWorkspaceSession {
     return this.#writeNewCopy({}, async dataClass => {
       const ledger = await initialLedger(dataClass);
       this.#validate(ledger);
-      if (utf8ByteLength(canonicalizeJcs(ledger)) > FULL_SNAPSHOT_LIMITS.snapshotBytes) appFail('byte-limit');
+      await assertNewFolderLedgerFits(ledger);
       return structuredClone(ledger);
     });
   }
@@ -141,7 +140,7 @@ export class CanonicalWorkspaceSession {
     return this.operation(async () => {
       let store = null, writeStarted = false, writeVerified = false;
       try {
-        await this.storage.connect({ requireEmpty: true, canonicalLayout: 'full-snapshot-v1', ...connectOptions });
+        await this.storage.connect({ requireEmpty: true, ...connectOptions });
         const proposal = await proposalFor(this.dataClass);
         const lifecycle = this.storage.lifecycle;
         if (!this.ready() || !lifecycle) fail('reconnect-required');
@@ -279,7 +278,7 @@ export class CanonicalWorkspaceSession {
     return this.operation(async()=>{
       const lifecycle=this.storage.lifecycle,store=this.storage.createLedgerStore(),saved=await store.load({cold:true});
       if(!saved||!this.ready()||lifecycle!==this.storage.lifecycle||!same(saved,this.baselineLedger))fail('source-changed');
-      const raw=await encodeFullSnapshotBackup(saved,{password,dataClass:this.dataClass});
+      const raw=await encodeFullSnapshotBackup(saved,{password,dataClass:this.dataClass,format:lifecycle.format});
       lifecycle.engine.assertVerifiedBaseline(store.base);
       if(!this.ready()||lifecycle!==this.storage.lifecycle)fail('reconnect-required');
       return raw;

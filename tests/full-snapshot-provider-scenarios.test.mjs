@@ -5,10 +5,11 @@ import {FullSnapshotApplication} from '../js/full-snapshot-application.mjs';
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
 import {ScenarioFullSnapshotDrive, DRIVE_PROFILES} from './helpers/scenario-full-snapshot-drive.mjs';
 import {replayFixture} from './helpers/ledger-replay-fixtures.mjs';
-const manifestKind = 'finance-tracker-full-snapshot-manifest';
+import {STORAGE_FORMAT,MANIFEST_KIND} from './helpers/storage-format.mjs';
+const manifestKind = MANIFEST_KIND;
 function setup(profile = 'server-settling') {
   const http = new ScenarioFullSnapshotDrive({profile});
-  const create = () => new FullSnapshotApplication({folderId: http.folderId, accessToken: () => 'invented-test-token',
+  const create = () => new FullSnapshotApplication({folderId: http.folderId, format: STORAGE_FORMAT, accessToken: () => 'invented-test-token',
     fetchImpl: http.fetch, cryptoImpl: webcrypto, visibilityDelayMs: 0, setIntervalImpl: () => 1,
     clearIntervalImpl: () => {}, lifecycleTarget: null, isOnline: () => true});
   const storage = {lifecycle: null,

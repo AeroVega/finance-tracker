@@ -27,7 +27,7 @@ If sources disagree, report the conflict and correct the stale source. Current s
 
 ## Terms
 
-- **Full-snapshot v1** is the only supported application storage format. A commit envelope binds one complete validated ledger. Read the [contract](FULL_SNAPSHOT_STORAGE.md).
+- **Full-snapshot v1** and **lean ledger v1** are the supported application storage formats. In both, a commit envelope binds one complete validated ledger. New folders use lean ledger v1. Read the [full-snapshot contract](FULL_SNAPSHOT_STORAGE.md), then the [lean ledger differences](LEAN_LEDGER_STORAGE.md).
 - **Canonical ledger** is the financial domain model: accounts, imports, observations, activities and append-only events. It is not a storage layout.
 - Older storage versions (canonical v1–v5, locator catalogs, framed archives) are retired. See [storage terminology](STORAGE_TERMINOLOGY.md) and [retired designs](archive/RETIRED_STORAGE_DESIGNS.md).
 - File import is permanent product capability.

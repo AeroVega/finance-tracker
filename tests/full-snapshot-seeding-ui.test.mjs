@@ -6,7 +6,7 @@ import {DashboardSyntheticStorage} from '../js/dashboard-synthetic-storage.mjs';
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
 import {pageController} from './helpers/page-controller.mjs';
-import {FULL_SNAPSHOT_MANIFEST_NAME} from '../js/full-snapshot-storage.mjs';
+import {LEAN_LEDGER_MANIFEST_NAME} from '../js/full-snapshot-storage.mjs';
 
 // Run the shipped controller, workspace session, picker/storage bridge and
 // protocol against invented HTTP responses. Only Google UI/config are replaced.
@@ -35,8 +35,8 @@ test('visible create action seeds an empty folder through the shipped controller
  const h=await setup();try{
   await h.page.until(()=>!h.page.get('create-ledger').disabled);const creating=h.page.click('create-ledger');
   assert.equal(h.tokenRequests,1,'OAuth is requested synchronously from the click');await creating;
-  assert.equal(h.session.mode,'saved');assert.equal(h.session.canEdit(),true);assert.equal(h.session.store.valueCodec,'full-snapshot-v1');
-  assert.ok([...h.http.files.values()].some(f=>f.metadata.name===FULL_SNAPSHOT_MANIFEST_NAME));
+  assert.equal(h.session.mode,'saved');assert.equal(h.session.canEdit(),true);assert.equal(h.session.store.valueCodec,'lean-ledger-v1');
+  assert.ok([...h.http.files.values()].some(f=>f.metadata.name===LEAN_LEDGER_MANIFEST_NAME));
   const expected=structuredClone(h.session.ledger);await h.page.click('release-ledger');await h.page.click('open-ledger');
   assert.deepEqual(h.session.ledger,expected);assert.equal(h.session.mode,'saved');
   h.session.correct({activityId:h.session.ledger.activities[0].activityId,type:'category-correction',categoryId:'invented-retained',rationale:'Invented retained draft'});

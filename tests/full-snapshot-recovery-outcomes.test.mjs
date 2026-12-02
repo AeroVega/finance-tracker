@@ -5,10 +5,11 @@ import {FullSnapshotApplication} from '../js/full-snapshot-application.mjs';
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
 import {ScenarioFullSnapshotDrive} from './helpers/scenario-full-snapshot-drive.mjs';
 import {replayFixture} from './helpers/ledger-replay-fixtures.mjs';
-const manifestKind='finance-tracker-full-snapshot-manifest';
+import {STORAGE_FORMAT,MANIFEST_KIND} from './helpers/storage-format.mjs';
+const manifestKind=MANIFEST_KIND;
 async function setup(){
  const http=new ScenarioFullSnapshotDrive({profile:'server-settling'}),state={online:true};
- const create=()=>new FullSnapshotApplication({folderId:http.folderId,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},lifecycleTarget:null,isOnline:()=>state.online});
+ const create=()=>new FullSnapshotApplication({folderId:http.folderId,format:STORAGE_FORMAT,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},lifecycleTarget:null,isOnline:()=>state.online});
  const storage={lifecycle:null,async connect(){this.lifecycle=create();await this.lifecycle.start({initialize:true});},createLedgerStore(){return this.lifecycle.createLedgerStore();},async release(){const result=await this.lifecycle.release();this.lifecycle=null;return result;}};
  const session=new CanonicalWorkspaceSession({storage,online:()=>state.online});
  session.preview(replayFixture(1).ledger);await session.savePreviewToNewCopy();

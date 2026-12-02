@@ -631,7 +631,7 @@ test('unresolved source preview reports full scoped count and refreshes after re
 test('Create a new folder seeds a synthetic folder with the invented year and verifies an independent reopen', async () => {
   const h = await workspacePage();
   await h.click('create-ledger');
-  assert.deepEqual(h.state.connects, [{requireEmpty:true,canonicalLayout:'full-snapshot-v1'}]);
+  assert.deepEqual(h.state.connects, [{requireEmpty:true}]);
   assert.equal(h.state.writes, 1);
   assert.equal(h.modelSession.mode, 'saved');
   assert.equal(h.modelSession.dirty, false);

@@ -18,5 +18,3 @@ test("dashboard supplies a synchronous token provider to the Drive session adapt
   assert.match(source, /accessToken:\s*\(\)\s*=>\s*this\.token\(\)/);
   assert.doesNotMatch(source, /accessToken: async \(\) => this\.token\(\)/);
 });
-
- test("dashboard refuses obsolete layout selection before authorization",async()=>{const storage=new DashboardSyntheticStorage();await assert.rejects(storage.connect({canonicalLayout:"partitions-v5"}),{code:"unsupported-canonical-layout"});assert.equal(storage.lifecycle,null);});

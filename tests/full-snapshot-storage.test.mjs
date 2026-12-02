@@ -2,15 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {createFullSnapshotStorage,FULL_SNAPSHOT_LIMITS,FULL_SNAPSHOT_MANIFEST_NAME} from '../js/full-snapshot-storage.mjs';
+import {createFullSnapshotStorage,FULL_SNAPSHOT_LIMITS} from '../js/full-snapshot-storage.mjs';
+import {LEAN_LEDGER_LIMITS} from '../js/lean-ledger-codec.mjs';
+import {STORAGE_FORMAT,LEAN,MANIFEST_KIND,MANIFEST_NAME,SNAPSHOT_PREFIX} from './helpers/storage-format.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
 import {replayFixture,replayRow} from './helpers/ledger-replay-fixtures.mjs';
 import {applyFinancialEvent,getEffectiveActivities,validateLedger,summarizeLedger} from '../js/canonical-import.mjs';
 import {canonicalizeJcs} from '../js/transaction-protocol.mjs';
 import {assertCanonicalLedgerTransition} from '../js/canonical-history.mjs';
 
-const MANIFEST_KIND='finance-tracker-full-snapshot-manifest';
-const make=(http,factory=createFullSnapshotStorage)=>factory({folderId:http.folderId,accessToken:()=> 'invented-test-token',
+const make=(http,factory=createFullSnapshotStorage)=>factory({folderId:http.folderId,format:STORAGE_FORMAT,accessToken:()=> 'invented-test-token',
  fetchImpl:http.fetch,cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{}});
 const financialWrites=(http,start=0)=>http.requests.slice(start).filter(r=>['create','update'].includes(r.category)&&r.kind!=='session-marker');
 const manifestPatches=(http,start=0)=>financialWrites(http,start).filter(r=>r.category==='update'&&r.kind===MANIFEST_KIND);
@@ -34,7 +35,7 @@ function selected(h){const manifest=h.http.json(h.store.manifestFileId),envelope
 test('new format saves exact ledger with two immutable creates and two authority patches',async()=>{
  const h=await setup();
  try{
-  assert.equal(h.http.files.get(h.store.manifestFileId).metadata.name,FULL_SNAPSHOT_MANIFEST_NAME);
+  assert.equal(h.http.files.get(h.store.manifestFileId).metadata.name,MANIFEST_NAME);
   const ledger=replayFixture(1).ledger,start=h.http.requests.length;
   assert.deepEqual(await h.store.save(ledger),ledger);
   const writes=financialWrites(h.http,start);
@@ -58,9 +59,23 @@ test('ordinary save defers only old snapshot damage; explicit full open rejects 
   const second=correction(first,'second');await h.store.save(second);
   corrupt(h.http.files.get(historic));
   const third=correction(second,'third');assert.deepEqual(await h.store.save(third),third);
-  const start=h.http.requests.length;await assert.rejects(h.store.open());assert.equal(financialWrites(h.http,start).length,0);
+  // Lean ledger v1 Open audits only the newest transition, so the damage at
+  // revision 1 is behind it. A full audit reaches it in both formats.
+  if(LEAN)assert.deepEqual(await h.store.open(),third);
+  const start=h.http.requests.length;await assert.rejects(h.store.open({full:true}),{code:'hash-mismatch'});assert.equal(financialWrites(h.http,start).length,0);
   assert.equal(h.store.recoveryRequired,true);
   await assert.rejects(h.store.save(correction(third,'no-baseline')));
+ }finally{await close(h);}
+});
+
+test('Open audits the format depth of history; a full audit reads every revision',async()=>{
+ const h=await setup();
+ try{
+  let ledger=await seed(h);for(const label of ['two','three','four'])await h.store.save(ledger=correction(ledger,label));
+  const snapshotReads=async options=>{const start=h.http.requests.length;assert.deepEqual(await h.store.open(options),ledger);
+   return new Set(h.http.requests.slice(start).filter(r=>r.category==='media'&&r.kind==='snapshot-object').map(r=>r.fileId)).size;};
+  assert.equal(await snapshotReads(),LEAN?2:4);
+  assert.equal(await snapshotReads({full:true}),4);
  }finally{await close(h);}
 });
 
@@ -76,7 +91,8 @@ test('current snapshot corruption refuses save before authority writes',async()=
 test('input snapshot cap rejects before any financial mutation',async()=>{
  const h=await setup();
  try{
-  const ledger=replayFixture(1,[replayRow(0,{sourceDescription:'X'.repeat(FULL_SNAPSHOT_LIMITS.snapshotBytes+1)})]).ledger;
+  // Lean records compress, so the uncompressed record limit binds first.
+  const ledger=replayFixture(1,[replayRow(0,{sourceDescription:'X'.repeat((LEAN?LEAN_LEDGER_LIMITS.recordBytes:FULL_SNAPSHOT_LIMITS.snapshotBytes)+1)})]).ledger;
   validateLedger(ledger);const start=h.http.requests.length;
   await assert.rejects(h.store.save(ledger),{code:'byte-limit'});
   assert.equal(financialWrites(h.http,start).length,0);
@@ -189,9 +205,9 @@ test('prospective history limit refuses next save without writes',async()=>{
  // Load an otherwise identical local module with only a smaller test bound;
  // do not create ten thousand provider objects or edit runtime source.
  const sourceURL=new URL('../js/full-snapshot-storage.mjs',import.meta.url);
- let source=await readFile(sourceURL,'utf8');
- assert.equal((source.match(/maxHistory:10000/g)||[]).length,1);
- source=source.replace('maxHistory:10000','maxHistory:2').replace(/from '\.\/(.*?)'/g,
+ let source=await readFile(sourceURL,'utf8');const limit=LEAN?'maxHistory:1e6':'maxHistory:10000';
+ assert.equal(source.split(limit).length,2);
+ source=source.replace(limit,'maxHistory:2').replace(/from '\.\/(.*?)'/g,
   (_,path)=>'from '+JSON.stringify(new URL(path,sourceURL).href));
  const {createFullSnapshotStorage:smallFactory}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
  const h=await setup(smallFactory);
@@ -205,7 +221,7 @@ test('prospective history limit refuses next save without writes',async()=>{
 async function replaceImmutableJson(http,ref,value){
  const raw=new TextEncoder().encode(canonicalizeJcs(value));
  const sha256=Buffer.from(await webcrypto.subtle.digest('SHA-256',raw)).toString('hex');
- const file=http.files.get(ref.fileId);file.bytes=raw;file.metadata.name='ft-full-'+sha256+'.bin';
+ const file=http.files.get(ref.fileId);file.bytes=raw;file.metadata.name=SNAPSHOT_PREFIX+sha256+'.bin';
  file.metadata.appProperties.financeTrackerHash=sha256;bump(file);
  return {fileId:ref.fileId,sha256,byteLength:raw.length};
 }

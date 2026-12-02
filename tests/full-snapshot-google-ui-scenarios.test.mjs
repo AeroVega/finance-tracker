@@ -6,7 +6,7 @@ import {DashboardSyntheticStorage} from '../js/dashboard-synthetic-storage.mjs';
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
 import {ScenarioFullSnapshotDrive} from './helpers/scenario-full-snapshot-drive.mjs';
 import {pageController} from './helpers/page-controller.mjs';
-import {FULL_SNAPSHOT_MANIFEST_NAME} from '../js/full-snapshot-storage.mjs';
+import {LEAN_LEDGER_MANIFEST_NAME} from '../js/full-snapshot-storage.mjs';
 
 // Run the shipped controller, workspace session, picker/storage bridge and
 // protocol against invented HTTP responses. Only Google UI/config are replaced.
@@ -93,7 +93,7 @@ test('explicit outcome recheck refreshes expired authorization without changing 
  const h=await setup();try{
   await h.page.until(()=>!h.page.get('create-ledger').disabled);await h.page.click('create-ledger');
   h.session.correct({activityId:h.session.ledger.activities[0].activityId,type:'category-correction',categoryId:'invented',rationale:'Invented'});const expected=structuredClone(h.session.ledger),lifecycle=h.storage.lifecycle,requests=h.tokenRequests;
-  h.http.fault({category:'update',kind:'finance-tracker-full-snapshot-manifest',after:true,effect:'lost-response'});
+  h.http.fault({category:'update',kind:'finance-tracker-lean-ledger-manifest',after:true,effect:'lost-response'});
   const original=h.http.applyRules.bind(h.http);h.http.applyRules=async(...args)=>{try{return await original(...args);}catch(error){h.storage.tokenExpiresAt=1;throw error;}};
   await assert.rejects(h.session.save());assert.equal(h.session.recoveryOutcome,'unverifiable');assert.equal(h.tokenRequests,requests);
   h.http.applyRules=original;const result=await h.session.resolveUncertainSave();assert.equal(result.outcome,'saved');assert.equal(h.tokenRequests,requests+1);assert.equal(h.storage.lifecycle,lifecycle);assert.deepEqual(h.session.ledger,expected);assert.equal(h.session.dirty,false);
@@ -154,7 +154,7 @@ test('explicit Open takes over another live session without modifying saved data
  const h=await setup();let other;try{
   await h.page.until(()=>!h.page.get('create-ledger').disabled);await h.page.click('create-ledger');
   const saved=structuredClone(h.session.ledger);
-  const manifest=()=>[...h.http.files.values()].find(f=>f.metadata.name===FULL_SNAPSHOT_MANIFEST_NAME).bytes.slice();
+  const manifest=()=>[...h.http.files.values()].find(f=>f.metadata.name===LEAN_LEDGER_MANIFEST_NAME).bytes.slice();
   const before=manifest();
   other=new DashboardSyntheticStorage();other.config=h.storage.config;
   await other.connect({requireExisting:true});
@@ -179,11 +179,11 @@ test('explicit Open reclaims a conclusively stale session and verifies its publi
   await h.page.until(()=>!h.page.get('create-ledger').disabled);await h.page.click('create-ledger');
   h.session.correct({activityId:h.session.ledger.activities[0].activityId,type:'category-correction',categoryId:'invented',rationale:'Invented'});
   const pending=structuredClone(h.session.ledger),original=h.http.applyRules.bind(h.http);
-  h.http.fault({category:'update',kind:'finance-tracker-full-snapshot-manifest',after:true,effect:'lost-response'});
+  h.http.fault({category:'update',kind:'finance-tracker-lean-ledger-manifest',after:true,effect:'lost-response'});
   // Stop the old session after a save reached durable publication.
   h.http.applyRules=async(...args)=>{try{return await original(...args);}catch(error){h.storage.tokenExpiresAt=1;throw error;}};
   await assert.rejects(h.session.save());
-  const manifest=()=>JSON.parse(new TextDecoder().decode([...h.http.files.values()].find(f=>f.metadata.name===FULL_SNAPSHOT_MANIFEST_NAME).bytes));
+  const manifest=()=>JSON.parse(new TextDecoder().decode([...h.http.files.values()].find(f=>f.metadata.name===LEAN_LEDGER_MANIFEST_NAME).bytes));
   assert.equal(manifest().pending.state,'published');
   const revision=manifest().revision;
   h.http.applyRules=original;h.storage.lifecycle.coordinator.heartbeatStop?.();now+=120001;
@@ -222,9 +222,9 @@ test('reconnect rejects an unadmitted manifest before touching Drive or replacin
   await h.page.until(()=>!h.page.get('create-ledger').disabled);await h.page.click('create-ledger');
   h.session.correct({activityId:h.session.ledger.activities[0].activityId,type:'category-correction',categoryId:'invented',rationale:'Keep this draft'});
   const draft=structuredClone(h.session.ledger),old=h.storage.lifecycle,requests=h.http.requests.length;
-  const file=[...h.http.files.values()].find(f=>f.metadata.name===FULL_SNAPSHOT_MANIFEST_NAME);
+  const file=[...h.http.files.values()].find(f=>f.metadata.name===LEAN_LEDGER_MANIFEST_NAME);
   const {syntheticOnly,...header}=JSON.parse(new TextDecoder().decode(file.bytes));
-  file.bytes=new TextEncoder().encode(JSON.stringify({...header,version:2,dataClass:'production'}));
+  file.bytes=new TextEncoder().encode(JSON.stringify({...header,dataClass:'production'}));
   file.metadata.size=String(file.bytes.length);
   file.metadata.version=String(BigInt(file.metadata.version)+1n);
   await assert.rejects(h.session.open(),{code:'data-class-mismatch'});
@@ -334,13 +334,13 @@ test('Verify never reclaims another device session and reports why it could not 
   try{
    h.storage.lifecycle.coordinator.heartbeatStop?.();now+=150000;
    other=new DashboardSyntheticStorage();other.config=h.storage.config;await other.connect({requireExisting:true});
-   const manifest=[...h.http.files.values()].find(f=>f.metadata.name===FULL_SNAPSHOT_MANIFEST_NAME).bytes.slice();
+   const manifest=[...h.http.files.values()].find(f=>f.metadata.name===LEAN_LEDGER_MANIFEST_NAME).bytes.slice();
    await h.page.get('backup-file').emit('change');assert.equal(h.page.get('verify-save-outcome').disabled,false);await h.page.click('verify-save-outcome');
    assert.equal(h.session.recoveryOutcome,'unverifiable');assert.equal(h.session.recoveryCause,'ownership-lost');
    assert.match(h.page.get('action-status').textContent,/could not be verified/);
    const {recentReports}=await import('../js/error-reporting.mjs');
    assert.equal(recentReports().at(-1).code,'ownership-lost');
-   assert.deepEqual([...h.http.files.values()].find(f=>f.metadata.name===FULL_SNAPSHOT_MANIFEST_NAME).bytes,manifest);
+   assert.deepEqual([...h.http.files.values()].find(f=>f.metadata.name===LEAN_LEDGER_MANIFEST_NAME).bytes,manifest);
    assert.equal(other.lifecycle.acceptingWrites,true);assert.deepEqual(h.session.ledger,draft);
   }finally{Date.now=realNow;}
  }finally{try{if(other?.lifecycle)await other.release();}finally{other?.lifecycle?.coordinator.heartbeatStop?.();await h.close();}}

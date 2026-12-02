@@ -2,15 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {createFullSnapshotStorage} from '../js/full-snapshot-storage.mjs';
+import {STORAGE_FORMAT,MANIFEST_KIND} from './helpers/storage-format.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
 import {replayFixture} from './helpers/ledger-replay-fixtures.mjs';
 import {applyFinancialEvent,getEffectiveActivities} from '../js/canonical-import.mjs';
 
 const bump=file=>{file.metadata.version=String(BigInt(file.metadata.version)+1n);};
-const make=http=>createFullSnapshotStorage({folderId:http.folderId,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,
+const make=http=>createFullSnapshotStorage({folderId:http.folderId,format:STORAGE_FORMAT,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,
  cryptoImpl:webcrypto,visibilityDelayMs:0,setIntervalImpl:()=>1,clearIntervalImpl:()=>{}});
 async function setup(){const http=new HttpFullSnapshotDrive(),store=make(http);await store.start({initialize:true});return {http,store,ledger:replayFixture(1).ledger};}
-const patches=http=>http.requests.filter(r=>r.category==='update'&&r.kind==='finance-tracker-full-snapshot-manifest');
+const patches=http=>http.requests.filter(r=>r.category==='update'&&r.kind===MANIFEST_KIND);
 async function cleanup(h){h.http.beforeResponse=null;h.http.reboot();await h.store.release().catch(()=>{});}
 const immutable=row=>['snapshot-object','commit-record'].includes(row.kind);
 
@@ -102,7 +103,7 @@ test('manifest non-version metadata drift remains strict',async()=>{
  const h=await setup();try{
   let changed=false;
   h.http.beforeResponse=({category,fileId,row})=>{
-   if(!changed&&category==='media'&&row.kind==='finance-tracker-full-snapshot-manifest'){const file=h.http.files.get(fileId);bump(file);file.metadata.appProperties.extra='unexpected';changed=true;}
+   if(!changed&&category==='media'&&row.kind===MANIFEST_KIND){const file=h.http.files.get(fileId);bump(file);file.metadata.appProperties.extra='unexpected';changed=true;}
   };
   await assert.rejects(h.store.save(h.ledger),{code:'manifest-version-mismatch'});
   assert.equal(changed,true);assert.equal(patches(h.http).length,0);
@@ -142,7 +143,7 @@ test('version-only revalidation has a whole-operation read budget across history
     if(media.get(fileId)===1)bump(h.http.files.get(fileId));
    }
   };
-  await assert.rejects(h.store.open(),{code:'verification-metadata-changed'});
+  await assert.rejects(h.store.open({full:true}),{code:'verification-metadata-changed'});
   assert.equal([...media.values()].filter(count=>count===2).length,8,'at most eight revalidation media reads');
   // Pipelined history reads may have started another object's first read.
   assert.ok([...media.values()].filter(count=>count===1).length>=1,'ninth object hits budget before reread');
