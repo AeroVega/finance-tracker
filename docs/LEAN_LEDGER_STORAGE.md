@@ -15,6 +15,7 @@ Lean ledger v1 uses the [full-snapshot v1](FULL_SNAPSHOT_STORAGE.md) protocol un
 | Envelope `profile` | `canonical-ledger-full-v1`, `canonical-ledger-production-v3` | `lean-ledger-v1-synthetic`, `lean-ledger-v1-production` |
 | Immutable file name | `ft-full-<sha256>.bin` | `ft-lean-<sha256>.bin` |
 | Snapshot bytes | Canonical JSON of the ledger | Gzip of the canonical JSON of the lean records |
+| Snapshot Drive MIME type accepted | `application/octet-stream` | `application/octet-stream`, `application/gzip` or `application/x-gzip`. The app uploads `application/octet-stream`, and Google Drive replaced it with a gzip type in the owner's folder on 2026-12-02. |
 | Snapshot limit | 8 MiB of canonical JSON | 5,000,000 stored bytes and 32 MiB of records |
 | Open, recovery and backup audit | Every revision | The head and its parent |
 | History limit | 10,000 revisions | 1,000,000 revisions |

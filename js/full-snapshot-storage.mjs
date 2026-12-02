@@ -24,7 +24,7 @@ const bytes=(value,max)=>{const text=canonicalizeJcs(value);if(utf8ByteLength(te
 // The manifest's format field and its Drive kind are the same string.
 const FORMATS=Object.freeze({
  'full-snapshot-v1':Object.freeze({format:'full-snapshot-v1',manifestName:FULL_SNAPSHOT_MANIFEST_NAME,manifest:'finance-tracker-full-snapshot-manifest',
-  envelope:'finance-tracker-full-snapshot-commit',filePrefix:'ft-full-',snapshotBytes:FULL_SNAPSHOT_LIMITS.snapshotBytes,openAuditRevisions:Infinity,maxHistory:FULL_SNAPSHOT_LIMITS.maxHistory,
+  envelope:'finance-tracker-full-snapshot-commit',filePrefix:'ft-full-',snapshotMimeTypes:['application/octet-stream'],snapshotBytes:FULL_SNAPSHOT_LIMITS.snapshotBytes,openAuditRevisions:Infinity,maxHistory:FULL_SNAPSHOT_LIMITS.maxHistory,
   versions:{synthetic:1,production:2},commitProfiles:{synthetic:'canonical-ledger-full-v1',production:'canonical-ledger-production-v3'},
   encode:async input=>{const raw=bytes(input,FULL_SNAPSHOT_LIMITS.snapshotBytes);return {raw,candidate:JSON.parse(dec.decode(raw))};},
   decode:async raw=>JSON.parse(dec.decode(raw))}),
@@ -33,7 +33,8 @@ const FORMATS=Object.freeze({
  // No operation reads older revisions, so their count bounds no cost. The
  // history limit only keeps revision numbers small; see docs/LEAN_LEDGER_STORAGE.md#limits.
  'lean-ledger-v1':Object.freeze({format:'lean-ledger-v1',manifestName:LEAN_LEDGER_MANIFEST_NAME,manifest:'finance-tracker-lean-ledger-manifest',
-  envelope:'finance-tracker-lean-ledger-commit',filePrefix:'ft-lean-',snapshotBytes:LEAN_LEDGER_LIMITS.storedBytes,openAuditRevisions:2,maxHistory:1e6,
+  // Drive relabels the gzip snapshot, uploaded as octet-stream, with a gzip type.
+  envelope:'finance-tracker-lean-ledger-commit',filePrefix:'ft-lean-',snapshotMimeTypes:['application/octet-stream','application/gzip','application/x-gzip'],snapshotBytes:LEAN_LEDGER_LIMITS.storedBytes,openAuditRevisions:2,maxHistory:1e6,
   versions:{synthetic:1,production:1},commitProfiles:{synthetic:'lean-ledger-v1-synthetic',production:'lean-ledger-v1-production'},
   encode:async input=>{const {bytes:raw,ledger:candidate}=await encodeLeanSnapshot(input);return {raw,candidate};},
   decode:decodeLeanSnapshot})
@@ -176,7 +177,7 @@ class FullSnapshotStorage {
   if(m?.id!==fileId||m.trashed!==false||!m.parents?.includes(this.folderId)||
     (this.#profile.class==='production'&&!hasExactParent(m,this.folderId))||typeof m.version!=='string'||!(/^[1-9][0-9]*$/).test(m.version)||!(/^(0|[1-9][0-9]*)$/).test(m.size))fail('metadata-mismatch');
   if(kind&&m.appProperties?.financeTrackerKind!==kind)fail('metadata-mismatch');
-  if(sha&&(m.appProperties?.financeTrackerHash!==sha||m.name!==this.#profile.filePrefix+sha+'.bin'||m.mimeType!=='application/octet-stream'))fail('metadata-mismatch');
+  if(sha&&(m.appProperties?.financeTrackerHash!==sha||m.name!==this.#profile.filePrefix+sha+'.bin'||!(kind==='snapshot-object'?this.#profile.snapshotMimeTypes:['application/octet-stream']).includes(m.mimeType)))fail('metadata-mismatch');
   if(transactionId&&m.appProperties?.financeTrackerTransaction!==transactionId)fail('metadata-mismatch');return m;
  }
  // Drive version includes invisible server-side changes. Never ignore drift:
