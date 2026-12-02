@@ -105,3 +105,49 @@ Label claims **Verified**, **User-confirmed**, **Hypothesis**, or **Open**. Use 
 The live Drive v3 raw REST experiment returned HTTP 200 and applied an update despite a deliberately stale `If-Match` value. Therefore the tested Drive update path does not provide server-enforced compare-and-swap and must not be used as a lock. Any app-level session marker/lease is best-effort detection, not a server-enforced mutex; simultaneous starts or network partitions may defeat detection. The single-device operating rule is therefore an explicit product constraint, not a technical guarantee supplied by Drive.
 
 Within that constraint, writes must still be serialized in the active app, data objects should be immutable and retry-safe, commit publication must follow verification of all referenced objects, offline writes are prohibited, and interrupted/ambiguous operations must be recovered deterministically before further writes are enabled. This decision does not authorize production storage; implementation and fault-injection validation remain release gates.
+
+## ADR-012 Lean ledger v1 storage redesign
+
+**Status: direction accepted by the owner, 2026-12-01. The design is Open.**
+
+### Names
+
+Two storage formats are in scope. Always use these names, qualified as the [version naming rule](STORAGE_TERMINOLOGY.md#version-naming-rule) requires:
+
+- **Full-snapshot v1** (identifier `full-snapshot-v1`) is the current application storage format. See [full-snapshot storage](FULL_SNAPSHOT_STORAGE.md).
+- **Lean ledger v1** (identifier `lean-ledger-v1`) is its planned successor. The name does not fix a design detail. "Compact" is not used, because the retired canonical v4 used `compact-json-v1`.
+
+### Context
+
+Measured 2026-12-01 with invented data on branch `t3/retire-correction-rules`, commit `8214740` (`node --expose-gc tests/benchmark-snapshot-capacity.mjs`):
+
+- A full-snapshot v1 snapshot costs about 2.6 KB per transaction in the dense fixture and 3.7 KB in the synthetic year. A bank CSV row is about 100 bytes.
+- Each bank row is stored about three times: the observation keeps its `sourceFields` and a parsed `candidate`, and the activity keeps `sourceFields` again with about 40 parsed fields, most of them empty for a bank transaction. Observations are 44% of the bytes, activities 31% and events 24%.
+- The dense fixture is 5.8 MiB at one year, 72% of the 8 MiB snapshot limit. At three years it is 17.4 MiB, and the real save refuses it with `byte-limit`.
+- The same JSON gzips about 24 times smaller. Invented descriptions repeat, so real data will compress less.
+- Every save uploads the whole ledger, every snapshot is kept, and Open audits all of them. History cost grows with ledger size times the number of saves.
+
+User-confirmed: the owner recorded 634 transactions from January to most of November 2025, about 725 a year. Five years is about 3,600 transactions, or 9 to 13 MB in full-snapshot v1, which is over the limit.
+
+Neither limit was derived from a measurement. The 8 MiB snapshot limit arrived with the PR 46 test build on 2026-11-16, and no document records its derivation. The 100 MB history trigger is an owner review trigger from PR 57 on 2026-11-24, not a limit.
+
+### Decision
+
+1. Design and build lean ledger v1 as a new storage format.
+2. Keep full-snapshot v1 fully supported: open, save, encrypted backup and restore. The PR that delivers lean ledger v1 does not change that.
+3. A later PR shows a deprecation warning when a full-snapshot v1 folder opens, and offers a migration from a full-snapshot v1 folder to a lean ledger v1 folder.
+4. The migration follows the existing restore rule: it writes to a new empty folder, verifies the result independently, and never modifies or deletes the full-snapshot v1 source folder.
+
+### What stays
+
+Google Drive with the `drive.file` scope and a $0 recurring cost. The canonical ledger model, with append-only events and import provenance. Verified saves and fail-closed recovery. [ADR-010](#adr-010-local-only-original-csv-files) and [ADR-011](#adr-011--single-user-single-active-device-operation).
+
+### Open questions for the design
+
+- **Record shape.** Store each source row once and derive parsed fields on load. Omit empty fields. Hypothesis: 200 to 400 bytes per transaction before compression.
+- **Compression.** Browser `CompressionStream` gzip, available in Safari 16.4 and later. The minimum supported Safari version must be checked.
+- **Retention.** Keep the current ledger plus periodic checkpoints instead of every save. Encrypted backups already keep long-term copies.
+- **Audit on Open.** Which history Open must verify, and what a periodic full audit covers.
+- **Limits.** Derive each limit from a measurement, such as iPhone Safari parse memory or Drive upload behavior, and record the derivation beside the limit.
+- **Upload method.** The app uploads with `uploadType=multipart`. Check Google's current Drive API documentation for the size guidance on multipart uploads.
+- **Timing.** Whether lean ledger v1 ships before v1.0.0 is an owner decision. At the owner's volume, full-snapshot v1 holds about three years.

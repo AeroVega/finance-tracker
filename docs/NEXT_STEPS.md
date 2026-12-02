@@ -66,6 +66,10 @@ Each item below has Node or simulator evidence only. Record each on a named comm
 - Stamp the build as 1.0.0, add a short user guide for the weekly check-in and import, and write release notes with the known limitations.
 - Documentation pass, still open. [ROADMAP.md](ROADMAP.md) was last reconciled 2026-11-14. [PROJECT_STATUS.md](PROJECT_STATUS.md) predates the Home, Accounts and Planning merges. [PRODUCT_DEFINITION.md](PRODUCT_DEFINITION.md) is 56 KB and repeats decisions that also sit in the open-decisions file. Keep one statement of each. PR 90 archived the two superseded mobile design documents and shortened the Current state feature list.
 
+### Storage redesign: lean ledger v1 (owner, 2026-12-01)
+
+The owner chose to replace full-snapshot v1 with a new format, lean ledger v1. Full-snapshot v1 stays supported until a later PR adds a deprecation warning and a migration to a new folder. The evidence, names and open questions are in [ADR-012](ARCHITECTURE_DECISIONS.md#adr-012-lean-ledger-v1-storage-redesign). Next: a design document with options and an invented-data prototype that measures bytes per transaction. Whether it ships before v1.0.0 is open.
+
 ### 6. Simplify the daily workflow (agents, before the feature freeze)
 
 The [onboarding review](ONBOARDING_REVIEW_2026-11-29.md) explains each item. The owner approved all of them on 2026-11-29 and settled three decisions: balance checks between any two bank balances, quiet periods without a file, and the name "Balance check". [PR 90](https://github.com/AeroVega/finance-tracker/pull/90) carries items 1 to 6 and is guarded, because new modules are listed in `js/diagnostic-files.mjs`.
