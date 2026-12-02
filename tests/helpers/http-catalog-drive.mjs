@@ -158,7 +158,10 @@ export class HttpCatalogDrive {
       assert.ok(metadata.id?.startsWith(this.idPrefix));
       assert.deepEqual(metadata.parents, [this.folderId]);
       if (this.files.has(metadata.id)) return response({}, 409);
-      const stored = { ...metadata, trashed: false, version: '1', size: String(bytes.length) };
+      // Drive replaces a declared generic type with the type it detects. The
+      // owner's Drive stored a gzip upload declared as octet-stream as gzip.
+      const sniffed = metadata.mimeType === 'application/octet-stream' && bytes[0] === 0x1f && bytes[1] === 0x8b ? 'application/x-gzip' : metadata.mimeType;
+      const stored = { ...metadata, mimeType: sniffed, trashed: false, version: '1', size: String(bytes.length) };
       this.files.set(metadata.id, { metadata: copy(stored), bytes });
       this.mutate();
       return response(stored);
