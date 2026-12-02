@@ -1,6 +1,6 @@
 # Next steps
 
-**Updated:** 2026-11-29
+**Updated:** 2026-12-01
 **Release target:** v1.0.0 on 2027-01-01, conditional on all release gates. Defer the date rather than weaken a gate.
 
 This is the active priority queue. It grants no permission to merge, deploy or change production configuration. [Current state](CURRENT_STATE.md) owns authorization. The [product definition](PRODUCT_DEFINITION.md) owns the v1.0.0 scope.
@@ -23,7 +23,6 @@ The [v1.0.0 scope table](PRODUCT_DEFINITION.md#minimum-coherent-v100-scope-owner
   - **Find.** Merged in [PR 86](https://github.com/AeroVega/finance-tracker/pull/86): a search box over the description text, category name, and account names, and filters for category, type, account, and status. The items below are still open.
   - **No sorting.** The list always shows the run order with position numbers. A filter hides rules and never reorders the rest.
   - **Reorder.** Built on branch `t3/mobile-quality-of-life`, not merged: **Move to top**, **Move to bottom**, and drag to reorder beside **Move up** and **Move down**. A move in a filtered list moves the rule within the full run order, and each move is one `rule-order` record. See [Rules](RULES.md#run-order-on-the-rules-page).
-  - **Old correction rules.** A filter that lists only the rules under **Rules from earlier corrections**, with each one's category and whether that category was deleted. The owner will use it to replace every old rule with a new rule.
   - **Overlaps.** Flag a rule that an earlier usable rule always beats. That happens when the earlier rule's text is contained in the later rule's text, ignoring case, and the earlier rule covers every account the later rule covers. The amount direction of the two rules' types must also overlap.
 - **Link transfers in bulk** (owner, 2026-11-28). Built on branch `t3/mobile-quality-of-life`, not merged; see [Design § Activity](DESIGN.md#activity). One rule differs from the text below: at least one side of a pair must already be a transfer, so two unclassified rows are never paired by amount alone. Build it after the rules-list PR. A transfer rule names the other account but never links the pair, so each filed transfer stays in Needs review as "Transfer not matched" until someone links it.
   - **Where.** Add a **Match transfers** view to Activity, opened from a button on the Needs review list that shows the number of suggested pairs. A filter would list single rows, but each suggestion is two rows that belong together, so the view shows both sides of every pair.
@@ -31,7 +30,7 @@ The [v1.0.0 scope table](PRODUCT_DEFINITION.md#minimum-coherent-v100-scope-owner
   - **Ambiguous rows.** A row with two or more possible partners, or a partner that two rows could claim, is listed under **Choose a match**. You pick its partner by hand, and **Link all** skips it. Amount alone never decides a pair.
   - **Confirm.** Each pair has **Link**. **Link all** opens a preview of every unambiguous pair and links them only after you confirm. Either action stages ordinary `classification`, `transfer-account` and `transfer-link` events as one undoable step, the way the inline decision does. Saving stays a separate action.
   - The transfer matching behavior belongs in the ledger-editing module and workspace view. The regular full Node suite applies unless the change also edits a guarded storage or session module.
-- **Remove the old correction rules from the app** (owner, 2026-11-27). Start only after the owner confirms that their production ledger has no old correction rule left in force. The app will then remove the **Rules from earlier corrections** section and the `createRule` path that creates these rules. The replay in `js/canonical-import.mjs` must keep applying stored rules up to each retirement boundary, because saved activity events are never rewritten and past transactions keep the category those rules gave them. Validation could refuse a new correction event that turns a rule on. Run the full Node suite for this ledger behavior.
+- **Remove the old correction rules from the app** (owner, 2026-11-27). On 2026-12-01 the owner confirmed that their production ledger has no old correction rule left in force, so the filter for old correction rules is no longer needed. The app will then remove the **Rules from earlier corrections** section and the `createRule` path that creates these rules. The replay in `js/canonical-import.mjs` must keep applying stored rules up to each retirement boundary, because saved activity events are never rewritten and past transactions keep the category those rules gave them. Validation could refuse a new correction event that turns a rule on. Run the full Node suite for this ledger behavior.
 - **Dashboard customization** is not a v1.0.0 requirement. Leave it out.
 
 ### 2. Owner decisions (done 2026-11-27, build what they change)
@@ -43,9 +42,9 @@ The owner closed every v1.0.0 product question on 2026-11-27 in four reviews, an
 
 Engineering detail inside these answers, such as exact screens, does not return to the owner unless it changes a financial meaning.
 
-### 3. Migrate the workbook history (owner, rolling, done by 2026-12-18)
+### 3. Migrate the workbook history (owner, done 2026-12-01)
 
-The owner types January 2023 onward into the History migration page, one year at a time. This is the longest task and depends on no code. Run the first year now so any page defect surfaces in December, not January. A later PR retires the page after the last month is saved and backed up.
+The owner finished typing the workbook history into the History migration page on 2026-12-01. The History migration page stays. Retiring it waits on the owner's GO; do not remove or change the page before then.
 
 ### 4. Live acceptance on the deployed build (owner with agent support, by 2026-12-18)
 
