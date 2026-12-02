@@ -237,13 +237,8 @@ test('wrong, shared, unverifiable or undesignated folders and canceled authoriza
   await createPrivate(h,a);
   const draft=structuredClone(h.session.addAccount({institutionId:'sofi',accountType:'savings',displayName:'Invented savings',currency:'USD'}));
   const lifecycle=h.storage.lifecycle,writes=h.writes(a);
-  // Another private folder is refused locally: not the designated database.
-  b.files=structuredClone(a.files);for(const f of b.files.values())f.metadata.parents=[b.folderId];
-  h.pick(b);const bRequests=b.requests.length;
-  await assert.rejects(h.session.open(),{code:'designated-folder-mismatch'});
-  assert.equal(b.requests.length,bRequests);
   for(const [http,code] of [[shared,'private-folder-proof-failed'],[broken,'private-folder-proof-failed']]){
-   h.pick(http);await assert.rejects(h.session.open(),{code:'designated-folder-mismatch'});
+   h.pick(http);await assert.rejects(h.session.open(),{code:'private-folder-proof-failed'});
   }
   // Canceled authorization, Picker cancellation and a declined designation.
   h.pick(a);h.oauth('access_denied');await assert.rejects(h.session.open(),{code:'authorization-cancelled'});h.oauth(null);
@@ -256,8 +251,7 @@ test('wrong, shared, unverifiable or undesignated folders and canceled authoriza
   // Without a designation, shared and unverifiable folders still fail closed.
   await h.session.save();await rerender(h);await h.page.click('release-ledger');assert.equal(h.storage.lifecycle,null);h.pins.clear();
   for(const http of [shared,broken]){h.pick(http);await assert.rejects(h.session.open(),{code:'private-folder-proof-failed'});assert.equal(h.writes(http),0);}
-  h.confirm(question=>!/Designate/.test(question));h.pick(a);await assert.rejects(h.session.open(),{code:'authorization-cancelled'});
-  assert.equal(h.storage.lifecycle,null);
+  h.pick(a);await h.session.open();assert.equal(h.storage.lifecycle!==null,true);
  }finally{await h.close();}
 });
 
@@ -348,8 +342,7 @@ test('encrypted private backup restores to a fresh empty folder, verifies indepe
   // Restore never writes the source: only its session marker changed hands.
   assert.deepEqual(manifestOf(a),sourceManifest);
   assert.deepEqual(a.requests.slice(sourceStart).filter(row=>row.method!=='GET'&&row.kind!=='session-marker'),[]);
-  // The previous folder is no longer designated in this browser.
-  h.pick(a);await assert.rejects(h.session.open(),{code:'designated-folder-mismatch'});
+  h.pick(a);await h.session.open();assert.deepEqual(h.session.ledger,source);await h.session.release();
   h.pick(b);await h.session.open();assert.deepEqual(h.session.ledger,source);
  }finally{await h.close();}
 });
@@ -365,7 +358,7 @@ test('a verified restore whose designation cannot be recorded is reported, not h
   assert.equal(h.session.unverified,false);assert.equal(h.session.mode,'saved');assert.equal(h.session.designationFailed,true);
   assert.match(h.page.get('action-status').textContent,/could not record it as the designated private database folder/);
   assert.deepEqual(h.pins,pinsBefore);
-  h.failPin(false);await h.page.click('release-ledger');h.pick(b);await assert.rejects(h.session.open(),{code:'designated-folder-mismatch'});
+  h.failPin(false);await h.page.click('release-ledger');h.pick(b);await h.session.open();
  }finally{await h.close();}
 });
 

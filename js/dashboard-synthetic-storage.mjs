@@ -364,11 +364,14 @@ export class DashboardSyntheticStorage {
         fingerprint = await folderFingerprint(candidate.accountId, folder.id);
         const pinned = readFolderPin();
         if (pinned !== fingerprint) {
-          if (requireExisting && pinned) throw new AppError("designated-folder-mismatch");
-          const question = pinned
-            ? "Replace this browser’s designated private database folder with “" + folder.name + "”? The current designation stays until the new copy is independently verified. The previous folder is not changed or deleted."
-            : "Designate “" + folder.name + "” as the only private database folder in this browser? A non-secret fingerprint is remembered locally, not the folder name or ID.";
-          if (!window.confirm(question)) throw new AppError("authorization-cancelled");
+          // Opening an existing folder re-designates it without asking, after the
+          // full history verifies (commitFolderDesignation). Creating or restoring asks.
+          if (!requireExisting) {
+            const question = pinned
+              ? "Replace this browser’s designated private database folder with “" + folder.name + "”? The current designation stays until the new copy is independently verified. The previous folder is not changed or deleted."
+              : "Designate “" + folder.name + "” as the only private database folder in this browser? A non-secret fingerprint is remembered locally, not the folder name or ID.";
+            if (!window.confirm(question)) throw new AppError("authorization-cancelled");
+          }
           designation = fingerprint;
         }
       }

@@ -108,10 +108,10 @@ checks that can only refuse:
    requires an unshared, non-shared-drive folder owned only by the designated
    account before any session release, manifest read or write. In addition, a
    production session keeps a per-browser fingerprint of (account, folder).
-   Open refuses any other folder (`designated-folder-mismatch`) after the Picker
-   metadata read but before the privacy proof or any
-   folder-content read. A first Open asks to designate. Creating or restoring into a
-   new empty folder asks to replace the designation, and the fingerprint moves
+   Open re-designates the chosen folder without asking, after its full history
+   verifies. The privacy proof still runs before any folder-content read. A first
+   Open of an existing folder asks nothing.
+   Creating or restoring into a new empty folder asks to replace the designation, and the fingerprint moves
    only after that new copy is independently verified; a failed restore keeps
    the previous designation. If the browser cannot record a new designation, the
    verified copy stays open and verified, the app says the designation was not

@@ -158,6 +158,9 @@ PR descriptions and commit messages are writing too. Every layer except Diátaxi
 Indent code snippets with tabs. Write real paths. Make every count or tree claim true at the commit that lands it, and include the command that regenerates it.
 
 ## Engineering and verification
+
+Python is not installed in this environment. Do not run `python` or `python3`. Use `node`, `sed`, or the Edit tool for scripted edits.
+
 Before changing code, inspect repository structure, nested instructions, relevant contracts, recent changes, current branches/PRs, and applicable workflows. Understand existing behavior before replacing it.
 
 For significant changes:
