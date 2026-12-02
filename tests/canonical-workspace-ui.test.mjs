@@ -2497,6 +2497,14 @@ test('Rules can be searched and filtered without changing run order or positions
   assert.equal(h.get('rule-list').children.length, 1);
   assert.match(text(h.get('rule-list').children[0]), /2\. Description contains "Invented books".*No transaction that needs review matches/);
   assert.equal(h.get('rule-filter-empty').hidden, true);
+
+  // Rule 2 contains rule 4's text, covers its account and type, and runs first.
+  await h.choose('rules-status-filter', '');
+  await makeRule({description:'Invented books club', category:'paycheck', kind:'income', account:savingsName});
+  await h.choose('rules-status-filter', 'overlapped');
+  assert.equal(h.get('rule-list').children.length, 1);
+  assert.match(text(h.get('rule-list').children[0]), /4\. Description contains "Invented books club".*Rule 2 runs first and matches everything this rule matches/);
+  assert.equal(ruleCatalog(h.modelSession.ledger).rules.map(rule => rule.position).join(), '1,2,3,4', 'the flag never reorders rules');
 });
 
 test('Rules move to the top or bottom of the full run order, even while a filter hides rules', async () => {

@@ -174,12 +174,12 @@ test('quick classify keeps an existing category on a type-only change and reject
   assert.equal(session.quickClassify({activityId:rent.activityId, activityKind:'transfer', rationale:'No change'}), unchanged);
 });
 
-test('opting in makes the staged category a rule for later imports; correct() defaults to no rule', () => {
+test('a staged category never becomes a correction rule for later imports', () => {
   const session = previewSession();
   const fee = byDescription(session.ledger, 'INVENTED BROKERAGE FEE');
-  session.quickClassify({activityId:fee.activityId, activityKind:'spending', categoryId:'fees-and-interest', rationale:'Opted in', createRule:true});
+  session.quickClassify({activityId:fee.activityId, activityKind:'spending', categoryId:'fees-and-interest', rationale:'Quick decision', createRule:true});
   const rule = session.ledger.events.at(-1).prospectiveRule;
-  assert.deepEqual([rule.version, rule.requested, rule.enabled], [2, true, true]);
+  assert.deepEqual([rule.version, rule.requested, rule.enabled], [2, false, false]);
   const rent = byDescription(session.ledger, 'INVENTED RENT');
   session.correct({activityId:rent.activityId, type:'category-correction', categoryId:'housing-costs', rationale:'Invented note'});
   const declined = session.ledger.events.at(-1).prospectiveRule;

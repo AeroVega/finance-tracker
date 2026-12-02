@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {validateLedger, getEffectiveActivities, prepareCanonicalImport, applyFinancialEvent} from '../js/canonical-import.mjs';
 import {assertCanonicalLedgerTransition} from '../js/canonical-history.mjs';
-import {ruleCatalog} from '../js/rule-catalog.mjs';
+import {ruleCatalog, ruleOverlaps} from '../js/rule-catalog.mjs';
 import {applyRuleEvents, ruleTargets} from '../js/rule-records.mjs';
 import {applyCategoryEvents} from '../js/category-records.mjs';
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
 import {encodeFullSnapshotBackup, decodeFullSnapshotBackup} from '../js/full-snapshot-backup.mjs';
 import {planningLedger} from './helpers/planning-fixture.mjs';
+import {applyLegacyEvent} from './helpers/legacy-correction-rule.mjs';
 
 // Invented rows: unclassified grocery and payroll rows, and one row already filed by hand.
 const {ledger:base} = planningLedger({accounts:[{key:'checking', type:'checking'}, {key:'card', type:'credit-card'}],
@@ -140,23 +141,28 @@ test('a staged import is filed by rules in the same step', () => {
   assert.equal(s.stagedHistory.length, 1);
 });
 
-test('retiring a correction rule stops it for later imports and keeps what it already filed', () => {
+test('a saved correction rule files later imports up to its saved retirement, and the app makes no new one', () => {
   const target = byDescription(base, 'INVENTED FRESHMART #12 SPRINGFIELD');
-  let ledger = applyFinancialEvent(base, {type:'category-correction', activityId:target.activityId, categoryId:'groceries', createRule:true,
+  // An earlier build saved this rule and, later, its retirement record.
+  let ledger = applyLegacyEvent(base, {type:'category-correction', activityId:target.activityId, categoryId:'groceries', createRule:true,
     commandId:'invented-correction-rule', evidence:{rationale:'Invented correction.'}}, options);
   const description = 'INVENTED FRESHMART #12 SPRINGFIELD';
   ledger = importMonth(ledger, 'checking', '2026-10', [{date:'2026-10-03', amount:'-22.10', description}]);
   const inherited = () => getEffectiveActivities(ledger).filter(activity => activity.sourceDescription === description && activity.effectiveDate >= '2026-10-01');
-  assert.equal(inherited()[0].categoryId, 'groceries', 'the old rule reaches a later import');
-  const [legacy] = ruleCatalog(ledger).legacy;
-  assert.equal(legacy.ruleEventId, ledger.events.find(event => event.commandId === 'invented-correction-rule').eventId);
-  ledger = apply(ledger, {type:'retire-legacy', ruleEventId:legacy.ruleEventId});
-  assert.equal(ruleCatalog(ledger).legacy.length, 0);
+  assert.equal(inherited()[0].categoryId, 'groceries', 'the saved rule reaches a later import');
+  const ruleEventId = ledger.events.find(event => event.commandId === 'invented-correction-rule').eventId;
+  const retirement = {commandId:'invented-retirement', eventType:'legacy-rule-retirement', ruleEventId, activityBoundary:ledger.activities.length,
+    eventId:'f00d00ff-0000-4000-8000-000000000001', recordedAt:'2026-11-01T00:00:00.000Z', appendOnly:true};
+  ledger = {...ledger, ruleEvents:[...(ledger.ruleEvents ?? []), retirement]};
+  assert.equal(validateLedger(ledger), true);
   assert.equal(inherited()[0].categoryId, 'groceries', 'retiring keeps what the rule already filed');
   ledger = importMonth(ledger, 'checking', '2026-11', [{date:'2026-11-03', amount:'-19.10', description}]);
   assert.deepEqual(inherited().map(activity => activity.categoryId), ['groceries', null]);
   assert.equal(validateLedger(ledger), true);
-  assert.throws(() => apply(ledger, {type:'retire-legacy', ruleEventId:legacy.ruleEventId}), code('unknown-rule'));
+  assert.equal(Object.hasOwn(ruleCatalog(ledger), 'legacy'), false, 'the Rules page lists no correction rules');
+  assert.throws(() => apply(ledger, {type:'retire-legacy', ruleEventId}), code('invalid-rule-event'));
+  assert.throws(() => applyFinancialEvent(ledger, {type:'category-correction', activityId:target.activityId, categoryId:'dining', createRule:true,
+    commandId:'invented-new-rule', evidence:{rationale:'Invented.'}}, options), code('invalid-prospective-category-rule'));
 });
 
 test('rule records survive an encrypted backup and an import cannot change them', async () => {
@@ -164,4 +170,34 @@ test('rule records survive an encrypted backup and an import cannot change them'
   const bytes = await encodeFullSnapshotBackup(ledger, {cryptoImpl:webcrypto, password:'invented password 1234'});
   assert.deepEqual(await decodeFullSnapshotBackup(bytes, {cryptoImpl:webcrypto, password:'invented password 1234'}), ledger);
   assert.throws(() => session(base).stageCanonicalImport(apply(base, define('freshmart'))), code('invalid-parsed-import'));
+});
+
+test('a rule is flagged when an earlier usable rule always matches first', () => {
+  const amount = (comparison, value, maxAmount = null, currency = 'USD') => ({comparison, currency, amount:value, maxAmount});
+  const rule = (ruleId, descriptionContains, more = {}) => ({ruleId, descriptionContains, accountIds:[], activityKind:'spending', amountCondition:null, enabled:true, ...more});
+  const flagged = (rules, usable = () => true) => Object.fromEntries([...ruleOverlaps(rules, usable)].map(([id, winner]) => [id, winner.ruleId]));
+  // Text is contained, case ignored; the first earlier winner is named.
+  assert.deepEqual(flagged([rule('a', 'freshmart'), rule('b', 'FreshMart'), rule('c', 'INVENTED FRESHMART #12')]), {b:'a', c:'a'});
+  assert.deepEqual(flagged([rule('a', 'freshmart #12'), rule('b', 'freshmart')]), {}, 'a longer earlier text does not cover a shorter later one');
+  // Accounts: none means every account.
+  assert.deepEqual(flagged([rule('a', 'cafe', {accountIds:['x']}), rule('b', 'cafe')]), {});
+  assert.deepEqual(flagged([rule('a', 'cafe', {accountIds:['x', 'y']}), rule('b', 'cafe', {accountIds:['y']})]), {b:'a'});
+  assert.deepEqual(flagged([rule('a', 'cafe', {accountIds:['x']}), rule('b', 'cafe', {accountIds:['x', 'y']})]), {});
+  // Amount direction: spending is money out; income and refunds are money in; a transfer is either.
+  assert.deepEqual(flagged([rule('a', 'pay', {activityKind:'income'}), rule('b', 'pay')]), {});
+  assert.deepEqual(flagged([rule('a', 'pay', {activityKind:'income'}), rule('b', 'pay', {activityKind:'refund'})]), {b:'a'});
+  assert.deepEqual(flagged([rule('a', 'pay', {activityKind:'transfer'}), rule('b', 'pay', {activityKind:'income'}), rule('c', 'pay', {activityKind:'spending'})]), {b:'a', c:'a'});
+  // Amounts (owner, 2026-12-01): the earlier range must cover the later one.
+  assert.deepEqual(flagged([rule('a', 'cafe', {amountCondition:amount('exactly', '5')}), rule('b', 'cafe')]), {});
+  assert.deepEqual(flagged([rule('a', 'cafe'), rule('b', 'cafe', {amountCondition:amount('exactly', '5')})]), {b:'a'});
+  assert.deepEqual(flagged([rule('a', 'cafe', {amountCondition:amount('more-than', '10')}), rule('b', 'cafe', {amountCondition:amount('more-than', '50')})]), {b:'a'});
+  assert.deepEqual(flagged([rule('a', 'cafe', {amountCondition:amount('more-than', '10')}), rule('b', 'cafe', {amountCondition:amount('between', '10', '20')})]), {}, 'more than 10 excludes 10');
+  assert.deepEqual(flagged([rule('a', 'cafe', {amountCondition:amount('between', '10', '20')}), rule('b', 'cafe', {amountCondition:amount('exactly', '20.00')})]), {b:'a'});
+  assert.deepEqual(flagged([rule('a', 'cafe', {amountCondition:amount('less-than', '20')}), rule('b', 'cafe', {amountCondition:amount('between', '5', '20')})]), {}, 'less than 20 excludes 20');
+  assert.deepEqual(flagged([rule('a', 'cafe', {amountCondition:amount('less-than', '20')}), rule('b', 'cafe', {amountCondition:amount('less-than', '20')})]), {b:'a'});
+  assert.deepEqual(flagged([rule('a', 'cafe', {amountCondition:amount('less-than', '20')}), rule('b', 'cafe', {amountCondition:amount('more-than', '5')})]), {});
+  assert.deepEqual(flagged([rule('a', 'cafe', {amountCondition:amount('exactly', '5', null, 'EUR')}), rule('b', 'cafe', {amountCondition:amount('exactly', '5')})]), {});
+  // Only a usable earlier rule beats another; an unusable later rule is still flagged.
+  assert.deepEqual(flagged([rule('a', 'cafe', {enabled:false}), rule('b', 'cafe')], candidate => candidate.enabled), {});
+  assert.deepEqual(flagged([rule('a', 'cafe'), rule('b', 'cafe', {enabled:false})], candidate => candidate.enabled), {b:'a'});
 });

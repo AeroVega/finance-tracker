@@ -537,30 +537,11 @@ function categoryRuleKey(activity) {
   return {accountId:activity.accountId,institutionId:activity.institutionId,currency:activity.currency,normalizedDescription:activity.normalizedDescription ?? activity.sourceDescription,sourceAction:activity.sourceAction};
 }
 
-function categoryRuleMatches(key, activity) {
-  // Adapters use string/null fields, but older accepted JSON can include a
-  // structured sourceAction. Keep its former JCS equality without serializing
-  // the ordinary primitive fields on every activity/event comparison.
-  const same=(left,right)=>left===right || (left!==null && right!==null &&
-    typeof left==='object' && typeof right==='object' && canonicalizeJcs(left)===canonicalizeJcs(right));
-  return key.accountId===activity.accountId && key.institutionId===activity.institutionId &&
-    same(key.currency,activity.currency) && same(key.normalizedDescription,activity.normalizedDescription ?? activity.sourceDescription) &&
-    same(key.sourceAction,activity.sourceAction);
-}
-
-function prospectiveCategoryRule(ledger, activity, requested) {
-  const key=clone(categoryRuleKey(activity)), describable=Boolean(key.normalizedDescription.trim());
-  const enabled=requested===undefined ? describable : requested && describable;
-  // The immutable account, currency and source fields keep unrelated activities
-  // outside this rule forever. Retain only earlier exact-key peers, including
-  // inactive history, so later imports can inherit without recategorizing peers.
-  // Version 1 also accepts the older full-ledger inventories without rewriting them.
-  const existingActivityIds=enabled
-    ? ledger.activities.filter(prior=>categoryRuleMatches(key,prior)).map(prior=>prior.activityId)
-    : [activity.activityId];
-  // A command without createRule keeps the original always-on version 1 rule.
-  return requested===undefined ? {version:1,enabled,key,existingActivityIds} : {version:2,requested,enabled,key,existingActivityIds};
-}
+// A new category correction never makes a rule for later imports; rules live in
+// ruleEvents (js/rule-catalog.mjs). It records a declined version 2 rule, the
+// shape validation already accepts. Stored version 1 and requested rules still
+// replay up to their retirement boundaries.
+const declinedCategoryRule=activity=>({version:2,requested:false,enabled:false,key:clone(categoryRuleKey(activity)),existingActivityIds:[activity.activityId]});
 
 // State is local to one operation and is never stored on the ledger. A refund
 // category is a reference until a later explicit/rule category overrides it.
@@ -756,7 +737,7 @@ function buildFinancialEvent(next,command,options,{replay,commands,activeIds,ref
   const a=replay.get(activityId);
   if(!activeIds.has(activityId)) fail('inactive-financial-target');
   const event={eventId:id(options),commandId,commandSignature:signature,eventType:type,activityId,recordedAt:stamp(options),evidence:clone(command.evidence??null),appendOnly:true};
-  if(type==='category-correction') {if(typeof command.categoryId!=='string'||!command.categoryId) fail('category-required');event.categoryId=command.categoryId;event.priorCategoryId=a.categoryId;if(command.createRule!==undefined&&typeof command.createRule!=='boolean') fail('invalid-prospective-category-rule');event.prospectiveRule=prospectiveCategoryRule(next,a,command.createRule);}
+  if(type==='category-correction') {if(typeof command.categoryId!=='string'||!command.categoryId) fail('category-required');event.categoryId=command.categoryId;event.priorCategoryId=a.categoryId;if(Object.hasOwn(command,'createRule')) fail('invalid-prospective-category-rule');event.prospectiveRule=declinedCategoryRule(a);}
   else if(type==='bank-correction') {if(!command.evidence) fail('correction-evidence-required');event.priorValues={amountMinor:a.amountMinor,amountDecimal:a.amountDecimal,currency:a.currency};event.proposedValues=parseMoney(command.amountText,a.currency);}
   else if(type==='posting-status-correction') {
     event.priorValues=postingValues(a);

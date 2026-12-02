@@ -7,9 +7,10 @@
 
    A rule record never changes a transaction. Applying a rule appends ordinary
    classification and category events, and only to transactions that still
-   need review (js/rule-records.mjs). The older rules made by a category
-   correction stay in the activity events; a `legacy-rule-retirement` record
-   stops one for transactions imported after it. */
+   need review (js/rule-records.mjs). The app no longer makes or lists the older
+   rules made by a category correction. Saved ones stay in the activity events,
+   and a saved `legacy-rule-retirement` record still stops one for transactions
+   imported after it, so past transactions keep the category it gave them. */
 import {fail} from './app-error.mjs';
 import {exactSignedDecimal, compareAbsoluteDecimals} from './import-reconciliation.mjs';
 
@@ -141,19 +142,53 @@ export function kindFitsAmount(kind, amountText) {
   return kind === 'transfer' || (kind === 'spending' ? out : !out);
 }
 
+// The amounts a condition admits, by size: [lo, hi] with open ends where the
+// comparison is strict. hi null is unbounded. No condition admits every amount.
+function amountRange(condition) {
+  if (!condition) return {lo:'0', loOpen:false, hi:null, hiOpen:false};
+  if (condition.comparison === 'exactly') return {lo:condition.amount, loOpen:false, hi:condition.amount, hiOpen:false};
+  if (condition.comparison === 'more-than') return {lo:condition.amount, loOpen:true, hi:null, hiOpen:false};
+  if (condition.comparison === 'less-than') return {lo:'0', loOpen:false, hi:condition.amount, hiOpen:true};
+  return {lo:condition.amount, loOpen:false, hi:condition.maxAmount, hiOpen:false};
+}
+// Whether every amount the later condition admits, the earlier one admits too.
+function amountCovers(earlier, later) {
+  if (earlier && (!later || later.currency !== earlier.currency)) return false;
+  const outer = amountRange(earlier), inner = amountRange(later);
+  const lo = compareAbsoluteDecimals(outer.lo, inner.lo), hi = outer.hi === null ? null : inner.hi === null ? 1 : compareAbsoluteDecimals(outer.hi, inner.hi);
+  return (lo < 0 || (lo === 0 && (!outer.loOpen || inner.loOpen))) &&
+    (outer.hi === null || (inner.hi !== null && (hi > 0 || (hi === 0 && (!outer.hiOpen || inner.hiOpen)))));
+}
+const DIRECTIONS = {spending:['out'], income:['in'], refund:['in'], transfer:['in', 'out']};
+/**
+ * Overlaps (owner, 2026-11-27 and 2026-12-01): for each rule, the first earlier
+ * usable rule that always matches first. The earlier rule's text is in the later
+ * rule's text, case ignored; it covers every account the later rule covers; the
+ * two types share an amount direction; and its amount range covers the later
+ * rule's. Returns rule ID to that earlier rule.
+ */
+export function ruleOverlaps(rules, usable) {
+  const overlaps = new Map(), earlier = [];
+  for (const rule of rules) {
+    const text = lower(rule.descriptionContains);
+    const winner = earlier.find(other => text.includes(lower(other.descriptionContains)) &&
+      (!other.accountIds.length || (rule.accountIds.length > 0 && rule.accountIds.every(id => other.accountIds.includes(id)))) &&
+      DIRECTIONS[other.activityKind].some(direction => DIRECTIONS[rule.activityKind].includes(direction)) &&
+      amountCovers(other.amountCondition, rule.amountCondition));
+    if (winner) overlaps.set(rule.ruleId, winner);
+    if (usable(rule)) earlier.push(rule);
+  }
+  return overlaps;
+}
+
 const cache = new WeakMap();
-/** The ordered rules and the correction rules still in force, for a validated ledger. */
+/** The ordered rules, for a validated ledger. */
 export function ruleCatalog(ledger) {
   if (cache.has(ledger)) return cache.get(ledger);
-  const {rules, order, retired} = replay(ledger);
-  const legacy = ledger.events.filter(e => e.eventType === 'category-correction' && e.prospectiveRule?.enabled && !retired.has(e.eventId))
-    .map(e => ({ruleEventId:e.eventId, accountId:e.prospectiveRule.key.accountId, description:e.prospectiveRule.key.normalizedDescription,
-      categoryId:e.categoryId, recordedAt:e.recordedAt}));
+  const {rules, order} = replay(ledger);
   const catalog = Object.freeze({
     rules:Object.freeze(order.map((id, index) => Object.freeze({...rules.get(id), position:index + 1}))),
-    legacy:Object.freeze(legacy),
     get:id => rules.has(id) ? structuredClone(rules.get(id)) : null,
-    getLegacy:eventId => legacy.find(rule => rule.ruleEventId === eventId) ?? null,
     order:() => [...order]
   });
   cache.set(ledger, catalog);
@@ -162,17 +197,12 @@ export function ruleCatalog(ledger) {
 
 /**
  * The record a command appends. `define` creates a rule (no ruleId) or edits
- * one; `delete` restates it; `order` lists every rule; `retire-legacy` stops a
- * correction rule for later imports.
+ * one; `delete` restates it; `order` lists every rule.
  */
 export function ruleRecord(ledger, command, newId) {
   if (!command || typeof command !== 'object' || Array.isArray(command) || typeof command.commandId !== 'string') fail('invalid-rule-event');
   const catalog = ruleCatalog(ledger), base = {commandId:command.commandId};
   if (command.type === 'order') return {...base, eventType:'rule-order', ruleIds:[...command.ruleIds]};
-  if (command.type === 'retire-legacy') {
-    if (!catalog.getLegacy(command.ruleEventId)) fail('unknown-rule');
-    return {...base, eventType:'legacy-rule-retirement', ruleEventId:command.ruleEventId, activityBoundary:ledger.activities.length};
-  }
   if (command.type === 'delete') {
     const {amountCondition, ...current} = catalog.get(command.ruleId) ?? fail('unknown-rule');
     return {...base, eventType:'rule-definition', ...current, deleted:true, ...(amountCondition ? {amountCondition} : {})};

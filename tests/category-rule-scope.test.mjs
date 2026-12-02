@@ -7,6 +7,7 @@ import {createSyntheticFinancialYear} from '../js/synthetic-financial-year.mjs';
 import {webcrypto} from 'node:crypto';
 import {createFullSnapshotStorage} from '../js/full-snapshot-storage.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
+import {applyLegacyEvent} from './helpers/legacy-correction-rule.mjs';
 
 const now='2026-11-08T00:00:00.000Z';
 const options=()=>{let n=0;return {now:()=>now,idFactory:()=>`f00d0001-0000-4000-8000-${String(++n).padStart(12,'0')}`};};
@@ -24,7 +25,7 @@ function setup(records=Array.from({length:1000},(_,i)=>row(i))) {
   ledger=prepareCanonicalImport(ledger,input(ledger.accounts[0],records,'invented-first-import'),opt).ledger;
   return {ledger,opt};
 }
-const correct=(ledger,opt,activityId,categoryId,commandId=categoryId)=>applyFinancialEvent(ledger,{type:'category-correction',activityId,categoryId,commandId},opt);
+const correct=(ledger,opt,activityId,categoryId,commandId=categoryId)=>applyLegacyEvent(ledger,{type:'category-correction',activityId,categoryId,commandId},opt);
 const scope=a=>({accountId:a.accountId,institutionId:a.institutionId,currency:a.currency,
   normalizedDescription:a.normalizedDescription??a.sourceDescription,sourceAction:a.sourceAction});
 const matchingIds=(ledger,a)=>ledger.activities.filter(peer=>canonicalizeJcs(scope(peer))===canonicalizeJcs(scope(a))).map(peer=>peer.activityId);
