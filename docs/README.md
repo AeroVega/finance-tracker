@@ -9,7 +9,7 @@ When documents disagree, resolve it at the source instead of adding another summ
 | Question | Authority |
 | --- | --- |
 | Current status and permissions | [Current state](CURRENT_STATE.md), then [AGENTS.md](../AGENTS.md) |
-| Active priorities and acceptance gates | [Next steps](NEXT_STEPS.md) |
+| Dated priorities and acceptance gates | [Roadmap](ROADMAP.md) |
 | Module and format invariants | The focused contract below |
 | What happened earlier | [Project history](PROJECT_STATUS.md) and the [archive](archive/README.md) |
 
@@ -19,7 +19,7 @@ When documents disagree, resolve it at the source instead of adding another summ
 | --- | --- |
 | [Project charter](PROJECT_CHARTER.md) | Mission, constraints, governing principles |
 | [Product definition](PRODUCT_DEFINITION.md) | Product vision and the owner-confirmed v1.0.0 scope |
-| [Roadmap](ROADMAP.md) | Alpha → Beta → 1.0.0 → 2.0.0 |
+| [Roadmap](ROADMAP.md) | Dated unfinished work through the v1.0.0 target |
 | [Open product decisions](PRODUCT_OPEN_DECISIONS.md) | Unresolved owner and product choices |
 | [Architecture decisions](ARCHITECTURE_DECISIONS.md) | Technical decision record and rationale |
 | [Data sources](DATA_SOURCES.md) | Research on financial data sources and import strategy |
