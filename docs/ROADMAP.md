@@ -1,39 +1,40 @@
-# Roadmap
+# Roadmap to v1.0.0
 
-**Last reconciled:** 2026-11-14  
-**Target:** v1.0.0 on 2027-01-01, conditional on release readiness.
+**Plan date:** 2026-12-02
 
-This document summarizes delivery stages. It does not duplicate detailed feature requirements or act as the live implementation status. See [CURRENT_STATE.md](CURRENT_STATE.md) for what is on `main`, [NEXT_STEPS.md](NEXT_STEPS.md) for active priorities, and [PRODUCT_DEFINITION.md](PRODUCT_DEFINITION.md) for the owner-confirmed product scope.
+**Target:** v1.0.0 on 2027-01-01, conditional on every release gate.
 
-## Delivery progression
+This roadmap schedules the unfinished work only. Completed milestones are omitted. [Current state](CURRENT_STATE.md) records implementation and authorization facts. [Next steps](NEXT_STEPS.md) records release working rules. [Product definition](PRODUCT_DEFINITION.md) owns the v1.0.0 scope. [Release verification](RELEASE_VERIFICATION.md) owns the manual release checklist.
 
-### Alpha — trustworthy financial foundation
-Establish reliable source ingestion, historical monthly migration, canonical activity and position records, reconciliation, deterministic categorization, auditable corrections, and dependable private persistence/recovery/portability. Alpha is complete only when the owner can import/migrate history, review and correct it, understand coverage/provenance, reconcile financial position, and trust that the data is preserved and recoverable.
+## Remaining milestones
 
-### Beta — visual and analytical experience
-Build the user-facing dashboard, navigation, historical reporting, insights, basic category budgets, and the limited baseline projection on top of the trustworthy Alpha foundation. Validate with controlled synthetic datasets and target-device interaction. Beta does not waive data correctness or privacy gates.
+| Due date | Owner | Milestone and exit condition |
+| --- | --- | --- |
+| 2026-12-04 | Engineering | Reconcile every v1.0.0 requirement against the current app and its tests. Record only verified gaps as scoped work, with a named acceptance check and owner. Confirm each capability has an honest empty, partial, stale, and failure state where applicable. |
+| 2026-12-08 | Engineering, owner review for guarded changes | Deliver the full-snapshot v1 deprecation notice and guided migration instructions. The steps must create a new empty lean-ledger folder, verify the restored records, and preserve the original folder unchanged. Pass focused tests and the required guarded-code review. See [ADR-012](ARCHITECTURE_DECISIONS.md#adr-012-lean-ledger-v1-storage-redesign). |
+| 2026-12-09 | Owner, with engineering support | Complete the live synthetic lean-ledger check on iPhone. Create a folder, import a supported CSV, save, close, reopen, create an encrypted backup, and restore it to a new folder. Record the build and observed result. |
+| 2026-12-12 | Engineering | Complete any confirmed v1 scope gaps and release hardening. Verify import reconciliation, financial totals, history provenance, balances and holdings, report coverage, projection prerequisites, and empty or partial states against invented fixtures. Measure a five-year synthetic history against lean ledger v1's stored-size limit and record the supported result. |
+| 2026-12-16 | Owner, with engineering support | Finish acceptance on a named build. Complete one synthetic Alpha journey from provider CSV import through review, correction, position and coverage checks, explicit save, independent reopen, encrypted backup, and restore comparison. Also use invented SoFi Checking, SoFi Savings, and Fidelity exports, then save and reopen. Set a budget and projection exclusion, then save and reopen. The owner alone checks that the previously entered workbook history survives save and reopen and matches the Home trend. Keep private values out of the repository and logs. Keep the projection unavailable when its checked-month prerequisites are unmet. |
+| 2026-12-18 | Owner, with engineering support | Complete the physical-device pass on iPhone and iPad across every tab. Check standalone launch, keyboard use, safe areas, portrait, landscape, navigation, and long or missing content. Record any release-blocking defect. |
+| 2026-12-19 | Engineering | Freeze features. Build a release candidate and pass the full Node suite, the nine-viewport Apple UI check in Chromium, relevant financial-invariant checks, and the [release safeguards checklist](RELEASE_VERIFICATION.md). Resolve all failures before proceeding. |
+| 2026-12-23 | Engineering | Verify the release candidate deployment independently. Confirm the served source stamp, Google configuration, release profile, workflow result, served commit, and zero recurring cost. Run the required three-month encrypted backup and restore check. Record deployment and device acceptance as separate evidence. |
+| 2026-12-27 | Owner | Review the complete acceptance record, known limitations, unresolved risks, cost posture, and release safeguards. Accept the release or identify the exact blocking gate. Do not treat the standing authorization for real-data use as release acceptance. |
+| 2026-12-30 | Engineering | Prepare and deploy the final candidate with version 1.0.0, a short guide for the weekly check-in and imports, and release notes that state supported behavior and known limitations. Rerun the full release checks on the exact candidate commit. Confirm its served source stamp, Google configuration, release profile, workflow result, and served commit. |
+| 2027-01-01 | Owner | Tag and release v1.0.0 only if every gate passes and the owner accepts the evidence. Otherwise move the release date without weakening correctness, privacy, recovery, or financial-data safeguards. |
 
-### 1.0.0 — integrated first product release
-Deliver the minimum coherent replacement for the first-generation workbook, integrating the Alpha foundation and Beta experience. Required scope and deferred capabilities are defined in [PRODUCT_DEFINITION.md](PRODUCT_DEFINITION.md). Release requires functional completeness, correctness, security/privacy, backup/recovery, cost compliance, owner review, and explicit authorization for production financial-data use.
+## Dependencies and release rules
 
-### 2.0.0 — expanded capabilities
-Consider deeper investment analysis, advanced planning/projections, expanded automation, additional integrations, and other deferred capabilities through separate product decisions. These are opportunities, not automatic commitments.
+1. Finish the scope reconciliation before adding work. Build only gaps confirmed against the owner-approved [minimum v1.0.0 scope](PRODUCT_DEFINITION.md#minimum-coherent-v100-scope-owner-confirmed-2026-11-05).
+2. Complete the migration instructions before asking the owner to use them. The source folder remains unchanged throughout migration.
+3. Complete automated and synthetic checks before live synthetic acceptance. Complete live acceptance before the feature freeze.
+4. Run final deployment and release checks against the exact release candidate. A successful CI or Pages run does not prove which build is served.
+5. Keep invented data in development, tests, CI, diagnostics, and public artifacts. Never put private financial data or credentials in the repository or logs.
+6. Guarded-code changes require owner merge after agent-assisted review. Other changes follow the repository's required-check merge policy. This roadmap does not authorize a merge, deployment, or production configuration change.
 
-## Work in order of use
+## Release blockers
 
-- Verify the single-user path before each versioned minor release: one designated Google account, one private database folder, one active device, explicit verified saves, and an encrypted backup restore. Use the [release safeguards checklist](RELEASE_VERIFICATION.md). The 2026-11-24 owner GO covers this path; see [current state](CURRENT_STATE.md#owner-decision-go-for-real-financial-data). No account switching, simultaneous editing, automatic backups or cleanup are necessary for this path.
-- Make the common workflow easy to find before adding richer screens: open the tracker and see money in and out, find what needs review, and look at one monthly trend with gaps and estimates labeled. Reuse existing reports and sources. Judge the interface by whether those tasks are clear on the intended devices, not by the number of cards or controls.
-- Keep the legacy migration wizard separate from readiness engineering. Resume it only at the owner's direction. Its synthetic completion is not permission to process the private workbook or save real data.
-- Compare a representative invented workload against accepted open and save goals before proposing a storage redesign. Retain integrity checks and evidence; do not trade verification for a faster benchmark.
+Incorrect totals, duplicate or missing financial records, data loss, privacy failures, failed recovery, or an unverified deployed build block release. The owner may accept documented cosmetic defects after reviewing the evidence. January 1 is a target, not a reason to lower a gate.
 
-This sequence does not silently remove features from the agreed v1.0 scope. If the agreed scope cannot be completed and accepted by January 1, choose a smaller milestone or explicitly agree which features to defer.
+## Deferred work
 
-## Sequencing rules
-
-- Alpha and Beta are deployable development milestones, not semantic-version releases.
-- PR numbers do not prescribe merge order. Sequence by dependency, risk, reviewability, and readiness.
-- Use synthetic data for development and acceptance. A separate real-data smoke test is not required; this does not waive non-test production gates.
-- Original CSVs are parsed locally and never uploaded or persisted by the app; approved private persistence retains normalized records and required provenance only. See [ADR-010](ARCHITECTURE_DECISIONS.md#adr-010-local-only-original-csv-files).
-- Manual file imports remain permanent even if a sustainable authorized direct integration is later available.
-- Preserve the $0 recurring-cost constraint, privacy, correctness, and recoverability over schedule or visual polish.
-- January 1, 2027 is a target, not permission to weaken acceptance. Defer release if gates are unmet.
+Dashboard customization, live investment pricing, investment performance calculations, advanced tax-lot analysis, debt-payoff modeling, sophisticated forecasting, goals, saved what-if scenarios, advanced budget customization, additional institution integrations, and simultaneous multi-device editing remain outside v1.0.0. The [product definition](PRODUCT_DEFINITION.md#minimum-coherent-v100-scope-owner-confirmed-2026-11-05) records the full deferred scope. A later release requires a separate product decision.

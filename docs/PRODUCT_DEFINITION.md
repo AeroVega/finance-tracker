@@ -355,7 +355,7 @@ Preserve backward compatibility where reasonable, keep financial history portabl
 
 **Owner-confirmed 2026-11-05:** Documented cosmetic issues may be accepted for release. Incorrect totals, data loss, and privacy failures block release. The owner must review the evidence before approving release. Existing mandatory security, cost, recovery, and production-authorization gates remain in force. This defines the acceptance boundary; it does not approve a release, merge, or production use.
 
-The January 1, 2027 v1.0.0 target is a planning target, not permission to weaken correctness, privacy, recovery, or production-readiness requirements. The owner-confirmed minimum feature scope is recorded below; the detailed dependency-aware delivery schedule and measurable acceptance criteria remain to be established.
+The January 1, 2027 v1.0.0 target is a planning target, not permission to weaken correctness, privacy, recovery, or production-readiness requirements. The owner-confirmed minimum feature scope is recorded below. The dated delivery schedule and acceptance conditions are in the [roadmap](ROADMAP.md).
 
 ### Minimum coherent v1.0.0 scope — owner-confirmed 2026-11-05
 
@@ -439,7 +439,7 @@ PR #25 remains synthetic-only. Its merge does **not** authorize production finan
 This document captures product-level intent. Detailed technical decisions remain in their specific contracts:
 - [Project charter](PROJECT_CHARTER.md)
 - [Roadmap](ROADMAP.md)
-- [Next steps and handoff](NEXT_STEPS.md)
+- [Release working rules](NEXT_STEPS.md)
 - [Architecture decisions](ARCHITECTURE_DECISIONS.md)
 - [Database identity and lifecycle](archive/RETIRED_STORAGE_DESIGNS.md)
 - [Data model and reconciliation principles](DATA_MODEL.md)
