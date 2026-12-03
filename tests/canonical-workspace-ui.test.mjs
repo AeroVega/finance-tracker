@@ -33,9 +33,9 @@ async function workspacePage({ledger = recipe.ledger, overrides = {}} = {}) {
   const timeouts = new Map();
   const timers = { setTimeout(callback, delay) { timeouts.set(callback, delay); return callback; }, clearTimeout(callback) { timeouts.delete(callback); } };
   const flushSearch = async () => { const callbacks = [...timeouts.keys()]; timeouts.clear(); for (const callback of callbacks) await callback(); };
-  const createCopy=async(seed)=>{
+  const createCopy=async(seed, format='full-snapshot-v1')=>{
     http=new HttpFullSnapshotDrive();
-    lifecycle=new FullSnapshotApplication({folderId:http.folderId,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,
+    lifecycle=new FullSnapshotApplication({folderId:http.folderId,format,accessToken:()=> 'invented-test-token',fetchImpl:http.fetch,cryptoImpl:webcrypto,
       lifecycleTarget:null,isOnline:()=>browserNavigator?.onLine!==false,setIntervalImpl:()=>1,clearIntervalImpl:()=>{},visibilityDelayMs:0,
       onStatus:status=>storage?.options.onStatus(status)});
     await lifecycle.start({initialize:true});
@@ -75,7 +75,7 @@ async function workspacePage({ledger = recipe.ledger, overrides = {}} = {}) {
       }
       if (options.requireEmpty === true) {
         assert.equal(options.requireExisting, undefined);
-        await createCopy(null);
+        await createCopy(null, 'lean-ledger-v1');
       } else {
         assert.equal(options.requireExisting, true);
         assert.equal(options.requireEmpty, undefined);
@@ -1202,19 +1202,41 @@ test('pending or unknown corrections clear effective posting date and never subm
   assert.equal(h.state.writes,0);
 });
 
-test('Storage names the verified full-snapshot format only while a saved copy is open', async () => {
+test('Storage warns on full-snapshot v1 and hides the notice for a new lean-ledger v1 folder', async () => {
   const h = await workspacePage();
   assert.match(h.get('storage-format').textContent, /No saved format currently verified/);
   await h.click('open-ledger');
   assert.match(h.get('storage-format').textContent, /Last verified saved format: full-snapshot-v1/);
+  assert.equal(h.get('storage-deprecation-notice').hidden, false);
+  await h.click('storage-migration-link');
+  assert.equal(h.get('full-snapshot-migration').open, true);
   await h.click('release-ledger');
   assert.match(h.get('storage-format').textContent, /No saved format currently verified/);
+  assert.equal(h.get('storage-deprecation-notice').hidden, true);
   await h.click('create-ledger');
-  assert.match(h.get('storage-format').textContent, /Last verified saved format: full-snapshot-v1/);
+  assert.match(h.get('storage-format').textContent, /Last verified saved format: lean-ledger-v1/);
+  assert.equal(h.get('storage-deprecation-notice').hidden, true);
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /one complete canonical ledger snapshot and a small commit envelope/);
-  assert.match(html, /Opening and recovery verify retained history/);
-  assert.match(html, /Old-format folders are unsupported and are never silently converted/);
+  assert.match(html, /Move a full-snapshot v1 folder to lean ledger v1/);
+  assert.match(html, /Download an encrypted backup/);
+  assert.match(html, /Restore backup to new empty folder/);
+  assert.match(html, /The app compares the restored ledger and report data with the backup/);
+  assert.match(html, /does not change the source's saved records or delete the folder/);
+});
+
+test('Activity can group by transaction type without changing Home totals', async () => {
+  const h = await workspacePage(); await h.click('open-ledger'); await h.navigate('#transactions'); await h.choose('month-filter', '');
+  const summary = text(h.get('summary-cards'));
+  await h.choose('activity-grouping', 'type');
+  const rows = records(h), headers = h.get('transaction-rows').children.filter(row => row.className.includes('type-group'));
+  assert.ok(headers.length > 1);
+  assert.equal(new Set(rows.map(row => row.attributes['data-kind'])).size > 1, true);
+  assert.deepEqual(rows.map(row => row.attributes['data-kind']), [...rows.map(row => row.attributes['data-kind'])].sort());
+  assert.deepEqual(headers.map(row => row.attributes['data-group-type']), [...new Set(rows.map(row => row.attributes['data-kind']))]);
+  assert.ok(headers.every(row => text(row).toLowerCase().includes(row.attributes['data-group-type'].replaceAll('-', ' '))));
+  assert.equal(text(h.get('summary-cards')), summary);
+  await h.choose('activity-grouping', 'month');
+  assert.equal(h.get('transaction-rows').children.some(row => row.className.includes('type-group')), false);
 });
 
 

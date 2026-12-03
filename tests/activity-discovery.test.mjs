@@ -87,6 +87,30 @@ test('unfiltered month sections equal the posted month report; filtered sections
   assert.equal(flagged.groups[0].notCounted, flagged.filteredCount - transfers);
 });
 
+test('transaction type grouping shows each mixed row once and preserves report totals', () => {
+  const base = all({}), grouped = all({grouping:'type'});
+  assert.deepEqual(grouped.summary, base.summary);
+  assert.ok(grouped.groups.length > 1);
+  assert.deepEqual(grouped.groups.map(group => group.type), [...grouped.groups.map(group => group.type)].sort());
+  assert.equal(grouped.groups.reduce((count, group) => count + group.count, 0), grouped.filteredCount);
+  assert.deepEqual(grouped.rows.map(row => row.activityId).sort(), base.rows.map(row => row.activityId).sort());
+  assert.equal(new Set(grouped.rows.map(row => row.activityId)).size, grouped.rows.length);
+  assert.ok(grouped.rows.some(row => row.categoryId === 'groceries'));
+  assert.ok(grouped.rows.some(row => row.categoryId === 'dining'));
+  assert.ok(grouped.rows.some(row => row.needsReview));
+  assert.ok(grouped.rows.some(row => !row.needsReview));
+  for (const group of grouped.groups) {
+    assert.equal(group.count, grouped.rows.filter(row => row.activityKind === group.type).length);
+  }
+  const categoryFiltered = all({grouping:'type', categories:['groceries']});
+  assert.ok(categoryFiltered.rows.length > 0);
+  assert.ok(categoryFiltered.rows.every(row => row.categoryId === 'groceries'));
+  const reviewFiltered = all({grouping:'type', reviewOnly:true});
+  assert.ok(reviewFiltered.rows.length > 0);
+  assert.ok(reviewFiltered.rows.every(row => row.needsReview));
+  assert.ok(all({grouping:'type', sort:'largest-out'}).groups.length > 0);
+});
+
 test('a pending row is listed, counted as not counted and excluded from its section total', () => {
   const target = getEffectiveActivities(ledger).find(activity => activity.activityKind === 'spending' && activity.effectiveDate.startsWith('2025-12'));
   const pending = applyFinancialEvent(ledger, {activityId:target.activityId, type:'posting-status-correction', commandId:'invented-pending-command',
@@ -113,7 +137,7 @@ test('limit shows a growing prefix and the one-shot view matches the cached read
 
 test('invalid discovery options fail closed', () => {
   const reader = createWorkspaceViewReader(ledger);
-  for (const options of [{types:['groceries']}, {types:'spending'}, {categories:[null]}, {sort:'amount'}, {limit:0}, {limit:1.5}, {pendingOnly:'yes'}]) {
+  for (const options of [{types:['groceries']}, {types:'spending'}, {categories:[null]}, {sort:'amount'}, {grouping:'category'}, {limit:0}, {limit:1.5}, {pendingOnly:'yes'}]) {
     assert.throws(() => reader.view(options), /invalid-workspace-options/);
   }
 });

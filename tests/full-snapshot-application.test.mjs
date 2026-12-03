@@ -54,11 +54,13 @@ test('an existing full-snapshot v1 folder opens, saves and backs up as full-snap
   session.correct({activityId:session.ledger.activities[0].activityId,type:'category-correction',categoryId:'invented',rationale:'Invented correction'});const expected=structuredClone(session.ledger);
   await session.save();await session.reopen();assert.deepEqual(session.ledger,expected);
   assert.equal(names(h.http).some(name=>name.startsWith('ft-lean-')||name.startsWith('finance-tracker-lean-ledger')),false,'nothing in lean ledger v1 format was written');
+  const originalFiles=names(h.http);
   const raw=await session.exportBackup(),backup=JSON.parse(new TextDecoder().decode(raw));assert.equal(backup.format,'finance-tracker-full-snapshot-backup');
   await session.release();await session.importBackup(raw);
   drive.http=new HttpFullSnapshotDrive();await session.restoreBackupToNewCopy();
   assert.equal(storage.lifecycle.format,'lean-ledger-v1');assert.equal(session.mode,'saved');assert.deepEqual(session.ledger,expected);
   assert.ok(names(drive.http).some(name=>name.startsWith('ft-lean-')));
+  assert.deepEqual(names(h.http),originalFiles,'migration leaves the source folder unchanged');
  });
 });
 test('the folder manifest selects the storage format and two manifests are ambiguous',async()=>{
@@ -82,7 +84,7 @@ test('failed release never reports released and a null event target is supported
 test('new app navigation never sends a fresh-copy test to a legacy seeder or storage workbench',async()=>{
  const {readFile}=await import('node:fs/promises');const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
  for(const path of ['prototype/synthetic-year.html','prototype/pr28-import.html','prototype/pr25-acceptance.html?guide=v5','prototype/acceptance.html','prototype/'])assert.ok(!html.includes(`href="${path}"`),path);
- assert.match(html,/full-snapshot v1/);assert.match(html,/Old-format folders are unsupported/);
+ assert.match(html,/full-snapshot v1/);assert.match(html,/New folders use lean ledger v1/);assert.match(html,/Older unsupported formats are never converted/);
 });
 
 test('unresolved save refuses release without relinquishing recovery ownership',async()=>{

@@ -112,6 +112,11 @@
 
         <div id="overview-loaded" class="home" hidden>
           <div class="home-main">
+            <aside id="storage-deprecation-notice" class="notice" hidden aria-labelledby="storage-deprecation-heading">
+              <h2 id="storage-deprecation-heading">This folder uses full-snapshot v1</h2>
+              <p>It remains supported. New folders use lean ledger v1. To move this copy, use the migration steps in More. The app creates and verifies a new copy while preserving this folder's saved records.</p>
+              <a id="storage-migration-link" href="#storage">See migration steps in More</a>
+            </aside>
             <section id="first-run" class="home-block first-run" hidden aria-labelledby="first-run-heading">
               <h2 id="first-run-heading">Start here</h2>
               <p class="block-meta">This database has no imported transactions yet.</p>
@@ -263,12 +268,13 @@
                 <label id="pending-chip" class="filter-chip" for="pending-only" hidden><input id="pending-only" type="checkbox" disabled><span>Pending</span><span id="pending-facet-count" class="chip-count"></span></label>
               </fieldset>
               <label class="sort-field" for="activity-sort"><span>Sort</span><select id="activity-sort" disabled><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="largest-out">Largest money out</option><option value="largest-in">Largest money in</option></select></label>
+              <label class="sort-field grouping-field" for="activity-grouping"><span>Group</span><select id="activity-grouping" disabled><option value="month">By month</option><option value="type">By transaction type</option></select></label>
             </div>
           </div>
           <div id="active-filters" class="active-filters" hidden><ul id="active-filter-chips" class="active-filter-chips" aria-label="Active filters"></ul><button id="clear-activity-filters" class="text-button" type="button" hidden>Clear all</button></div>
         </div>
         <dialog id="filter-sheet" class="filter-sheet" aria-labelledby="filter-sheet-title">
-          <span class="sheet-handle" aria-hidden="true"></span><div class="sheet-head"><h2 id="filter-sheet-title">Filter and sort</h2><button id="close-filter-sheet" class="text-button" type="button">Close</button></div>
+          <span class="sheet-handle" aria-hidden="true"></span><div class="sheet-head"><h2 id="filter-sheet-title">Filter, sort and group</h2><button id="close-filter-sheet" class="text-button" type="button">Close</button></div>
           <div id="filter-sheet-body" class="sheet-body"></div>
           <div class="sheet-foot"><button id="clear-sheet-filters" class="text-button" type="button">Clear all</button><button id="apply-filter-sheet" class="primary-button" type="button">Show results</button></div>
         </dialog>
@@ -547,6 +553,22 @@
           <div id="more-connect" class="connect-slot"></div>
         </section>
 
+        <details class="disclosure more-section" id="full-snapshot-migration">
+          <summary>Move a full-snapshot v1 folder to lean ledger v1</summary>
+          <div class="disclosure-body">
+            <p>Migration makes a separate copy. The original saved records remain unchanged, and the folder stays available.</p>
+            <ol>
+              <li>Save all changes in the original folder. Resolve any save or recovery warning first.</li>
+              <li>Open <strong>Backup</strong>. Download an encrypted backup and keep its password and file safe.</li>
+              <li>Choose <strong>Close this folder</strong>. This ends the tab's session. The saved records remain unchanged.</li>
+              <li>On Home, choose <strong>Restore from a backup</strong>. Select the backup file, enter its password, and check the preview.</li>
+              <li>Choose <strong>Restore backup to new empty folder</strong>. Select a newly created empty folder with the same data class as the source.</li>
+              <li>Wait for independent verification. The restored folder uses lean ledger v1. Keep the original until you have checked the new copy.</li>
+            </ol>
+            <p>The app compares the restored ledger and report data with the backup. It does not change the source's saved records or delete the folder.</p>
+          </div>
+        </details>
+
         <details class="disclosure more-section historical-summary-panel" id="workbook-history"><summary>Workbook history</summary>
           <a class="row-link" href="#migration"><span>History migration<small>Type the old workbook’s monthly history in, one year at a time</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
           <div id="historical-summary-workflow"></div>
@@ -588,9 +610,9 @@
             </section>
             <details class="disclosure technical-details"><summary>Storage details</summary>
               <h3>Storage format</h3>
-              <p id="storage-format" class="field-help">No saved copy loaded. New copies use full-snapshot v1.</p>
-              <p class="field-help">This build stores one complete canonical ledger snapshot and a small commit envelope for each save. Use a fresh empty folder. Old-format folders are unsupported and are never silently converted.</p>
-              <p class="field-help">Snapshots are limited to 8 MiB. Opening and recovery verify retained history; ordinary saves verify current data and the new transition, so corruption limited to historical snapshots may be discovered later. This is not bounded-memory loading. Keep this tab open during writes and use recovery after an interrupted save.</p>
+              <p id="storage-format" class="field-help">No saved copy loaded. New folders use lean ledger v1.</p>
+              <p class="field-help">New folders use lean ledger v1. Existing full-snapshot v1 folders remain supported and keep their format until you migrate them. Older unsupported formats are never converted.</p>
+              <p class="field-help">A full-snapshot v1 snapshot is limited to 8 MiB and Open and recovery audit retained history. Lean ledger v1 stores up to 5,000,000 bytes and Open and recovery audit the newest transition. Both formats verify saves and require recovery after an interrupted write. Keep this tab open during writes.</p>
               <h3>Last successful storage action</h3>
               <p class="field-help">Counts and timing only, kept in this tab until cleared or reloaded. Request totals cover the storage lifecycle only, excluding the folder picker and connection preflight. Totals are unavailable if the connection was created or replaced during the action. Manifest PATCH attempts exclude session heartbeats. Purpose counts include retries and listing pages, not unique objects. Header durations overlap and exclude body reading; their sum is not action time. HTTP 404 counts do not imply expected absences.</p>
               <pre id="success-metrics">No successful action recorded in this tab.</pre>

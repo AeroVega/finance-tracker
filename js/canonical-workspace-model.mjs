@@ -210,19 +210,20 @@ function buildWorkspaceScope(ledger, effective, {accountId, month}, index = null
  * condition, matched by size in its own currency, as rules match.
  */
 function workspaceOptions({accountId = '', month = '', query = '', reviewOnly = false, page = 0, pageSize = 25,
-  types = [], categories = [], pendingOnly = false, sort = 'newest', limit = null, dateFrom = '', dateTo = '', amount = null} = {}) {
+  types = [], categories = [], pendingOnly = false, sort = 'newest', grouping = 'month', limit = null, dateFrom = '', dateTo = '', amount = null} = {}) {
   if ((dateFrom !== '' && !isCalendarDate(dateFrom)) || (dateTo !== '' && !isCalendarDate(dateTo)) || (dateFrom && dateTo && dateFrom > dateTo) ||
       (amount !== null && !validAmountCondition(amount))) fail('invalid-workspace-options');
   if (typeof accountId !== 'string' || typeof query !== 'string' || typeof reviewOnly !== 'boolean' || typeof pendingOnly !== 'boolean' ||
       !Number.isSafeInteger(page) || page < 0 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 500 ||
       !Array.isArray(types) || !types.every(type => ACTIVITY_TYPE_GROUPS.includes(type)) ||
       !Array.isArray(categories) || !categories.every(category => typeof category === 'string') ||
-      !ACTIVITY_SORTS.includes(sort) || (limit !== null && (!Number.isSafeInteger(limit) || limit < 1))) fail('invalid-workspace-options');
+      !ACTIVITY_SORTS.includes(sort) || !['month', 'type'].includes(grouping) ||
+      (limit !== null && (!Number.isSafeInteger(limit) || limit < 1))) fail('invalid-workspace-options');
   if (month !== '') periodBounds(month);
   return {accountId, month, query, reviewOnly, page, pageSize, types:[...new Set(types)].sort(), categories:[...new Set(categories)].sort(), pendingOnly, sort, limit,
-    dateFrom, dateTo, amount:amount && {comparison:amount.comparison, currency:amount.currency, amount:amount.amount, maxAmount:amount.maxAmount}};
+    dateFrom, dateTo, amount:amount && {comparison:amount.comparison, currency:amount.currency, amount:amount.amount, maxAmount:amount.maxAmount}, grouping};
 }
-const filterKey = ({query, reviewOnly, pendingOnly, types, categories, sort, dateFrom, dateTo, amount}) => JSON.stringify([query, reviewOnly, pendingOnly, types, categories, sort, dateFrom, dateTo, amount]);
+const filterKey = ({query, reviewOnly, pendingOnly, types, categories, sort, grouping, dateFrom, dateTo, amount}) => JSON.stringify([query, reviewOnly, pendingOnly, types, categories, sort, grouping, dateFrom, dateTo, amount]);
 
 const searchableText = row => [row.sourceDescription, row.normalizedDescription, row.accountName, row.categoryId,
   row.activityKind, row.lifecycleStatus, row.sourceAction, row.securitySymbol, row.currency,
@@ -351,7 +352,7 @@ function searchMatcher(searchTexts, {query, dateFrom, dateTo, amount}) {
 }
 
 function filterWorkspaceRows(scope, searchTexts, selection) {
-  const {reviewOnly, pendingOnly, types, categories, sort} = selection;
+  const {reviewOnly, pendingOnly, types, categories, sort, grouping} = selection;
   const searching = searchMatcher(searchTexts, selection), typeSet = new Set(types), categorySet = new Set(categories);
   let rows = scope.rows;
   if (reviewOnly || pendingOnly || searching || typeSet.size || categorySet.size) {
@@ -359,7 +360,8 @@ function filterWorkspaceRows(scope, searchTexts, selection) {
       (!typeSet.size || typeSet.has(row.typeGroup)) && (!categorySet.size || categorySet.has(categoryKey(row)) || categorySet.has(row.reportedCategoryId)) &&
       (!searching || searching(row, i)));
   }
-  return sortWorkspaceRows(rows, sort);
+  const sorted = sortWorkspaceRows(rows, sort);
+  return grouping === 'type' ? sorted.sort((a, b) => a.activityKind.localeCompare(b.activityKind)) : sorted;
 }
 
 /** Scope rows arrive newest first. Other orders are stable and never round amounts. */
@@ -384,10 +386,22 @@ function sortWorkspaceRows(rows, sort) {
   return sorted;
 }
 
-/** Month sections for date orders. Totals use the shared report rule, so a
- * header never counts pending, unclassified or conflicting activity. They total
- * the matching rows only: a filtered header is a subtotal, not a month total. */
-function groupWorkspaceRows(scope, rows, {sort}) {
+/** Group the selected rows by exact transaction kind or, by default, by month.
+ * Month totals use the shared report rule, so a header never counts pending,
+ * unclassified or conflicting activity. A filtered header is a subtotal. */
+function groupWorkspaceRows(scope, rows, {sort, grouping}) {
+  if (grouping === 'type') {
+    const groups = [];
+    let current = null;
+    for (const row of rows) {
+      if (!current || current.type !== row.activityKind) {
+        current = {type:row.activityKind, count:0};
+        groups.push(current);
+      }
+      current.count++;
+    }
+    return groups;
+  }
   if (!['newest', 'oldest'].includes(sort)) return [];
   const accounts = new Map(scope.accounts.map(account => [account.accountId, account]));
   const groups = [];
