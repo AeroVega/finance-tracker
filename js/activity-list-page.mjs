@@ -1,4 +1,4 @@
-/* Activity list: filters and search, month groups, the inline review decision,
+/* Activity list: filters and search, month or type groups, the inline review decision,
    the filter sheet and paging. Filters change rows only, never account or
    period totals. See docs/DESIGN.md#activity.
    The workspace controller owns the session, the period and the rendered view;
@@ -12,7 +12,7 @@ const SORT_LABELS = {newest:'Newest first', oldest:'Oldest first', 'largest-out'
 const INLINE_REASONS = new Set(['unclassified-activity', 'classification-amount-conflict', 'unmatched-refund', 'deleted-category', 'transfer-account-missing', 'transfer-unmatched', 'unknown-lifecycle']);
 // Date and amount search. The inputs are the only state; the functions below read them.
 const RANGE_INPUTS = ['date-filter-mode', 'date-filter-from', 'date-filter-to', 'amount-filter-comparison', 'amount-filter-value', 'amount-filter-max', 'amount-filter-currency'];
-const FILTER_CONTROLS = ['account-filter', 'month-filter', 'transaction-search', 'review-only', 'pending-only', 'activity-sort', 'open-filters', 'type-facet-toggle', 'category-facet-toggle', 'date-facet-toggle', 'amount-facet-toggle', ...RANGE_INPUTS, 'show-more', 'clear-activity-filters', 'clear-sheet-filters'];
+const FILTER_CONTROLS = ['account-filter', 'month-filter', 'transaction-search', 'review-only', 'pending-only', 'activity-sort', 'activity-grouping', 'open-filters', 'type-facet-toggle', 'category-facet-toggle', 'date-facet-toggle', 'amount-facet-toggle', ...RANGE_INPUTS, 'show-more', 'clear-activity-filters', 'clear-sheet-filters'];
 
 export function mountActivityList({$, node, document, window, setTimeout, clearTimeout, session, run, render, announce, addOptions, isBusy, getListView, inspectActivity, startRuleFrom,
   transferMatchCounts, money, label, plural, monthLabel, chevron, categoryLabel, categorySwatch, transferPath, reviewReason, postingLabel, typeLabels, typeName,
@@ -48,7 +48,7 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
   function resetActivityFilters() {
     activityFilters.types.clear(); activityFilters.categories.clear();
     for (const id of RANGE_INPUTS) $(id).value = '';
-    $('review-only').checked = false; $('pending-only').checked = false; $('activity-sort').value = 'newest';
+    $('review-only').checked = false; $('pending-only').checked = false; $('activity-sort').value = 'newest'; $('activity-grouping').value = 'month';
     listLimit = PAGE_ROWS; quickOpen = null; quickDrafts.clear();
   }
   function cancelSearch() { clearTimeout(searchTimer); searchTimer = null; }
@@ -78,15 +78,20 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
     $('clear-activity-filters').hidden = !filtered;
     reviewButtons.clear(); decideButtons.clear();
     $('transaction-rows').replaceChildren();
-    const groups = new Map(view.groups.map(group => [group.month, group]));
+    const grouping = $('activity-grouping').value || 'month';
+    const groupKey = grouping === 'type' ? 'type' : 'month';
+    const groups = new Map(view.groups.map(group => [group[groupKey], group]));
     const grouped = view.groups.length > 0;
     $('transaction-table-wrap').dataset.grouped = String(grouped);
-    let month;
+    let previousGroup;
     for (const row of view.rows) {
       const rowMonth = (row.reportingDate ?? row.effectiveDate)?.slice(0, 7) ?? null;
-      if (grouped && rowMonth !== month) {
-        month = rowMonth;
-        $('transaction-rows').append(monthHeader(groups.get(rowMonth), filtered));
+      const key = grouping === 'type' ? row.activityKind : rowMonth;
+      if (grouped && key !== previousGroup) {
+        previousGroup = key;
+        $('transaction-rows').append(grouping === 'type'
+          ? typeHeader(groups.get(key), label(key))
+          : monthHeader(groups.get(key), filtered));
       }
       $('transaction-rows').append(transactionRow(row));
       if (quickOpen === row.activityId && session.canEdit()) $('transaction-rows').append(quickReviewRow(row));
@@ -137,6 +142,16 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
       totals.append(note);
     }
     head.append(title, totals); th.append(head); tr.append(th);
+    return tr;
+  }
+  function typeHeader(group, typeLabel) {
+    const tr = node('tr', undefined, 'month-group type-group'); tr.setAttribute('role', 'row'); tr.dataset.group = 'type';
+    tr.setAttribute('data-group-type', group?.type ?? '');
+    const th = node('th', undefined, 'month-group-cell'); th.setAttribute('role', 'rowheader'); th.setAttribute('scope', 'colgroup'); th.setAttribute('colspan', '5');
+    const head = node('div', undefined, 'month-head');
+    const title = node('p', undefined, 'month-title');
+    title.append(node('strong', typeLabel), node('span', plural(group?.count ?? 0, 'activity', 'activities'), 'month-count'));
+    head.append(title); th.append(head); tr.append(th);
     return tr;
   }
   function transactionRow(row) {
@@ -458,7 +473,7 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
     if (facetsInSheet) { $('facet-home').append($('activity-facets')); facetsInSheet = false; }
   }
 
-  for (const id of ['account-filter', 'month-filter', 'review-only', 'pending-only', 'activity-sort']) $(id).addEventListener('change', () => { if (!isBusy()) { listLimit = PAGE_ROWS; render(); } });
+  for (const id of ['account-filter', 'month-filter', 'review-only', 'pending-only', 'activity-sort', 'activity-grouping']) $(id).addEventListener('change', () => { if (!isBusy()) { listLimit = PAGE_ROWS; render(); } });
   for (const id of RANGE_INPUTS) $(id).addEventListener(id.endsWith('-value') || id.endsWith('-max') ? 'input' : 'change', () => {
     if (isBusy() || !session.ledger) return;
     listLimit = PAGE_ROWS; quickOpen = null; render();
@@ -512,7 +527,7 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
     filters() {
       const date = dateSearch();
       return {query:$('transaction-search').value, reviewOnly:$('review-only').checked, pendingOnly:$('pending-only').checked,
-        types:[...activityFilters.types], categories:[...activityFilters.categories], sort:$('activity-sort').value || 'newest',
+        types:[...activityFilters.types], categories:[...activityFilters.categories], sort:$('activity-sort').value || 'newest', grouping:$('activity-grouping').value || 'month',
         dateFrom:date?.from ?? '', dateTo:date?.to ?? '', amount:amountSearch(), limit:listLimit};
     },
     searchesEveryDate,

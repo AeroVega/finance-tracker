@@ -48,6 +48,8 @@ The review found one verified implementation gap in the v1.0.0 scope:
 
 This is the only implementation gap added from this review. The SoFi real-record workflow, live lean-ledger acceptance, and current iPhone and iPad acceptance are verification gates already listed above; they are not inferred code defects. The owner-confirmed requirements defer live pricing, investment performance, goals, saved scenarios, and advanced budget customization.
 
+**Branch follow-up, 2026-12-02:** Activity grouping and the full-snapshot v1 migration notice and guide are implemented on `t3/roadmap-deadline-work`. The Activity and workspace UI checks pass 132/132; the full-snapshot migration path checks pass 18/18. The branch remains unmerged. Live Drive and device acceptance remain open.
+
 ## Dependencies and release rules
 
 1. Finish the scope reconciliation before adding work. Build only gaps confirmed against the owner-approved [minimum v1.0.0 scope](PRODUCT_DEFINITION.md#minimum-coherent-v100-scope-owner-confirmed-2026-11-05).

@@ -405,10 +405,11 @@ function refresh() {
     : session.mode === 'preview' ? 'Synthetic · backup preview' : session.ledger ? (session.needsReopen ? 'Synthetic · read-only' : 'Synthetic saved copy') : 'Synthetic folder (not open)';
   explainActionAvailability();
   $('storage-format').textContent = session.mode === 'preview'
-    ? 'Backup preview, not saved yet. Restoring to a new folder uses full-snapshot v1. Old-format folders are unsupported.'
+    ? 'Backup preview, not saved yet. Restoring to a new folder uses lean ledger v1. Older unsupported formats are never converted.'
     : session.ledger && session.store?.base
       ? `Last verified saved format: ${session.store.valueCodec}.${session.needsReopen ? ' Reopen to verify the current copy.' : ''}`
-      : 'No saved format currently verified. New synthetic copies use full-snapshot v1; old formats are unsupported.';
+      : 'No saved format currently verified. New folders use lean ledger v1; older unsupported formats are never converted.';
+  $('storage-deprecation-notice').hidden = session.store?.valueCodec !== 'full-snapshot-v1';
 }
 // Explain disabled actions where they remain discoverable, including touch and
 // keyboard users. Eligibility remains enforced by the controls and handlers.
@@ -511,6 +512,7 @@ function confirmReplace(message = 'Replace your local draft with verified saved 
   announce('Action cancelled. Your local draft is unchanged.');
   return false;
 }
+$('storage-migration-link').addEventListener('click', () => { $('full-snapshot-migration').open = true; });
 function addOptions(select, options, selected, first) {
   select.replaceChildren();
   for (const [value, text] of [['', first], ...options]) { const option = node('option', text); option.value = value; select.append(option); }

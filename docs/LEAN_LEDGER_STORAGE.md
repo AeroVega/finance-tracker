@@ -34,6 +34,12 @@ The class markers are the same in both formats: `syntheticOnly: true`, or `dataC
 
 The read-only admission names the format. The engine refuses an admission of the other format.
 
+## Moving a full-snapshot v1 folder to lean ledger v1
+
+Existing full-snapshot v1 folders stay supported and keep their format. To move one, create an encrypted backup, close the source folder, and restore the backup to a new empty folder of the same data class. Restore writes lean ledger v1 and independently checks the restored ledger and its report data against the backup. The source's saved records are not changed, and the source folder is not deleted.
+
+Keep the source folder until you have checked the restored copy. An interrupted or unverifiable restore needs recovery before you continue; do not delete either folder to retry.
+
 ## Snapshot encoding
 
 `js/lean-ledger-codec.mjs` turns a ledger into stored bytes in two steps.
