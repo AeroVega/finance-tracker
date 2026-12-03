@@ -210,6 +210,8 @@ export class DashboardSyntheticStorage {
         this.config = config;
         return config;
       });
+      // A failed load must not be cached: the next prepare() call retries it.
+      this.readyPromise.catch(() => { this.readyPromise = null; });
     }
     return this.readyPromise;
   }
@@ -265,8 +267,8 @@ export class DashboardSyntheticStorage {
    * Picker metadata read and before any folder-content read. A connected
    * session, or a caller that already holds data of one class (`dataClass`),
    * refuses a title of the other class. */
-  async connect({ requireEmpty = false, requireExisting = false, dataClass: requiredClass = null } = {}) {
-    if (this.busy) throw new Error("A storage operation is already in progress.");
+  async connect({ requireEmpty = false, requireExisting = false, dataClass: requiredClass = null, beforePicker = null } = {}) {
+    if (this.busy) throw new AppError("operation-in-progress");
     this.busy = true;
     try {
       this.publish("connecting", "Loading Google services and deployment configuration…");
@@ -275,14 +277,19 @@ export class DashboardSyntheticStorage {
       const authorization = requestToken(config.clientId);
       const response = await authorization;
       const candidate = await this.authorizeAccount(response);
+      // Slow checks run here, after the popup, so they cannot expire the click's
+      // user activation. No folder has been chosen or touched yet.
+      if (beforePicker) await beforePicker();
       const candidateToken = () => {
         if (Date.now() >= candidate.expiresAt - 5000) throw new AppError('authorization-required');
         return candidate.token;
       };
-      const folder = await new Promise((resolve, reject) => {
+      let picker;
+      let folder;
+      try { folder = await new Promise((resolve, reject) => {
         const view = new window.google.picker.DocsView(window.google.picker.ViewId.FOLDERS)
           .setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes(FOLDER_MIME);
-        const picker = new window.google.picker.PickerBuilder()
+        picker = new window.google.picker.PickerBuilder()
           .addView(view)
           .setOAuthToken(candidateToken())
           .setDeveloperKey(config.apiKey)
@@ -293,16 +300,16 @@ export class DashboardSyntheticStorage {
             const pickerResult = classifyPickerAction(data?.action, window.google.picker.Action);
             if (pickerResult === "pending") return;
             if (pickerResult === "error") return reject(googleStartupError("google-picker-unavailable", "Google Picker reported an error."));
-            if (pickerResult === "cancelled") return reject(new Error("Folder selection cancelled."));
+            if (pickerResult === "cancelled") return reject(new AppError("picker-cancelled"));
             const item = data.docs?.[0];
-            if (!item?.id) return reject(new Error("Google Picker returned no folder."));
+            if (!item?.id) return reject(new AppError("folder-unavailable"));
             try {
               const metadataResponse = await fetch(DRIVE_FILES + "/" + encodeURIComponent(item.id) + "?fields=id,name,mimeType,trashed", {
                 headers: { Authorization: "Bearer " + candidateToken() }
               });
-              if (!metadataResponse.ok) throw new Error("Drive folder verification failed (HTTP " + metadataResponse.status + ").");
+              if (!metadataResponse.ok) throw new AppError("folder-unavailable");
               const metadata = await metadataResponse.json();
-              if (metadata.id !== item.id || metadata.trashed || metadata.mimeType !== FOLDER_MIME) throw new Error("Select an available Drive folder, not a file.");
+              if (metadata.id !== item.id || metadata.trashed || metadata.mimeType !== FOLDER_MIME) throw new AppError("folder-unavailable");
               // The title selects the class; it never authorizes the folder. The
               // manifest header check below still refuses a ledger of the other class.
               const chosen = folderTitleClass(metadata.name);
@@ -316,13 +323,16 @@ export class DashboardSyntheticStorage {
                 ? "Confirm that “" + metadata.name + "” is a newly created EMPTY folder you own in Google Drive, shared with no one, dedicated only to your private Finance Tracker database. This app cannot see files outside its drive.file access."
                 : "Confirm that “" + metadata.name + "” is a newly created EMPTY folder you checked in Google Drive, dedicated only to invented test data. This app cannot see files outside its drive.file access. Upload the synthetic year here?";
               if (confirmation && !window.confirm(confirmation)) {
-                throw new Error("Folder selection cancelled.");
+                throw new AppError("picker-cancelled");
               }
               resolve({id: metadata.id, name: metadata.name, dataClass: chosen});
             } catch (error) { reject(error); }
           }).build();
         picker.setVisible(true);
-      });
+      }); } finally {
+        // Free the Picker iframe whether a folder was chosen, cancelled or refused.
+        try { picker?.dispose?.(); } catch { /* cleanup only */ }
+      }
 
       const dataClass = folder.dataClass;
       // A Picker result is a candidate, not proof of ownership or privacy.

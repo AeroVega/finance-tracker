@@ -1286,9 +1286,16 @@ refresh();
 createSyntheticFinancialYear().then(recipe => { freshYearLedger = recipe.ledger; refresh(); }).catch(error => {
   $('connection-status').textContent = showDiagnostic(error, {surface: 'workspace', target: $('connection-status'), page: pages.current});
 });
-persistence.prepare().then(() => { configured = true; refresh(); }).catch(error => {
-  configured = false;
-  $('connection-status').textContent = showDiagnostic(error, {surface: 'workspace', target: $('connection-status'), page: pages.current});
-  refresh();
-});
+// A failed load is retried when the browser reports it is back online or the page is shown again.
+function prepareStorage() {
+  if (configured) return;
+  persistence.prepare().then(() => { configured = true; refresh(); }).catch(error => {
+    configured = false;
+    $('connection-status').textContent = showDiagnostic(error, {surface: 'workspace', target: $('connection-status'), page: pages.current});
+    refresh();
+  });
+}
+prepareStorage();
+window.addEventListener('online', prepareStorage);
+window.addEventListener('pageshow', prepareStorage);
 detail.showFields(); refresh();

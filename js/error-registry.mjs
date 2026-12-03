@@ -53,6 +53,7 @@ const workspace = {
   'authorization-popup-blocked': 'The Google authorization popup could not open. Allow popups for this site, then try the connection button again. Your selected folder and local draft are unchanged.',
   'authorization-failed': 'Google authorization could not complete. Your selected folder and local draft are unchanged. Try connecting again; check Google access or browser restrictions if it keeps failing.',
   'picker-cancelled': 'Folder selection was cancelled. No saved records were replaced.',
+  'folder-unavailable': 'Google Drive did not return a usable folder. Choose an available folder, not a file, and try again. No saved records were replaced.',
   'synthetic-folder-required': 'Choose an existing invented-data folder with “synthetic” in its name. No saved records were replaced.',
   'private-folder-proof-failed': 'The selected folder could not be confirmed as an unshared Drive folder owned only by this account. No folder changes were made.',
   'base-conflict': 'The saved copy changed. Reopen verified records before deciding what to retry.',
@@ -266,7 +267,7 @@ const codeGroups = {
     migration-payload-mismatch migration-snapshot-missing migration-source-mismatch
     migration-target-identity-required missing-deletion-failure missing-import-id missing-restored-locator
     missing-source-locator module-load-failed operation-and-release-unconfirmed original-source-required
-    page-interrupted picker-cancelled preview-required provider-delete-failed release-required
+    page-interrupted picker-cancelled folder-unavailable preview-required provider-delete-failed release-required
     release-stale-session retained-original-migration-not-supported retained-originals-unsupported
     retention-clock-mismatch retention-not-expired retry-history-rewrite-refused review-rationale-required
     selection-cancelled session-claim-failed source-evidence-rewrite-refused source-graph-mismatch
@@ -393,7 +394,7 @@ const inputCodes = new Set(`rule-text-required invalid-rule-amount category-requ
  account-mapping-required coverage-dates-required coverage-order-invalid coverage-confirmation-required
  currency-required account-name-required distinct-account-required evidence-required review-rationale-required
  match-target-required`.split(/\s+/).filter(Boolean));
-const stateCodes = new Set(`no-rule-matches transfer-pair-unavailable offline authorization-required authorization-cancelled authorization-popup-blocked authorization-failed picker-cancelled selection-cancelled
+const stateCodes = new Set(`no-rule-matches transfer-pair-unavailable offline authorization-required authorization-cancelled authorization-popup-blocked authorization-failed picker-cancelled folder-unavailable selection-cancelled
  session-active stale-session reconnect-required reopen-before-editing storage-not-ready read-only read-only-inspection
  preview-required verified-preview-required existing-copy-required data-class-not-released`.split(/\s+/).filter(Boolean));
 const defectCodes = new Set(`unknown unexpected-error diagnostic-self-test module-load-failed
