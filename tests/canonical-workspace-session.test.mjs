@@ -32,7 +32,8 @@ async function setup(layout = 'full-snapshot-v1', fresh = false) {
     return result;
   };
   const storage = {lifecycle:null,accessToken:'invented-token',
-    async connect(options){calls.connects.push(options);this.lifecycle=lifecycle;},
+    // beforePicker runs after authorization and before any folder is chosen.
+    async connect({beforePicker,...options}={}){await beforePicker?.();calls.connects.push(options);this.lifecycle=lifecycle;},
     createLedgerStore(){return this.lifecycle.createLedgerStore();},
     async release(){const result=await this.lifecycle.release();this.lifecycle=null;return result;}};
   const session=new CanonicalWorkspaceSession({storage,online:()=>true});

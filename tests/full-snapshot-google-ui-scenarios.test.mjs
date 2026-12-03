@@ -14,8 +14,8 @@ async function setup({oauthFailure=null,pickerAction=null,shared=false}={}){
  const http=new ScenarioFullSnapshotDrive();let storage,session,cancel=false,tokenRequests=0,revoked=false;
  const previous={window:globalThis.window,fetch:globalThis.fetch};
  class View{setIncludeFolders(){return this;}setSelectFolderEnabled(){return this;}setMimeTypes(){return this;}}
- class Picker{addView(){return this;}setOAuthToken(){return this;}setDeveloperKey(){return this;}setAppId(){return this;}setOrigin(){return this;}setTitle(){return this;}setCallback(cb){this.cb=cb;return this;}build(){return this;}setVisible(){queueMicrotask(()=>this.cb(pickerAction?{action:pickerAction}:cancel?{action:'cancel'}:{action:'picked',docs:[{id:http.folderId}]}));}}
- const accountPins=new Map();
+ class Picker{addView(){return this;}setOAuthToken(){return this;}setDeveloperKey(){return this;}setAppId(){return this;}setOrigin(){return this;}setTitle(){return this;}dispose(){Picker.disposed++;}setCallback(cb){this.cb=cb;return this;}build(){return this;}setVisible(){Picker.shown++;queueMicrotask(()=>this.cb(pickerAction?{action:pickerAction}:cancel?{action:'cancel'}:{action:'picked',docs:[{id:http.folderId}]}));}}
+ Picker.shown=0;Picker.disposed=0;const accountPins=new Map();
  globalThis.window={localStorage:{getItem:key=>accountPins.get(key)??null,setItem:(key,value)=>accountPins.set(key,value)},location:{origin:'https://example.invalid'},confirm:()=>true,google:{accounts:{oauth2:{initTokenClient:({callback,error_callback})=>({requestAccessToken:()=>{tokenRequests++;revoked=false;if(oauthFailure==='throw')throw new Error('invented-private-provider-secret');else if(oauthFailure==='missing_token')callback({});else if(oauthFailure==='callback_unknown')callback({error:'invented-private-provider-secret'});else if(oauthFailure==='access_denied')callback({error:oauthFailure});else if(oauthFailure)error_callback({type:oauthFailure});else callback({access_token:'invented-test-token',expires_in:3600});}})}},picker:{DocsView:View,ViewId:{FOLDERS:'folders'},PickerBuilder:Picker,Action:{PICKED:'picked',CANCEL:'cancel',ERROR:'error',LOADED:'loaded'}}}};
  globalThis.fetch=(url,options)=>revoked&&String(url).startsWith('https://www.googleapis.com/')?Promise.resolve(new Response('{"error":{"code":401}}',{status:401})):String(url).includes('/about?')?Promise.resolve(new Response(JSON.stringify({user:{permissionId:'invented-owner',emailAddress:'invented@example.invalid',me:true}}))):String(url).endsWith('?fields=id,name,mimeType,trashed')?Promise.resolve(new Response(JSON.stringify({id:http.folderId,name:'invented synthetic',mimeType:'application/vnd.google-apps.folder',trashed:false}))):(fakeGoogleFolderProof(url, options,{folderId:http.folderId,token:'invented-test-token',shared}) ?? http.fetch(url,options));
  const imports={};const source=await readFile(new URL('../js/canonical-workspace.mjs',import.meta.url),'utf8');
@@ -28,7 +28,7 @@ async function setup({oauthFailure=null,pickerAction=null,shared=false}={}){
   createSession:sessionOptions=>new imports.CanonicalWorkspaceSession(sessionOptions)
  });
  const page=await pageController('canonical-workspace',imports,{htmlPath:'index.html',scriptPath:'js/canonical-workspace.mjs'});
- return {page,http,revoke(){revoked=true;},get tokenRequests(){return tokenRequests;},get storage(){return storage;},get session(){return session;},cancel(value){cancel=value;},setShared(value){shared=value;},failOAuth(value){oauthFailure=value;},async close(){http.beforeResponse=null;http.reboot();await storage.lifecycle?.release().catch(()=>{});storage.lifecycle?.coordinator.heartbeatStop?.();globalThis.window=previous.window;globalThis.fetch=previous.fetch;}};
+ return {page,http,Picker,revoke(){revoked=true;},get tokenRequests(){return tokenRequests;},get storage(){return storage;},get session(){return session;},cancel(value){cancel=value;},setShared(value){shared=value;},failOAuth(value){oauthFailure=value;},async close(){http.beforeResponse=null;http.reboot();await storage.lifecycle?.release().catch(()=>{});storage.lifecycle?.coordinator.heartbeatStop?.();globalThis.window=previous.window;globalThis.fetch=previous.fetch;}};
 }
 
 for (const oauthFailure of ['access_denied','popup_failed_to_open','popup_closed']) test('create handles OAuth '+oauthFailure+' without writes or stuck busy state', async()=>{
@@ -364,4 +364,35 @@ test('Verify refuses a stale marker that another device swapped in after resume,
   assert.equal(JSON.parse(new TextDecoder().decode(marker().bytes)).sessionId,'invented-other-device');
   assert.equal(coordinator.canWrite,false);
  }finally{await h.close();Date.now=realNow;}
+});
+
+test('a connection that fails after claiming a session keeps it for recovery and leaves Open available',async()=>{
+ const h=await setup();try{
+  await h.page.until(()=>!h.page.get('create-ledger').disabled);
+  h.http.fault({category:'create',effect:'status',status:400});
+  await h.page.click('create-ledger');
+  // The marker may exist in Drive, so the session identity is kept, never silently dropped.
+  assert.ok(h.storage.lifecycle?.coordinator?.session);assert.equal(h.storage.lifecycle.started,false);
+  assert.equal(h.session.ledger,null);assert.equal(h.session.busy,false);assert.equal(h.storage.busy,false);
+  assert.equal(h.page.get('create-ledger').disabled,true);assert.equal(h.page.get('open-ledger').disabled,false);
+ }finally{await h.close();}
+});
+
+for(const pickerAction of ['picked','cancel','error'])test('the Picker is disposed after '+pickerAction,async()=>{
+ const h=await setup({pickerAction:pickerAction==='picked'?null:pickerAction});try{
+  await h.page.until(()=>!h.page.get('create-ledger').disabled);
+  await h.page.click('create-ledger');
+  assert.equal(h.Picker.shown,1);assert.equal(h.Picker.disposed,1);
+ }finally{await h.close();}
+});
+
+test('a token that expires while the Picker is open fails closed and changes nothing',async()=>{
+ const h=await setup();const now=Date.now;try{
+  await h.page.until(()=>!h.page.get('create-ledger').disabled);
+  const show=h.Picker.prototype.setVisible;h.Picker.prototype.setVisible=function(...args){Date.now=()=>now()+2*3600*1000;return show.apply(this,args);};
+  await h.page.click('create-ledger');Date.now=now;
+  assert.match(h.page.get('action-status').textContent,/authorization|reconnect|expired/i);
+  assert.equal(h.http.mutations,0);assert.equal(h.storage.lifecycle,null);assert.equal(h.storage.accessToken,'');
+  assert.equal(h.session.ledger,null);assert.equal(h.session.busy,false);assert.equal(h.storage.busy,false);
+ }finally{Date.now=now;await h.close();}
 });

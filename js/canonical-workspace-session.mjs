@@ -119,8 +119,10 @@ export class CanonicalWorkspaceSession {
     // initialize the destination. The folder title must select the same class.
     this.#validate(this.ledger);
     const proposal = structuredClone(this.ledger);
-    await assertNewFolderLedgerFits(proposal);
-    return this.#writeNewCopy({ dataClass: this.dataClass }, () => proposal);
+    // The fit check encodes the whole ledger. Running it before the Google popup
+    // opens expires the click's user activation on iOS Safari, so connect() runs
+    // it after authorization and before any folder is chosen.
+    return this.#writeNewCopy({ dataClass: this.dataClass, beforePicker: () => assertNewFolderLedgerFits(proposal) }, () => proposal);
   }
 
   /** Create a new copy in a new empty folder. The folder title selects the class;
