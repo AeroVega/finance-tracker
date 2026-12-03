@@ -1287,13 +1287,16 @@ createSyntheticFinancialYear().then(recipe => { freshYearLedger = recipe.ledger;
   $('connection-status').textContent = showDiagnostic(error, {surface: 'workspace', target: $('connection-status'), page: pages.current});
 });
 // A failed load is retried when the browser reports it is back online or the page is shown again.
+let preparing = false;
 function prepareStorage() {
-  if (configured) return;
+  // pageshow also fires on first load, so one failure must not be reported twice.
+  if (configured || preparing) return;
+  preparing = true;
   persistence.prepare().then(() => { configured = true; refresh(); }).catch(error => {
     configured = false;
     $('connection-status').textContent = showDiagnostic(error, {surface: 'workspace', target: $('connection-status'), page: pages.current});
     refresh();
-  });
+  }).finally(() => { preparing = false; });
 }
 prepareStorage();
 window.addEventListener('online', prepareStorage);
