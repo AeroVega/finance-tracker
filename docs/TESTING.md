@@ -5,6 +5,8 @@ browser layout, iPhone/iPad capacity or production readiness.
 
 ## During development
 
+For fast local preflight, simulated-Drive browser journeys, and multi-year performance benchmarks, see [agent verification and benchmarking](AGENT_TESTING_AND_BENCHMARKING.md).
+
 Run the affected files first, then the ordinary regression suite:
 
 ```sh
