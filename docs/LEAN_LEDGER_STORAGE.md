@@ -63,6 +63,14 @@ Each limit has its derivation. Measurements use invented data.
 
 Reproduce the capacity rows with `FORMAT=lean-ledger-v1 YEARS=1,3,5,10 node --expose-gc tests/benchmark-snapshot-capacity.mjs`. On 2026-12-02 the dense fixture used 12%, 36% and 60% of the record limit at one, three and five years. At ten years, 40.5 MB of records, the save refused with `byte-limit`.
 
+On 2026-12-07 on Node v26.13.1, `FORMAT=lean-ledger-v1 YEARS=1,3,5 node --expose-gc tests/benchmark-snapshot-capacity.mjs` measured the stored gzip size against the 5,000,000-byte limit and admitted every save:
+
+- **One year (2,340 activities):** 4,042,377 record bytes (12.0% of 32 MiB) and 152,242 stored bytes (3.0% of 5,000,000 bytes); save 379 ms, open 149 ms.
+- **Three years (7,020 activities):** 12,126,919 record bytes (36.1% of 32 MiB) and 445,535 stored bytes (8.9% of 5,000,000 bytes); save 1,041 ms, open 397 ms.
+- **Five years (11,700 activities):** 20,216,185 record bytes (60.2% of 32 MiB) and 738,226 stored bytes (14.8% of 5,000,000 bytes); save 1,656 ms, open 638 ms.
+
+Because sequential fixture IDs compress better than real UUIDs, `node scripts/bench-app.mjs --years=1,3,5` also estimates stored gzip size with random UUIDs: 0.4 MB (8% of 5 MB) at one year, 1.188 MB (24% of 5 MB) at three years, and 1.977 MB (40% of 5 MB) at five years. On the phone-latency Drive model and headless browser at five years, `bench-app.mjs` measured Drive open in 5.38 s (33 requests, 734 KB) and save in 10.5 s (65 requests), with browser cold open 7,607 ms, save 11,221 ms, and 242.9 MB heap.
+
 ## History, retention and audits
 
 The owner chose to keep every save and audit less on Open (option A, 2026-12-01). No saved file is deleted.

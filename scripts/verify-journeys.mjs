@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CdpBrowser } from './lib/cdp-browser.mjs';
 import { startSandboxServer } from './lib/sandbox-server.mjs';
+import { createLedger } from '../js/canonical-import.mjs';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -303,6 +304,63 @@ const journeys = {
 		} finally {
 			await page.close();
 			await server.close();
+		}
+	},
+
+	async 'empty-and-partial-states'(browser) {
+		const emptyServer = await startSandboxServer({ port: 0, driveSim: true, format, seedLedger: createLedger({ syntheticOnly: true }), autoConfirm: true });
+		const emptyPage = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.hasTouch });
+		try {
+			await emptyPage.route(/^https:\/\/.*/, route => route.abort());
+			await openSeededFolder(emptyPage, emptyServer);
+			const netWorthEmpty = await emptyPage.evaluate(() => document.getElementById('home-net-worth-body')?.textContent || '');
+			assert(netWorthEmpty.includes('No accounts yet. Net worth is unavailable, not $0.'), netWorthEmpty);
+			assert.equal(await emptyPage.evaluate(() => document.getElementById('home-quality-link-text')?.textContent?.trim()), 'Data quality: no accounts yet');
+
+			await emptyPage.click('#nav-transactions');
+			await emptyPage.waitFor(() => !document.getElementById('transactions')?.hidden && !document.getElementById('empty-state')?.hidden);
+
+			await emptyPage.click('#nav-planning');
+			await emptyPage.waitFor(() => !document.getElementById('planning')?.hidden);
+			const emptyProjection = await emptyPage.evaluate(() => document.getElementById('projection-body')?.textContent || '');
+			assert(emptyProjection.includes('Add a checking or savings account to project a cash balance.'), emptyProjection);
+
+			await emptyPage.evaluate(() => { location.hash = '#insights'; });
+			await emptyPage.waitFor(() => !document.getElementById('insights')?.hidden);
+			const emptyInsights = await emptyPage.evaluate(() => document.getElementById('insights-withheld')?.textContent || '');
+			assert(emptyInsights.includes('Insights need an account with imported transactions.'), emptyInsights);
+
+			await emptyPage.evaluate(() => { location.hash = '#quality'; });
+			await emptyPage.waitFor(() => !document.getElementById('quality')?.hidden);
+			const emptyQuality = await emptyPage.evaluate(() => document.getElementById('quality-meta')?.textContent || '');
+			assert(emptyQuality.includes('No accounts yet, so nothing is checked.'), emptyQuality);
+			assert.deepEqual(emptyPage.pageErrors, []);
+			assert.deepEqual(emptyPage.consoleErrors, []);
+		} finally {
+			await emptyPage.close();
+			await emptyServer.close();
+		}
+
+		const partialServer = await startSandboxServer({ port: 0, driveSim: true, format, seed: 'synthetic', autoConfirm: true });
+		const partialPage = await browser.newPage({ viewport: { width: viewport.width, height: viewport.height }, hasTouch: viewport.hasTouch });
+		try {
+			await partialPage.route(/^https:\/\/.*/, route => route.abort());
+			await openSeededFolder(partialPage, partialServer);
+			const netWorthPartial = await partialPage.evaluate(() => document.getElementById('home-net-worth-body')?.textContent || '');
+			assert(netWorthPartial.includes('Unavailable: no account has a dated balance yet. A missing balance is not $0.'), netWorthPartial);
+
+			await partialPage.click('#nav-planning');
+			await partialPage.waitFor(() => !document.getElementById('planning')?.hidden && document.querySelectorAll('#projection-body .gap-list button').length > 0);
+			const projectionHtml = await partialPage.evaluate(() => document.getElementById('projection-body')?.innerHTML || '');
+			assert(!projectionHtml.includes('projection-table'), 'Unchecked months must block the projection table');
+
+			await partialPage.evaluate(() => { location.hash = '#quality'; });
+			await partialPage.waitFor(() => !document.getElementById('quality')?.hidden && document.querySelectorAll('#quality-list [data-kind="balance"]').length > 0);
+			assert.deepEqual(partialPage.pageErrors, []);
+			assert.deepEqual(partialPage.consoleErrors, []);
+		} finally {
+			await partialPage.close();
+			await partialServer.close();
 		}
 	},
 };

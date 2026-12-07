@@ -1,6 +1,6 @@
 # Roadmap to v1.0.0
 
-**Plan date:** 2026-12-02
+**Plan date:** 2026-12-07
 
 **Target:** v1.0.0 on 2027-01-01, conditional on every release gate.
 
@@ -10,7 +10,6 @@ This roadmap schedules the unfinished work only. Completed milestones are omitte
 
 | Due date | Owner | Milestone and exit condition |
 | --- | --- | --- |
-| 2026-12-08 | Engineering, owner review for guarded changes | Deliver the full-snapshot v1 deprecation notice and guided migration instructions. The steps must create a new empty lean-ledger folder, verify the restored records, and preserve the original folder unchanged. Pass focused tests and the required guarded-code review. See [ADR-012](ARCHITECTURE_DECISIONS.md#adr-012-lean-ledger-v1-storage-redesign). |
 | 2026-12-09 | Owner, with engineering support | Complete the live synthetic lean-ledger check on iPhone. Create a folder, import a supported CSV, save, close, reopen, create an encrypted backup, and restore it to a new folder. Record the build and observed result. |
 | 2026-12-12 | Engineering | Complete any confirmed v1 scope gaps, including Activity grouping by transaction type, and release hardening. Verify import reconciliation, financial totals, history provenance, balances and holdings, report coverage, projection prerequisites, and empty or partial states against invented fixtures. Measure a five-year synthetic history against lean ledger v1's stored-size limit and record the supported result. |
 | 2026-12-16 | Owner, with engineering support | Finish acceptance on a named build. Complete one synthetic Alpha journey from provider CSV import through review, correction, position and coverage checks, explicit save, independent reopen, encrypted backup, and restore comparison. Also use invented SoFi Checking, SoFi Savings, and Fidelity exports, then save and reopen. Set a budget and projection exclusion, then save and reopen. The owner alone checks that the previously entered workbook history survives save and reopen and matches the Home trend. Keep private values out of the repository and logs. Keep the projection unavailable when its checked-month prerequisites are unmet. |
@@ -48,7 +47,7 @@ The review found one verified implementation gap in the v1.0.0 scope:
 
 This is the only implementation gap added from this review. The SoFi real-record workflow, live lean-ledger acceptance, and current iPhone and iPad acceptance are verification gates already listed above; they are not inferred code defects. The owner-confirmed requirements defer live pricing, investment performance, goals, saved scenarios, and advanced budget customization.
 
-**Branch follow-up, 2026-12-02:** Activity grouping and the full-snapshot v1 migration notice and guide are implemented on `t3/roadmap-deadline-work`. The Activity and workspace UI checks pass 132/132; the full-snapshot migration path checks pass 18/18. The branch remains unmerged. Live Drive and device acceptance remain open.
+**Merged follow-up, 2026-12-07:** Activity grouping by transaction type and the full-snapshot v1 deprecation notice and migration guide merged in [PR 105](https://github.com/AeroVega/finance-tracker/pull/105). The local sandbox server, browser journeys, scale benchmark, and updated nine-viewport UI check merged in [PR 106](https://github.com/AeroVega/finance-tracker/pull/106). On `f9f469c`, the full CI Node suite (1,452/1,452 in 189.5 s), the nine-viewport UI check, and the five-year lean-ledger capacity and browser benchmark (738,226 stored bytes, 14.8% of the 5,000,000-byte limit; random-UUID estimate 1.977 MB, 40%) pass. On the `roadmap/2026-12-12-release-hardening` branch, all seven browser journeys (including empty and partial states) and the guarded-code checks pass. Live Drive and device acceptance remain open.
 
 ## Dependencies and release rules
 
