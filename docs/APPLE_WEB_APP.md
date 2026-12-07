@@ -31,24 +31,13 @@ still apply. Startup images and install prompts are outside this change.
 
 ## Repeatable browser checks
 
-With Playwright available to Node and Chromium installed, serve the repository
-under a subpath and run the optional browser check. For a checkout at
-`/workspace/finance-tracker`:
-
-```sh
-python -m http.server 4173 --bind 127.0.0.1 --directory /workspace
-```
-
-In a second terminal:
+With a local Chromium, Chrome, or Edge executable available, run the browser check directly:
 
 ```sh
 node scripts/check-apple-ui.cjs
 ```
 
-`FINANCE_UI_URL` overrides the app URL and must end in `/`. `CHROMIUM_PATH`
-overrides `/usr/bin/chromium`. `FINANCE_UI_SCREENSHOTS` optionally names an
-existing output directory. The check blocks external HTTPS and uses only the
-local invented preview. It never connects to Google or writes financial storage.
+The script starts a local Node static server automatically unless `FINANCE_UI_URL` overrides the app URL (must end in `/`). `CHROMIUM_PATH` overrides automatic browser discovery. `FINANCE_UI_SCREENSHOTS` optionally names an existing output directory. The check blocks external HTTPS and uses only the local invented preview. It never connects to Google or writes financial storage.
 
 ## Foundation evidence at 2198a61, November 11, 2026
 

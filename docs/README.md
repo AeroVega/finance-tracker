@@ -74,6 +74,7 @@ When documents disagree, resolve it at the source instead of adding another summ
 | Document | Owns |
 | --- | --- |
 | [Testing](TESTING.md) | Automated checks and commands |
+| [Agent verification and benchmarking](AGENT_TESTING_AND_BENCHMARKING.md) | Local sandbox server, browser journeys, UI checks, and multi-year benchmarks |
 | [Guarded code](GUARDED_CODE.md) | Guarded storage, session, Google and backup paths, required checks and owner-merge rule |
 | [Release verification](RELEASE_VERIFICATION.md) | Manual safeguards checklist for each versioned minor release |
 | [Owner acceptance (archived)](archive/OWNER_ACCEPTANCE_2026-11-24.md) | Historical pre-GO checklist, superseded 2026-11-24 |

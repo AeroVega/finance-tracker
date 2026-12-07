@@ -18,6 +18,7 @@ The owner declared the project **GO for real financial data** when PR 61 merged 
 | What is true on `main` now? | [CURRENT_STATE.md](CURRENT_STATE.md) |
 | What is allowed? | [AGENTS.md](../AGENTS.md) plus the authorization recorded in CURRENT_STATE.md |
 | What must this code preserve? | The focused contract linked from the [documentation map](README.md) |
+| How do I verify and benchmark changes locally? | [Agent verification and benchmarking](AGENT_TESTING_AND_BENCHMARKING.md) |
 | What is the next priority? | [ROADMAP.md](ROADMAP.md) |
 | What is in scope for v1.0.0? | [PRODUCT_DEFINITION.md](PRODUCT_DEFINITION.md) |
 | What is undecided? | [PRODUCT_OPEN_DECISIONS.md](PRODUCT_OPEN_DECISIONS.md) and [ARCHITECTURE_DECISIONS.md](ARCHITECTURE_DECISIONS.md) |
