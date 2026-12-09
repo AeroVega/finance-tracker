@@ -43,7 +43,7 @@ Run all simulated-Drive browser journeys:
 node scripts/verify-journeys.mjs
 ```
 
-Pass `--journey=<name>` to run a single journey while iterating. Available journeys: `create-save-reopen`, `csv-import-and-review`, `activity-grouping-and-filters`, `accounts-and-planning`, `backup-and-restore`, and `fault-recovery`. Pass `--mobile` to run at a `390x844` touch viewport, or `--headed` to watch the browser window.
+Pass `--journey=<name>` to run a single journey while iterating. Available journeys: `create-save-reopen`, `csv-import-and-review`, `activity-grouping-and-filters`, `accounts-and-planning`, `backup-and-restore`, `fault-recovery`, and `empty-and-partial-states`. Pass `--mobile` to run at a `390x844` touch viewport, or `--headed` to watch the browser window.
 
 ## Nine-viewport UI and diagnostic check
 
