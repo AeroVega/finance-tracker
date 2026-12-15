@@ -42,13 +42,18 @@ function reveal(opening, done) {
   const farthest = Math.hypot(Math.max(Math.abs(x), Math.abs(box.width - x)), Math.max(Math.abs(y), Math.abs(box.height - y)));
   const duration = reduce.matches ? token('--dur-quick') : (opening ? token('--dur-reveal') : token('--dur-state') * 0.9);
   // Closing accelerates gently so the drawer visibly starts to leave at once instead of stalling.
-  const easing = opening ? style().getPropertyValue('--ease-out').trim() : 'cubic-bezier(.3, 0, .8, .15)';
+  const easing = (opening ? style().getPropertyValue('--ease-out').trim() : 'cubic-bezier(.3, 0, .8, .15)') || 'ease-out';
   const shift = phone.matches ? 'translate(10px, 14px)' : 'translate(-14px, 0)';
   const closed = reduce.matches ? {opacity: 0} : {clipPath: `circle(${nearest + 8}px at ${x}px ${y}px)`, transform: shift};
   const open = reduce.matches ? {opacity: 1} : {clipPath: `circle(${farthest}px at ${x}px ${y}px)`, transform: 'none'};
-  motion = drawer.animate(opening ? [closed, open] : [open, closed], {duration, easing, fill: opening ? 'none' : 'forwards'});
-  scrim.animate?.(opening ? [{opacity: 0}, {opacity: 1}] : [{opacity: 1}, {opacity: 0}], {duration, easing, fill: opening ? 'none' : 'forwards'});
-  motion.onfinish = () => { motion = null; done?.(); };
+  try {
+    motion = drawer.animate(opening ? [closed, open] : [open, closed], {duration, easing, fill: opening ? 'none' : 'forwards'});
+    scrim.animate?.(opening ? [{opacity: 0}, {opacity: 1}] : [{opacity: 1}, {opacity: 0}], {duration, easing, fill: opening ? 'none' : 'forwards'});
+    motion.onfinish = () => { motion = null; done?.(); };
+  } catch {
+    motion = null;
+    done?.();
+  }
 }
 function open() {
   sync(); place();

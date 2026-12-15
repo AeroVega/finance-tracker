@@ -380,10 +380,11 @@ export function prepareCanonicalImport(ledger, {parsed,accountMappings,coverageB
   if(!keys.length) fail('explicit-account-mapping-required');
   const mapped=new Set();
   for(const key of keys) {
-    const account=accountFor(next,accountMappings?.[key]);
+    const mappedAccountId=accountMappings && Object.hasOwn(accountMappings,key) ? accountMappings[key] : undefined;
+    const account=accountFor(next,mappedAccountId);
     if(account.institutionId!==parsed.institutionId || mapped.has(account.accountId)) fail('account-mapping-conflict');
     mapped.add(account.accountId);
-    const coverage=coverageByAccount?.[account.accountId];
+    const coverage=coverageByAccount && Object.hasOwn(coverageByAccount,account.accountId) ? coverageByAccount[account.accountId] : undefined;
     if(!coverage || !['user-confirmed','source-confirmed'].includes(coverage.provenance) || !isCalendarDate(coverage.start) || !isCalendarDate(coverage.end) || coverage.start>coverage.end) fail('confirmed-coverage-required');
     const records=parsed.records.filter(r=>r.sourceAccountKey===key);
     if (!validCoverageEvidence(coverage, {accountId:account.accountId,fileFingerprint:parsed.fileFingerprint,rowsSeen:records.length})) fail('confirmed-coverage-required');
@@ -919,7 +920,7 @@ export function createLedgerSessionOwner() {
               if(!event) continue;
               if(context.ids.has(event.eventId)) fail('invalid-or-duplicate-record-id');
               context.ids.add(event.eventId);
-              validateHistoryEvent(event,context.replay.get(event.activityId),context.byId);
+              validateHistoryEvent(event,context.replay.get(event.activityId),context.byId,context.replay,context.activeIds);
               context.commands.set(event.commandId,event);
               context.replay.append(event);
               context.refunds.check(event);

@@ -1,5 +1,5 @@
 import { previewProviderCsv } from './provider-csv-preview.mjs';
-import { parseRecognizedProviderCsv } from './provider-csv.mjs';
+import { parseRecognizedProviderCsv, MAX_CSV_BYTES } from './provider-csv.mjs';
 import { prepareCanonicalImport, ledgerDataClass } from './canonical-import.mjs';
 import { isCalendarDate } from './import-reconciliation.mjs';
 import { fail } from './app-error.mjs';
@@ -222,6 +222,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     const baseLedger = getLedger();
     try {
       const ledgerIsCurrent = () => getLedger() === baseLedger;
+      if (Number.isFinite(selected.size) && selected.size > MAX_CSV_BYTES) fail('byte-limit');
       const bytes = await selected.arrayBuffer();
       if (!isCurrent()) return;
       if (!ledgerIsCurrent()) { invalidate(safeError({ code: 'reconnect-required' })); return; }
@@ -283,7 +284,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
     if (ledger !== state.baseLedger) fail('reconnect-required');
     if (!state.parsed.records.length && !emptyCheck.checked) fail('empty-export-confirmation-required');
     const parsed = state.parsed;
-    const accountMappings = {}, coverageByAccount = {}, mappedAccounts = new Set();
+    const accountMappings = Object.create(null), coverageByAccount = Object.create(null), mappedAccounts = new Set();
     for (const [key, mapping] of state.mappings) {
       const accountId = mapping.select.value;
       const coverage = mapping.accepted?.coverage;

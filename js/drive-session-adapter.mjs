@@ -70,7 +70,12 @@ export function createDriveSessionAdapter(options) {
     throw error("invalid-timing", "Session verification delays must be bounded.");
   }
   const delays = [...verificationDelays];
-  const wait = settings.wait || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  const wait = settings.wait || ((ms, signal) => new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError")); return; }
+    const onAbort = () => { clearTimeout(timer); reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError")); };
+    const timer = setTimeout(() => { signal?.removeEventListener?.("abort", onAbort); resolve(); }, ms);
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+  }));
   const operationTimeoutMs = settings.operationTimeoutMs ?? 60_000;
   if (!Number.isSafeInteger(operationTimeoutMs) || operationTimeoutMs < 1 || operationTimeoutMs > 120_000) {
     throw error("invalid-timing", "Session I/O requires a finite timeout.");
@@ -200,7 +205,13 @@ export function createDriveSessionAdapter(options) {
         await discardDriveResponse(closingResponse);
         throw error("drive-read-failed", "The session marker version could not be confirmed.");
       }
-      const closing = await readBoundedDriveJson(closingResponse, { kind: "metadata", limits: responseLimits });
+      let closing;
+      try {
+        closing = await readBoundedDriveJson(closingResponse, { kind: "metadata", limits: responseLimits });
+      } catch (cause) {
+        if (cause.code !== "invalid-json-object") throw cause;
+        throw error("invalid-response", "The session marker metadata is not valid JSON.", undefined, cause);
+      }
       // Keep every original bracket requirement; report only which fixed check
       // failed, never either metadata value. These are failures, not retry hints.
       const sessionCheck = closing?.trashed !== false ? "closing-trashed-unconfirmed" :
@@ -280,7 +291,7 @@ export function createDriveSessionAdapter(options) {
       if (attempt === delays.length) {
         throw error("session-marker-not-visible", "Session write visibility was not verified within the retry budget. Preserve the folder and marker; do not retry creation.");
       }
-      await wait(delays[attempt]);
+      await wait(delays[attempt], signal);
       signal.throwIfAborted();
     }
   }

@@ -7,6 +7,7 @@
    summary. A month with no historical summary uses known transaction subtotals,
    labelled partial. Gaps stay null and are never drawn or summed as zero, and
    currencies are never combined. */
+import {fail} from './app-error.mjs';
 import {automaticCategoryColor} from './category-catalog.mjs';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -44,7 +45,9 @@ export const NOT_BROKEN_DOWN = '\u0000unsplit';
 
 // Exact decimal arithmetic. Amounts never pass through binary floating point.
 function scaled(value) {
+  if (typeof value !== 'string') fail('invalid-amount');
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
+  if (!match) fail('invalid-amount');
   return {n:BigInt(match[1] + match[2] + (match[3] ?? '')), s:(match[3] ?? '').length};
 }
 export function addExact(a, b) {
@@ -53,7 +56,7 @@ export function addExact(a, b) {
   const digits = (n < 0n ? -n : n).toString().padStart(s + 1, '0');
   return (n < 0n ? '-' : '') + (s ? digits.slice(0, -s) + '.' + digits.slice(-s) : digits);
 }
-export const negateExact = value => value.startsWith('-') ? value.slice(1) : value === '0' ? value : '-' + value;
+export const negateExact = value => { scaled(value); return value.startsWith('-') ? value.slice(1) : value === '0' ? value : '-' + value; };
 export const subtractExact = (a, b) => addExact(a, negateExact(b));
 export const signOf = value => { const {n} = scaled(value); return n < 0n ? -1 : n > 0n ? 1 : 0; };
 const sumNullable = (total, value) => value === null || value === undefined ? total : total === null ? value : addExact(total, value);
@@ -79,7 +82,10 @@ export function savingsRate(income, spending) {
 export const rateLabel = tenths => `${tenths < 0 ? '−' : ''}${(Math.abs(tenths) / 10).toFixed(1)}%`;
 
 const monthIndex = month => Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1;
-const monthAt = index => `${String(Math.floor(index / 12)).padStart(4, '0')}-${String(index % 12 + 1).padStart(2, '0')}`;
+const monthAt = index => {
+  if (!Number.isSafeInteger(index) || index < 0) fail('invalid-input');
+  return `${String(Math.floor(index / 12)).padStart(4, '0')}-${String(index % 12 + 1).padStart(2, '0')}`;
+};
 export function monthRange(first, last) {
   if (!isMonthPeriod(first) || !isMonthPeriod(last) || first > last) return [];
   return Array.from({length:monthIndex(last) - monthIndex(first) + 1}, (_, i) => monthAt(monthIndex(first) + i));

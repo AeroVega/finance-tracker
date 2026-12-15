@@ -398,11 +398,11 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
       void Promise.resolve().then(() => load === request ? getHistoricalMonthlySummaryView(ledger) : null).then(rows => {
         if (load !== request) return;
         history = rows;
-        draw();
-      }).catch(() => {
+        try { draw(); } catch { /* render isolation */ }
+      }, () => {
         if (load !== request) return;
         history = [];
-        draw();
+        try { draw(); } catch { /* render isolation */ }
         $('home-trend-context').textContent = 'Historical evidence could not be shown, so only imported activity is used. Check your reviewed summaries in More.';
       });
     },

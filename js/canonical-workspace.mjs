@@ -67,7 +67,10 @@ const pages = createWorkspacePages({document, window, onAlias: name => {
   }
   // #review is the Needs review view of Activity. Apply it once the controller is ready.
   $('review-only').checked = true;
-  Promise.resolve().then(() => { if (session?.ledger && !busy) { activityList.firstPage(); render(); } });
+  Promise.resolve().then(() => {
+    try { if (session?.ledger && !busy) { activityList.firstPage(); render(); } }
+    catch (error) { showDiagnostic(error, {surface: 'workspace', target: $('action-status'), actionId: 'review-alias', page: pages.current}); }
+  });
 }, onNavigate: page => { leaveBreadcrumb({e:'page.view', page}); if ($('action-status').dataset.kind !== 'error') $('action-status').textContent = ''; if (page !== 'import') providerImportWorkflow?.reset(); historicalSummaryWorkflow?.refresh(); if (page === 'planning') planningPage?.activate(); }});
 const node = (tag, text, className) => {
   const result = document.createElement(tag);
@@ -451,19 +454,29 @@ function explainActionAvailability() {
       : 'Available. ' + ({'retry-save':'Requires your explicit confirmation.', 'recover-stale':'Confirm every prior session has stopped.', 'release-ledger':'Not needed to switch devices. Clears this tab’s loaded records and unsaved edits.'}[id] || '');
   }
 }
+const safely = (fn, actionId) => {
+  try { fn(); }
+  catch (error) { showDiagnostic(error, {surface: 'workspace', target: $('action-status'), actionId, page: pages.current}); }
+};
 async function run(message, operation, formStatus = null, actionId = 'workspace-action') {
   if (busy) return;
-  // Apply a queued query before an action so cancellation leaves rows and input aligned.
-  if (activityList.flushSearch()) render();
-  activeFormStatus = formStatus;
-  // Observation only: never let metrics block an action or replace its failure.
-  try { actionRequestWindow = persistence.lifecycle?.requestMetrics?.openWindow() ?? null; } catch { actionRequestWindow = null; }
-  const measuredLifecycle=persistence.lifecycle;
-  leaveBreadcrumb({e:'action.start', actionId});
-  clearDiagnostic($('action-status'));
-  busy = true; operationStarted = Date.now(); refresh(); announce(message);
-  const timer = setInterval(refresh, 1000);
-  try { const completed=await operation(); leaveBreadcrumb({e:'action.ok', actionId});
+  let timer = null;
+  let measuredLifecycle = null;
+  try {
+    // Apply a queued query before an action so cancellation leaves rows and input aligned.
+    if (activityList.flushSearch()) render();
+    activeFormStatus = formStatus;
+    // Observation only: never let metrics block an action or replace its failure.
+    try { actionRequestWindow = persistence.lifecycle?.requestMetrics?.openWindow() ?? null; } catch { actionRequestWindow = null; }
+    measuredLifecycle = persistence.lifecycle;
+    leaveBreadcrumb({e:'action.start', actionId});
+    clearDiagnostic($('action-status'));
+    busy = true; operationStarted = Date.now();
+    safely(refresh, actionId);
+    announce(message);
+    timer = setInterval(() => safely(refresh, actionId), 1000);
+    const completed = await operation();
+    leaveBreadcrumb({e:'action.ok', actionId});
     try {
       const publication=null; // Full-snapshot exposes request metrics, not legacy paged publication telemetry.
       const summary=successfulActionSummary({actionId,elapsedMs:Math.max(0,Date.now()-operationStarted),requests:persistence.lifecycle===measuredLifecycle?actionRequestWindow?.close():null,manifestPatches:persistence.lifecycle===measuredLifecycle?actionRequestWindow?.manifestPatches():null,publication,purposes:persistence.lifecycle===measuredLifecycle?actionRequestWindow?.purposes():null});
@@ -472,13 +485,16 @@ async function run(message, operation, formStatus = null, actionId = 'workspace-
   }
   catch (error) {
     leaveBreadcrumb({e:'action.fail', actionId});
-    const message = showDiagnostic(error, {surface: 'workspace', target: $('action-status'), actionId, page: pages.current});
+    const text = showDiagnostic(error, {surface: 'workspace', target: $('action-status'), actionId, page: pages.current});
     const recoveryAction = ['save-ledger','retry-save','verify-save-outcome'].includes(actionId) || (actionId === 'backup-save-first' && session.recoveryOutcome !== 'saved');
-    announce(recoveryAction && session.recoveryOutcome ? recoveryMessage() : message + (session.dirty ? ' Your unsaved changes remain in this tab.' : ''), recoveryAction && session.recoveryOutcome === 'saved' ? 'success' : 'error');
+    announce(recoveryAction && session.recoveryOutcome ? recoveryMessage() : text + (session.dirty ? ' Your unsaved changes remain in this tab.' : ''), recoveryAction && session.recoveryOutcome === 'saved' ? 'success' : 'error');
   } finally {
     try { actionRequestWindow?.close(); } catch { /* observational only */ }
     actionRequestWindow = null;
-    clearInterval(timer); busy = false; operationStarted = null; refresh(); activeFormStatus = null; }
+    if (timer !== null) clearInterval(timer);
+    busy = false; operationStarted = null;
+    try { safely(refresh, actionId); } finally { activeFormStatus = null; }
+  }
 }
 const formStatuses = { 'rule-save':'rule-form-status', 'rule-apply':'rule-form-status', 'category-add':'category-form-status', 'stage-account':'account-form-status', 'stage-balance':'position-form-status', 'stage-closure':'closure-form-status', 'stage-holdings':'holdings-form-status', 'stage-reconciliation':'reconciliation-form-status' };
 const action = (id, message, callback) => $(id).addEventListener('click', () => {
@@ -589,15 +605,17 @@ function render({ reset = false } = {}) {
   if (!homeView || homeView.scope.accountId !== view.scope.accountId || homeView.scope.month !== view.scope.month) {
     homeView = viewReader.view({accountId:view.scope.accountId, month:view.scope.month, pageSize:4});
   }
-  homeDashboard.refresh(session.ledger, viewReader, view);
-  renderFirstRun();
-  planningPage?.refresh(session.ledger, viewReader, view);
-  categoriesPage.render();
-  rulesPage.render();
-  transferMatchPage.render();
+  safely(() => homeDashboard.refresh(session.ledger, viewReader, view), 'render-home');
+  safely(() => renderFirstRun(), 'render-first-run');
+  safely(() => planningPage?.refresh(session.ledger, viewReader, view), 'render-planning');
+  safely(() => categoriesPage.render(), 'render-categories');
+  safely(() => rulesPage.render(), 'render-rules');
+  safely(() => transferMatchPage.render(), 'render-transfers');
   // Workbook months are a separate source, so the view is offered only when the ledger has some.
-  $('sub-history').hidden = !workbookHistoryPage.available();
-  workbookHistoryPage.render();
+  safely(() => {
+    $('sub-history').hidden = !workbookHistoryPage.available();
+    workbookHistoryPage.render();
+  }, 'render-workbook-history');
   const recent = homeView;
   homeButtons.clear(); $('recent-activities').replaceChildren();
   for (const row of recent.rows) {
@@ -615,11 +633,11 @@ function render({ reset = false } = {}) {
   $('attention-count').textContent = String(reviewCount);
   $('attention-count').dataset.state = reviewCount ? 'due' : 'clear';
   $('transaction-count').textContent = String(listView.totalCount);
-  activityList.render();
+  safely(() => activityList.render(), 'render-activity');
   $('overview-review-title').textContent = reviewCount ? `${reviewCount === 1 ? 'record needs' : 'records need'} a decision in this account and period.` : 'Nothing to review here. Coverage still needs separate reconciliation.';
   $('review-summary').textContent = `${view.review.activityCount} activities need review in this account and period. ${view.review.sourceCount} source observations await a decision. Unknown investment activity remains excluded from known totals.`;
   $('review-queue').replaceChildren();
-  renderSourceReviews();
+  safely(() => renderSourceReviews(), 'render-source-reviews');
   // Source rows waiting for match/keep/reject belong with the Needs review list.
   $('review-section').hidden = !$('review-only').checked || (view.review.sourceCount === 0 && reviewCount > 0);
   if (!reviewCount) {
@@ -628,12 +646,12 @@ function render({ reset = false } = {}) {
     empty.append(node('h3', 'No decisions waiting'), node('p', 'Nothing is unresolved in this account and period. A balance check shows whether any transaction is missing.'), link);
     $('review-queue').append(empty);
   }
-  renderPosition();
+  safely(() => renderPosition(), 'render-position');
   const accountTitle = view.scope.accountId ? view.accounts.find(account => account.accountId === view.scope.accountId)?.displayName : 'All accounts';
   $('scope-period-title').textContent = accountTitle;
   $('scope-position-title').textContent = `${accountTitle} · As of ${$('position-date').value}`;
-  refresh();
-  activityList.applyFocus();
+  safely(refresh, 'render-refresh');
+  safely(() => activityList.applyFocus(), 'render-focus');
 }
 function resolveHoldings(card, account) {
   if (!account.holdings?.reasons.includes('conflicting-holdings')) return;
@@ -1272,8 +1290,8 @@ insightsPage = mountInsightsPage({$, node, money, monthLabel, dateLabel,
   onRestore: finding => stageInsight(finding, false),
   onOpenCategory: (categoryId, month) => {
     if (busy || !session.ledger) return;
-    activityList.showCategory(categoryId); $('account-filter').value = '';
     if (!choosePeriod(month)) return;
+    activityList.showCategory(categoryId); $('account-filter').value = '';
     render(); pages.go('transactions');
   },
   onOpenActivity: activityId => detail.inspect(activityId),

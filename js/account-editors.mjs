@@ -4,6 +4,7 @@
    The workspace controller owns the session, the selected account and
    rendering; this module owns the editors' unfinished rows and the backfill
    preview. */
+import { fail } from './app-error.mjs';
 import { planCashBalanceBackfill } from './financial-position.mjs';
 import { isCalendarDate } from './import-reconciliation.mjs';
 import { isMonthPeriod } from './home-period-report.mjs';
@@ -131,6 +132,7 @@ export function mountAccountEditors({$, node, window, session, render, refresh, 
   });
   action('stage-closure', 'Checking closure evidence locally.', async () => {
     const anchor = session.ledger.positionEvents.find(event => event.eventId === $('closure-anchor').value);
+    if (!anchor) fail('invalid-position-command');
     session.recordPosition({type:'account-closure', accountId:anchor.accountId, effectiveDate:anchor.effectiveDate, balanceEventId:anchor.eventId, source:{kind:'manual', reference:$('closure-source').value.trim()}});
     $('closure-source').value = '';
     render(); announce('Account closure recorded. Account history remains intact. Save changes to keep it.', 'success');

@@ -158,6 +158,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
       if (target) return moveRule(rule, {[target.place]:target.row.dataset.ruleId});
     };
     const cancel = () => { if (drag) drag.target = null; end(); };
+    drag.cancel = cancel;
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', cancel);
   }
   /** Open the editor on a saved rule, a prefilled draft, or nothing. */
@@ -285,6 +286,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
 
   const api = {
     render() {
+      if (!session.ledger) return;
       controls.length = 0;
       const {rules} = ruleCatalog(session.ledger);
       overlaps = ruleOverlaps(rules, rule => ruleUsable(rule, catalog()));
@@ -306,6 +308,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
       }
     },
     refresh(editable) {
+      for (const id of ['rules-search', 'rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).disabled = !session.ledger;
       for (const id of ['rule-new', 'rule-contains', 'rule-kind', 'rule-transfer-account', 'rule-category', 'rule-amount-comparison', 'rule-amount', 'rule-amount-max', 'rule-amount-currency', 'rule-cancel', 'rule-preview-cancel']) $(id).disabled = !editable;
       $('rule-save').disabled = !editable || !draft || !$('rule-contains').value.trim() || draftAmount() === undefined;
       $('rule-apply').disabled = !editable || !preview?.count;
@@ -327,7 +330,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
       for (const id of ['rule-list', 'rule-preview-list', 'rule-accounts', 'rule-category', 'rule-transfer-account', 'rule-amount-currency']) $(id).replaceChildren();
       for (const id of ['rule-editor-matches', 'rule-preview-title']) $(id).textContent = '';
       for (const id of ['rule-contains', 'rule-amount-comparison', 'rule-amount', 'rule-amount-max', 'rules-search', 'rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).value = '';
-      drag = null; focusAfterMove = null; overlaps = new Map();
+      drag?.cancel?.(); drag = null; focusAfterMove = null; overlaps = new Map();
       $('rule-editor').hidden = true; $('rule-preview').hidden = true;
     }
   };

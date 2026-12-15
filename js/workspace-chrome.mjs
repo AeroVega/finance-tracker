@@ -8,7 +8,7 @@ const elements = [
   [document.querySelector('.sidebar'), '--workspace-header-height'],
   // Month headers stick below the sticky Activity filters.
   [filters, '--filters-height']
-];
+].filter(([element]) => Boolean(element));
 if (typeof ResizeObserver !== 'undefined') {
   const observer = new ResizeObserver(() => {
     for (const [element, property] of elements) {

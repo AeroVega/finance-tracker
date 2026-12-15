@@ -48,7 +48,7 @@ export function createWorkspacePages({document, window, onNavigate = () => {}, o
     }
     const next = Object.hasOwn(pages, requested) ? requested : 'overview';
     const target = next === 'activity-detail' && !detailAvailable ? 'transactions' : next === 'account' && !accountAvailable ? 'position' : next;
-    if (window.location.hash !== '#' + target) window.history.replaceState(null, '', '#' + target);
+    if (window.location.hash !== '#' + target) { try { window.history.replaceState(null, '', '#' + target); } catch { /* History API may be restricted; still switch views. */ } }
     if (current === target) return;
     if (current) scrollPositions.set(current, window.scrollY || 0);
     current = target; revision++;
@@ -84,7 +84,7 @@ export function createWorkspacePages({document, window, onNavigate = () => {}, o
     if (Object.hasOwn(aliases, page)) { try { onAlias(page); } catch { /* still navigates */ } page = aliases[page]; }
     if (page === 'account' && !accountAvailable) page = 'position';
     if (!Object.hasOwn(pages, page)) page = 'overview';
-    if (current !== page) window.history[replace ? 'replaceState' : 'pushState'](null, '', '#' + page);
+    if (current !== page) { try { window.history[replace ? 'replaceState' : 'pushState'](null, '', '#' + page); } catch { /* History API may be restricted; still switch views. */ } }
     apply(page, {focus});
   }
   // Route links before the browser performs an anchor jump. Otherwise it can
@@ -102,7 +102,8 @@ export function createWorkspacePages({document, window, onNavigate = () => {}, o
       window.scrollTo?.({top:0, behavior:'instant'});
       $('page-title').focus({preventScroll:true});
     } else if (Object.hasOwn(aliases, page) && aliases[page] === current) {
-      onAlias(page); window.scrollTo?.({top:0, behavior:'instant'});
+      try { onAlias(page); } catch { /* still scrolls */ }
+      window.scrollTo?.({top:0, behavior:'instant'});
     } else go(page);
   });
   window.addEventListener('hashchange', () => apply(window.location.hash.slice(1)));

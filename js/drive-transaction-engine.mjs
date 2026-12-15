@@ -11,7 +11,12 @@ const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
 const MIME_JSON = "application/json";
 const TAG = "financeTracker";
 const FILE_ID_BATCH_SIZE = 16;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) { reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError")); return; }
+  const onAbort = () => { clearTimeout(timer); reject(signal.reason ?? new DOMException("The operation was aborted.", "AbortError")); };
+  const timer = setTimeout(() => { signal?.removeEventListener?.("abort", onAbort); resolve(); }, ms);
+  signal?.addEventListener?.("abort", onAbort, { once: true });
+});
 
 export class DriveTransactionError extends Error {
   constructor(code, message, details = {}, cause) {
@@ -183,9 +188,10 @@ export class GoogleDriveTransactionAdapter {
   async *iterateChildren() {
     const seen = new Set();
     let pageToken = null;
+    const escapedFolderId = this.folderId.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
     do {
       const query = new URLSearchParams({
-        q: `'${this.folderId}' in parents and trashed = false`,
+        q: `'${escapedFolderId}' in parents and trashed = false`,
         pageSize: "1000",
         fields: "nextPageToken,incompleteSearch,files(id,name,mimeType,parents,appProperties,size,version,trashed)"
       });
@@ -260,17 +266,18 @@ export class GoogleDriveTransactionAdapter {
     const bytes = await this.readBytes(fileId, options);
     try {
       return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    } catch {
-      fail("invalid-json-object", "A stored transaction record is not valid JSON.", { fileId });
+    } catch (cause) {
+      fail("invalid-json-object", "A stored transaction record is not valid JSON.", { fileId }, cause);
     }
   }
 
-  async waitForMetadata(fileId) {
+  async waitForMetadata(fileId, { signal } = {}) {
     let lastError;
     const startedAt = Date.now();
     for (let attempt = 0; attempt < this.visibilityAttempts; attempt += 1) {
+      signal?.throwIfAborted?.();
       try {
-        return await this.readMetadata(fileId);
+        return await this.readMetadata(fileId, { signal });
       } catch (error) {
         lastError = error;
         // Drive may briefly return 404 for a just-created file while its metadata
@@ -279,7 +286,7 @@ export class GoogleDriveTransactionAdapter {
         if (error.code !== "drive-request-failed" || error.details?.status !== 404) throw error;
         if (attempt + 1 < this.visibilityAttempts) {
           const delay = Math.min(this.visibilityDelayMs * (2 ** attempt), this.visibilityMaxDelayMs);
-          if (delay > 0) await sleep(delay);
+          if (delay > 0) await sleep(delay, signal);
         }
       }
     }
@@ -296,7 +303,8 @@ export class GoogleDriveTransactionAdapter {
         lastStatus,
         cause,
         causeMessage: lastError?.message || null
-      }
+      },
+      lastError
     );
   }
 
@@ -365,7 +373,7 @@ export class GoogleDriveTransactionAdapter {
     // ID for a retry.
     let metadataAfter;
     try {
-      metadataAfter = await this.waitForMetadata(fileId);
+      metadataAfter = await this.waitForMetadata(fileId, { signal });
     } catch (error) {
       if (error instanceof DriveTransactionError && error.code === "visibility-timeout") {
         const createOutcome = ambiguousCreateFailure || createResponseSummary || { status: null };

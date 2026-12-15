@@ -16,8 +16,9 @@ const HEADERS = {
   'fidelity-accounts-history-csv-v1': ['Run Date', 'Account', 'Account Number', 'Action', 'Symbol', 'Description', 'Type', 'Exchange Quantity', 'Exchange Currency', 'Currency', 'Price', 'Quantity', 'Exchange Rate', 'Commission', 'Fees', 'Accrued Interest', 'Amount', 'Settlement Date'],
 };
 const HASH_BATCH_SIZE = 16;
+export const MAX_CSV_BYTES = 16 * 1024 * 1024;
 const INSTITUTIONS = { 'wells-fargo-csv-v1': 'wells-fargo', 'sofi-csv-v1': 'sofi', 'fidelity-accounts-history-csv-v1': 'fidelity' };
-function fail(code) { const error = new TypeError(code); error.code = code; throw error; }
+function fail(code, cause) { const error = new TypeError(code, cause === undefined ? undefined : { cause }); error.code = code; throw error; }
 
 function csvRecords(text) {
   const result = [];
@@ -86,9 +87,10 @@ function matchesHeader(headers, sourceFormat) {
 async function parseCsv({ bytes, sourceFormat }, recognize) {
   if (!recognize && !Object.hasOwn(HEADERS, sourceFormat)) fail('unsupported-source-format');
   if (!(bytes instanceof Uint8Array) && !(bytes instanceof ArrayBuffer)) fail('invalid-source-bytes');
+  if (bytes.byteLength > MAX_CSV_BYTES) fail('byte-limit');
   const data = new Uint8Array(bytes instanceof ArrayBuffer ? bytes.slice(0) : bytes.slice());
   let text;
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(data); } catch { fail('invalid-source-encoding'); }
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(data); } catch (cause) { fail('invalid-source-encoding', cause); }
   if (text.includes('\0')) fail('invalid-source-encoding');
   const parsed = csvRecords(text);
   const headerIndex = parsed.findIndex(row => !blank(row));

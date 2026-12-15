@@ -1,5 +1,5 @@
 import { parseRecognizedProviderCsv } from './provider-csv.mjs';
-import { prepareCanonicalImport } from './canonical-import.mjs';
+import { prepareCanonicalImport, ledgerDataClass } from './canonical-import.mjs';
 
 function summarize(records, sourceAccountKeys) {
   const groups = new Map(sourceAccountKeys.map(key => [key, { sourceAccountKey: key, rows: 0, validRows: 0, rowsRequiringReview: 0, validDateRows: 0, observedValidDateStart: null, observedValidDateEnd: null }]));
@@ -55,11 +55,12 @@ export async function previewProviderCsv({ bytes, ledger, accountMappings, cover
   const sourceKeys = [...new Set([...parsed.sourceAccountKeys, ...parsed.records.map(record => record.sourceAccountKey).filter(key => key !== null), ...(parsed.records.length === 0 ? Object.keys(accountMappings ?? {}) : [])])];
   const accounts = summarize(parsed.records, sourceKeys);
   const sourceAccountIdentityRows = parsed.records.filter(record => record.sourceAccountKey === null).map(record => record.rowOrdinal);
-  const missingAccountMappings = sourceKeys.filter(key => !accountMappings?.[key]);
+  const own = (obj, key) => obj && Object.hasOwn(obj, key) ? obj[key] : undefined;
+  const missingAccountMappings = sourceKeys.filter(key => !own(accountMappings, key));
   const missingCoverage = sourceKeys
-    .map(key => accountMappings?.[key])
+    .map(key => own(accountMappings, key))
     .filter(Boolean)
-    .filter(accountId => !coverageByAccount?.[accountId])
+    .filter(accountId => !own(coverageByAccount, accountId))
     .filter((accountId, index, all) => all.indexOf(accountId) === index);
 
   let canonicalValidation = { status: 'not-run', reason: 'provide-ledger-account-mappings-and-declared-coverage' };
@@ -71,7 +72,7 @@ export async function previewProviderCsv({ bytes, ledger, accountMappings, cover
         parsed,
         accountMappings,
         coverageByAccount,
-        syntheticOnly: true,
+        dataClass: ledgerDataClass(ledger),
       });
       canonicalValidation = { status: 'passed', summary: result.summary, runCount: result.runIds.length };
     } catch (error) {
