@@ -45,7 +45,7 @@ let selectedAccountId = null, selectedCoverageMonth = null, coverageHistory = nu
 // A navigation request for an account kind that applies once accounts are rendered.
 let pendingAccountIntent = null;
 const accountRows = new Map();
-const narrowAccounts = () => window.matchMedia?.('(max-width: 999px)')?.matches === true;
+const narrowAccounts = () => window.matchMedia?.('(max-width: 760px)')?.matches === true;
 const INVESTMENT = ['brokerage', 'retirement'];
 const STATEMENT_TYPES = [...INVESTMENT, 'mortgage', 'auto-loan'];
 const CASH_TYPES = ['checking', 'savings', 'credit-card'];

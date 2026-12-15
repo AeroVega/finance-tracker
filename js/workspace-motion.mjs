@@ -162,7 +162,7 @@ doc.addEventListener('click', event => {
 function pulse(el, {soft = false} = {}) {
   if (!canAnimate(el)) return;
   const base = getComputedStyle(el).boxShadow, before = base && base !== 'none' ? base + ', ' : '';
-  const ring = 'rgb(143 220 203 / .55)', clear = 'rgb(143 220 203 / 0)';
+  const ring = 'rgb(75 227 172 / .55)', clear = 'rgb(75 227 172 / 0)';
   const spread = reduce.matches ? 3 : soft ? 6 : 10;
   const from = reduce.matches ? `0 0 0 ${spread}px ${ring}` : `0 0 0 0 ${ring}`;
   el.animate([{boxShadow: before + from}, {boxShadow: before + `0 0 0 ${spread}px ${clear}`}],
@@ -254,11 +254,43 @@ function watchSheet() {
   sheet.addEventListener('pointercancel', end);
 }
 
+/* ---------- Navigation mirrors: review count badges, shortcut active state & gentle page entrance ---------- */
+let activePageId = null;
+function syncNavigationChrome() {
+  const rawCount = $('attention-count')?.textContent?.trim() ?? '';
+  const count = /^\d+$/.test(rawCount) ? Number(rawCount) : 0;
+  for (const id of ['quick-review-badge', 'side-review-badge']) {
+    const badge = $(id);
+    if (!badge) continue;
+    badge.hidden = count <= 0;
+    badge.textContent = count > 99 ? '99+' : String(count);
+  }
+  const page = location.hash.slice(1) || 'overview';
+  for (const link of doc.querySelectorAll('.sidebar-shortcuts a')) {
+    const href = link.getAttribute('href')?.slice(1);
+    const active = href === page || (href === 'review' && page === 'transactions' && $('review-only')?.checked);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  const visiblePage = [...doc.querySelectorAll('.workspace-page')].find(el => !el.hidden);
+  if (visiblePage && visiblePage.id !== activePageId) {
+    const initial = activePageId === null;
+    activePageId = visiblePage.id;
+    if (!initial && !reduce.matches) {
+      visiblePage.dataset.pageEnter = '';
+      visiblePage.addEventListener('animationend', () => delete visiblePage.dataset.pageEnter, {once: true});
+    }
+  }
+}
+
 /* ---------- Start ---------- */
 const main = $('main-content');
 if (main && typeof MutationObserver === 'function') {
   check();
-  new MutationObserver(check).observe(main, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'aria-label']});
+  syncNavigationChrome();
+  new MutationObserver(() => { check(); syncNavigationChrome(); }).observe(main, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'aria-label']});
+  window.addEventListener('hashchange', syncNavigationChrome);
+  window.addEventListener('popstate', syncNavigationChrome);
   watchStatus(); watchBusy(); watchSheet();
   welcomeEntrance();
 }

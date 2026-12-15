@@ -39,31 +39,39 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
   let drawnFor = null, homeFor = null;
 
   // ---------- Skeleton ----------
+  const header = el('div', undefined, 'planning-header');
   const step = el('div', undefined, 'planning-step');
   const prev = button('', 'icon-button', {'aria-label':'Previous month'});
   const next = button('', 'icon-button', {'aria-label':'Next month'});
   for (const [node, d] of [[prev, 'm15 6-6 6 6 6'], [next, 'm9 6 6 6-6 6']]) node.innerHTML = `<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="${d}"/></svg>`;
   const monthTitle = el('h2', '', 'planning-month', {id:'planning-month-title', 'aria-live':'polite'});
   step.append(prev, monthTitle, next);
-  const budgets = el('section', undefined, 'planning-block', {'aria-labelledby':'budgets-heading'});
+  const jump = el('nav', undefined, 'planning-jump', {'aria-label':'Planning sections'});
+  const budgets = el('section', undefined, 'planning-block planning-budgets', {'aria-labelledby':'budgets-heading'});
   const budgetHead = el('div', undefined, 'block-head');
   const budgetsMeta = el('p', '', 'block-meta', {id:'budgets-meta'});
   budgetHead.append(el('h3', 'Budgets', undefined, {id:'budgets-heading'}), budgetsMeta);
   const budgetBody = el('div', undefined, 'budget-body', {id:'budget-body'});
   budgets.append(budgetHead, budgetBody);
-  const distribution = el('section', undefined, 'planning-block', {'aria-labelledby':'distribution-heading'});
+  const distribution = el('section', undefined, 'planning-block planning-distribution', {'aria-labelledby':'distribution-heading'});
   const distributionHead = el('div', undefined, 'block-head');
   const distributionMeta = el('p', 'Complete months at this account scope', 'block-meta', {id:'distribution-meta'});
   distributionHead.append(el('h3', 'Monthly spending', undefined, {id:'distribution-heading'}), distributionMeta);
   const distributionBody = el('div', undefined, 'distribution-body', {id:'distribution-body'});
   distribution.append(distributionHead, distributionBody);
-  const projection = el('section', undefined, 'planning-block', {'aria-labelledby':'projection-heading'});
+  const projection = el('section', undefined, 'planning-block planning-projection', {'aria-labelledby':'projection-heading'});
   const projectionHead = el('div', undefined, 'block-head');
   projectionHead.append(el('h3', 'Cash projection', undefined, {id:'projection-heading'}), el('p', 'Checking and savings, next three month-ends', 'block-meta'));
   const projectionBody = el('div', undefined, 'projection-body', {id:'projection-body'});
   projection.append(projectionHead, projectionBody);
+  for (const [labelText, target] of [['Budgets', budgets], ['Monthly spending', distribution], ['Cash projection', projection]]) {
+    const link = button(labelText, 'planning-jump-btn');
+    link.addEventListener('click', () => target.scrollIntoView?.({behavior:'smooth', block:'start'}));
+    jump.append(link);
+  }
+  header.append(step, jump);
   const status = el('p', '', 'planning-status', {role:'status', id:'planning-status'});
-  root.replaceChildren(step, status, budgets, distribution, projection);
+  root.replaceChildren(header, status, budgets, projection, distribution);
   root.hidden = true;
   // The month arrows move the whole app's period, so Home and Activity show the same month.
   const stepMonth = by => { month = shiftMonth(month, by); editing = false; onChooseMonth(month); draw(); };
