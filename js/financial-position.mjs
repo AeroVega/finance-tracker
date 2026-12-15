@@ -1,10 +1,10 @@
+import { fail } from './app-error.mjs';
 import {validateKnownLedger as validateLedger,getEffectiveActivities,reportingDate,reportActivityContribution} from './canonical-import.mjs';
 import {isCalendarDate,exactSignedDecimal} from './import-reconciliation.mjs';
 import {canonicalizeJcs} from './transaction-protocol.mjs';
 import {LIABILITY_TYPES,INVESTMENT_TYPES,SUPPORTED_HOLDINGS,exactAmount,addExact,negateExact,equalExact,negativeExact,monthBounds,selectBalance,supportsBalanceAnchor} from './financial-position-contract.mjs';
 import {CASH_CHECK_TYPES,movementDate,coverageIntervals,uncoveredRanges,buildBalanceChecks,checkedThrough,contradictedQuietPeriods} from './balance-check.mjs';
 
-const fail=message=>{throw new TypeError(message);};
 const eventsFor=ledger=>ledger.positionEvents??[];
 function selectedAccounts(ledger,accountIds) {
   if(accountIds===undefined)return ledger.accounts;
@@ -14,8 +14,8 @@ function selectedAccounts(ledger,accountIds) {
 function commandPayload(command,account) {
   const {type,commandId,accountId,...data}=structuredClone(command);delete data.eventId;
   if(type==='balance-snapshot') {data.currency=account.currency;data.amountText=exactAmount(data.amountText,account.currency);}
-  if(type==='holdings-snapshot') {data.currency=account.currency;data.scope??='partial';data.holdings=data.holdings.map(h=>({...h,valueText:exactAmount(h.valueText,account.currency)}));}
-  if(type==='reconciliation') {data.method??='cash-rollforward';data.scope??='account-total';data.components=(data.components??[]).map(c=>({...c,amountText:exactAmount(c.amountText,account.currency)}));}
+  if(type==='holdings-snapshot') {if(!Array.isArray(data.holdings))fail('invalid-position-command');data.currency=account.currency;data.scope??='partial';data.holdings=data.holdings.map(h=>({...h,valueText:exactAmount(h.valueText,account.currency)}));}
+  if(type==='reconciliation') {if(data.components!==undefined&&!Array.isArray(data.components))fail('invalid-position-command');data.method??='cash-rollforward';data.scope??='account-total';data.components=(data.components??[]).map(c=>({...c,amountText:exactAmount(c.amountText,account.currency)}));}
   return {eventType:type,commandId,accountId,...data};
 }
 export function applyPositionEvent(ledger,command,options={}) {

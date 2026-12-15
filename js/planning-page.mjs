@@ -403,8 +403,13 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
       history = null; draw();
       void Promise.resolve().then(() => load === request ? getHistoricalMonthlySummaryView(ledger) : null).then(rows => {
         if (load !== request) return;
-        history = rows; draw();
-      }).catch(() => { if (load !== request) return; history = []; draw(); });
+        history = rows;
+        try { draw(); } catch { /* render isolation */ }
+      }, () => {
+        if (load !== request) return;
+        history = [];
+        try { draw(); } catch { /* render isolation */ }
+      });
     },
     /** Redraw after navigation; the page computes only while it is visible. */
     activate() { if (ledger && history !== null) draw(); },

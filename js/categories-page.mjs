@@ -153,6 +153,7 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
 
   return {
     render() {
+      if (!session.ledger) return;
       controls.length = 0;
       fillParentSelect($('category-add-parent'), $('category-add-direction').value, $('category-add-parent').value);
       const terms = $('category-search').value.trim().toLocaleLowerCase('en').split(/\s+/).filter(Boolean), searching = terms.length > 0;

@@ -67,7 +67,10 @@ const pages = createWorkspacePages({document, window, onAlias: name => {
   }
   // #review is the Needs review view of Activity. Apply it once the controller is ready.
   $('review-only').checked = true;
-  Promise.resolve().then(() => { if (session?.ledger && !busy) { activityList.firstPage(); render(); } });
+  Promise.resolve().then(() => {
+    try { if (session?.ledger && !busy) { activityList.firstPage(); render(); } }
+    catch (error) { showDiagnostic(error, {surface: 'workspace', target: $('action-status'), actionId: 'review-alias', page: pages.current}); }
+  });
 }, onNavigate: page => { leaveBreadcrumb({e:'page.view', page}); if ($('action-status').dataset.kind !== 'error') $('action-status').textContent = ''; if (page !== 'import') providerImportWorkflow?.reset(); historicalSummaryWorkflow?.refresh(); if (page === 'planning') planningPage?.activate(); }});
 const node = (tag, text, className) => {
   const result = document.createElement(tag);
@@ -314,6 +317,28 @@ function announce(text, kind = 'info') {
     if (kind === 'error') status.focus();
   }
 }
+const workspaceScope = {
+  get accountId() { return $('account-filter').value; },
+  set accountId(value) { $('account-filter').value = value; },
+  get month() { return $('month-filter').value; },
+  set month(value) { $('month-filter').value = value; },
+  get positionDate() { return $('position-date').value; },
+  set positionDate(value) { $('position-date').value = value; },
+};
+const mountedPages = () => [
+  { name: 'home', render: () => homeDashboard.refresh(session.ledger, viewReader, view), clear: () => homeDashboard.clear() },
+  { name: 'planning', render: () => planningPage?.refresh(session.ledger, viewReader, view), clear: () => planningPage?.clear() },
+  { name: 'categories', render: () => categoriesPage.render(), refresh: editable => categoriesPage?.refresh(editable), clear: () => categoriesPage.clear() },
+  { name: 'rules', render: () => rulesPage.render(), refresh: editable => rulesPage?.refresh(editable), clear: () => rulesPage.clear() },
+  { name: 'transfers', render: () => transferMatchPage.render(), refresh: editable => transferMatchPage?.refresh(editable), clear: () => transferMatchPage.clear() },
+  { name: 'workbook-history', render: () => { $('sub-history').hidden = !workbookHistoryPage.available(); workbookHistoryPage.render(); }, clear: () => workbookHistoryPage.clear() },
+  { name: 'insights', refresh: editable => insightsPage?.refresh(editable), clear: () => insightsPage?.clear() },
+  { name: 'quality', clear: () => qualityPage?.clear() },
+  { name: 'balance-check', refresh: editable => balanceCheckPage?.refresh(editable), clear: () => balanceCheckPage.clear() },
+  { name: 'editors', refresh: editable => editors.refresh(editable), clear: () => editors.clear() },
+  { name: 'activity-list', refresh: () => activityList.refresh(), clear: () => activityList.clear() },
+  { name: 'detail', refresh: editable => detail.refresh(editable), clear: () => detail.reset({clearValues:true}) },
+];
 function refresh() {
   providerImportWorkflow?.refresh();
   historicalSummaryWorkflow?.refresh();
@@ -337,15 +362,10 @@ function refresh() {
   $('open-ledger').textContent = lifecycle ? 'Reconnect saved copy' : 'Open a folder';
   $('position-date').disabled = busy || !session.ledger;
   for (const button of positionButtons) button.disabled = !editable;
-  editors.refresh(editable);
-  balanceCheckPage?.refresh(editable);
   $('save-ledger').disabled = busy || !session.canSave();
   $('undo-last-change').disabled = $('draft-undo').disabled = busy || !session.canUndo();
   $('revert-all-changes').disabled = busy || !session.canRevertAll();
-  categoriesPage?.refresh(editable);
-  rulesPage?.refresh(editable);
-  insightsPage?.refresh(editable);
-  transferMatchPage?.refresh(editable);
+  for (const page of mountedPages()) if (page.refresh) safely(() => page.refresh(editable), `refresh-${page.name}`);
   $('reopen-ledger').disabled = busy || !ready;
   $('release-ledger').disabled = busy || navigator.onLine === false || Boolean(releaseUnavailableReason());
   const exportReady = ready && session.mode === 'saved' && Boolean(session.ledger) && !session.unverified && !session.needsReopen && !session.pendingSave;
@@ -367,12 +387,10 @@ function refresh() {
   $('recover-ledger').disabled = busy || navigator.onLine === false || lifecycle?.state !== 'recovery-required' || !lifecycle?.coordinator?.canWrite;
   $('recover-stale').disabled = busy || navigator.onLine === false || lifecycle?.state !== 'stale-session';
   for (const button of homeButtons.values()) button.disabled = busy;
-  activityList.refresh();
   $('transactions').setAttribute('aria-busy', String(busy));
   for (const id of ['period-month', 'period-year', 'period-lifetime', 'period-range', 'range-start', 'range-end', 'range-apply']) $(id).disabled = busy || !session.ledger;
   // The dashboard marks an arrow at the first or last reachable period as an edge.
   for (const id of ['period-prev', 'period-next']) $(id).disabled = busy || !session.ledger || $(id).dataset.edge !== 'false';
-  detail.refresh(editable);
   const timing = $('operation-timing');
   if (timing) timing.textContent = operationStarted ? `${Math.floor((Date.now() - operationStarted) / 1000)}s elapsed` : '';
   let text;
@@ -451,19 +469,29 @@ function explainActionAvailability() {
       : 'Available. ' + ({'retry-save':'Requires your explicit confirmation.', 'recover-stale':'Confirm every prior session has stopped.', 'release-ledger':'Not needed to switch devices. Clears this tab’s loaded records and unsaved edits.'}[id] || '');
   }
 }
+const safely = (fn, actionId) => {
+  try { fn(); }
+  catch (error) { showDiagnostic(error, {surface: 'workspace', target: $('action-status'), actionId, page: pages.current}); }
+};
 async function run(message, operation, formStatus = null, actionId = 'workspace-action') {
   if (busy) return;
-  // Apply a queued query before an action so cancellation leaves rows and input aligned.
-  if (activityList.flushSearch()) render();
-  activeFormStatus = formStatus;
-  // Observation only: never let metrics block an action or replace its failure.
-  try { actionRequestWindow = persistence.lifecycle?.requestMetrics?.openWindow() ?? null; } catch { actionRequestWindow = null; }
-  const measuredLifecycle=persistence.lifecycle;
-  leaveBreadcrumb({e:'action.start', actionId});
-  clearDiagnostic($('action-status'));
-  busy = true; operationStarted = Date.now(); refresh(); announce(message);
-  const timer = setInterval(refresh, 1000);
-  try { const completed=await operation(); leaveBreadcrumb({e:'action.ok', actionId});
+  let timer = null;
+  let measuredLifecycle = null;
+  try {
+    // Apply a queued query before an action so cancellation leaves rows and input aligned.
+    if (activityList.flushSearch()) render();
+    activeFormStatus = formStatus;
+    // Observation only: never let metrics block an action or replace its failure.
+    try { actionRequestWindow = persistence.lifecycle?.requestMetrics?.openWindow() ?? null; } catch { actionRequestWindow = null; }
+    measuredLifecycle = persistence.lifecycle;
+    leaveBreadcrumb({e:'action.start', actionId});
+    clearDiagnostic($('action-status'));
+    busy = true; operationStarted = Date.now();
+    safely(refresh, actionId);
+    announce(message);
+    timer = setInterval(() => safely(refresh, actionId), 1000);
+    const completed = await operation();
+    leaveBreadcrumb({e:'action.ok', actionId});
     try {
       const publication=null; // Full-snapshot exposes request metrics, not legacy paged publication telemetry.
       const summary=successfulActionSummary({actionId,elapsedMs:Math.max(0,Date.now()-operationStarted),requests:persistence.lifecycle===measuredLifecycle?actionRequestWindow?.close():null,manifestPatches:persistence.lifecycle===measuredLifecycle?actionRequestWindow?.manifestPatches():null,publication,purposes:persistence.lifecycle===measuredLifecycle?actionRequestWindow?.purposes():null});
@@ -472,13 +500,16 @@ async function run(message, operation, formStatus = null, actionId = 'workspace-
   }
   catch (error) {
     leaveBreadcrumb({e:'action.fail', actionId});
-    const message = showDiagnostic(error, {surface: 'workspace', target: $('action-status'), actionId, page: pages.current});
+    const text = showDiagnostic(error, {surface: 'workspace', target: $('action-status'), actionId, page: pages.current});
     const recoveryAction = ['save-ledger','retry-save','verify-save-outcome'].includes(actionId) || (actionId === 'backup-save-first' && session.recoveryOutcome !== 'saved');
-    announce(recoveryAction && session.recoveryOutcome ? recoveryMessage() : message + (session.dirty ? ' Your unsaved changes remain in this tab.' : ''), recoveryAction && session.recoveryOutcome === 'saved' ? 'success' : 'error');
+    announce(recoveryAction && session.recoveryOutcome ? recoveryMessage() : text + (session.dirty ? ' Your unsaved changes remain in this tab.' : ''), recoveryAction && session.recoveryOutcome === 'saved' ? 'success' : 'error');
   } finally {
     try { actionRequestWindow?.close(); } catch { /* observational only */ }
     actionRequestWindow = null;
-    clearInterval(timer); busy = false; operationStarted = null; refresh(); activeFormStatus = null; }
+    if (timer !== null) clearInterval(timer);
+    busy = false; operationStarted = null;
+    try { safely(refresh, actionId); } finally { activeFormStatus = null; }
+  }
 }
 const formStatuses = { 'rule-save':'rule-form-status', 'rule-apply':'rule-form-status', 'category-add':'category-form-status', 'stage-account':'account-form-status', 'stage-balance':'position-form-status', 'stage-closure':'closure-form-status', 'stage-holdings':'holdings-form-status', 'stage-reconciliation':'reconciliation-form-status' };
 const action = (id, message, callback) => $(id).addEventListener('click', () => {
@@ -522,19 +553,18 @@ function addOptions(select, options, selected, first) {
 // verified closure. This is not a claim of browser/OS memory zeroization.
 function clearLoadedWorkspace() {
   historicalSummaryWorkflow?.reset();
-  planningPage?.clear();
-  homeDashboard.clear(); lastMonth = null; setRangeFormOpen(false);
-  insightsKey = null; insightsPage?.clear(); qualityPage?.clear();
+  for (const page of mountedPages()) if (page.clear) safely(() => page.clear(), `clear-${page.name}`);
+  lastMonth = null; setRangeFormOpen(false);
+  insightsKey = null;
   view = null; viewLedger = null; viewReader = null; homeView = null; positionRender = null;
-  renderedPositionDate = null; detail.reset({clearValues:true});
+  renderedPositionDate = null;
   homeButtons.clear();
   sourceReviewUpdates.length = 0; sourceReviewPage = 0; sourceReviewScope = null;
-  positionButtons.length = 0; editors.clear(); activityList.clear();
+  positionButtons.length = 0;
   for (const id of ['summary-cards','recent-activities','transaction-rows','review-queue','position-totals','position-accounts','holdings-accounts','detail-source','detail-history','component-rows','holdings-rows','balance-backfill-preview',
     'account-filter','month-filter','transfer-counterparty','balance-account','reconcile-account','reconcile-opening','reconcile-closing','backfill-anchor','closure-anchor','holdings-account']) $(id).replaceChildren();
   for (const id of ['summary-scope','qualification','attention-count','transaction-count','filter-count','page-status','overview-review-title','review-summary','scope-period-title','scope-position-title','position-scope','position-warning','detail-title','detail-description','detail-amount','transfer-link-status', ...Object.values(formStatuses)]) $(id).textContent = '';
   for (const id of ['transaction-search','account-filter','month-filter','backup-password','backup-password-confirm','restore-password','backup-file','position-date']) $(id).value = '';
-  categoriesPage.clear(); rulesPage.clear(); balanceCheckPage.clear(); transferMatchPage.clear(); workbookHistoryPage.clear();
   $('sub-history').hidden = true;
   $('transfer-match-open').hidden = true; $('transfer-match-count').textContent = '';
   listView = null;
@@ -558,14 +588,14 @@ function renderFirstRun() {
 function render({ reset = false } = {}) {
   activityList.cancelSearch();
   if (!session.ledger) return;
-  if ($('account-filter').value && !session.ledger.accounts.some(account => account.accountId === $('account-filter').value)) $('account-filter').value = '';
+  if (workspaceScope.accountId && !session.ledger.accounts.some(account => account.accountId === workspaceScope.accountId)) workspaceScope.accountId = '';
   if (reset) {
     positionRender = null;
     for (const id of Object.values(formStatuses)) $(id).textContent = '';
     editors.reset();
-    detail.reset(); $('transaction-search').value = ''; activityList.resetFilters(); $('account-filter').value = '';
+    detail.reset(); $('transaction-search').value = ''; activityList.resetFilters(); workspaceScope.accountId = '';
     // Home opens on the current calendar month, even before it has data.
-    lastMonth = currentMonth(); ensurePeriodOption(lastMonth); $('month-filter').value = lastMonth;
+    lastMonth = currentMonth(); ensurePeriodOption(lastMonth); workspaceScope.month = lastMonth;
     $('activity-detail').hidden = true; pages.clearDetail(); }
   if (viewLedger !== session.ledger) {
     const reader = createWorkspaceViewReader(session.ledger, {monthlyIndex:session.store?.monthIndex});
@@ -574,8 +604,8 @@ function render({ reset = false } = {}) {
   // The period view feeds Home, Planning and review counts. The list uses it too,
   // unless a text, date or amount search looks through every date.
   const filters = activityList.filters(), everyDate = activityList.searchesEveryDate();
-  view = viewReader.view({ accountId: $('account-filter').value, month: $('month-filter').value, ...(everyDate ? {limit:1} : filters) });
-  listView = everyDate ? viewReader.view({ accountId: $('account-filter').value, month: '', ...filters }) : view;
+  view = viewReader.view({ accountId: workspaceScope.accountId, month: workspaceScope.month, ...(everyDate ? {limit:1} : filters) });
+  listView = everyDate ? viewReader.view({ accountId: workspaceScope.accountId, month: '', ...filters }) : view;
   addOptions($('account-filter'), view.accounts.map(a => [a.accountId, a.displayName]), view.scope.accountId, 'All accounts');
   if (isMonthPeriod(view.scope.month)) lastMonth = view.scope.month;
   // The select only stores the period; the period bar is its visible control.
@@ -589,15 +619,8 @@ function render({ reset = false } = {}) {
   if (!homeView || homeView.scope.accountId !== view.scope.accountId || homeView.scope.month !== view.scope.month) {
     homeView = viewReader.view({accountId:view.scope.accountId, month:view.scope.month, pageSize:4});
   }
-  homeDashboard.refresh(session.ledger, viewReader, view);
-  renderFirstRun();
-  planningPage?.refresh(session.ledger, viewReader, view);
-  categoriesPage.render();
-  rulesPage.render();
-  transferMatchPage.render();
-  // Workbook months are a separate source, so the view is offered only when the ledger has some.
-  $('sub-history').hidden = !workbookHistoryPage.available();
-  workbookHistoryPage.render();
+  for (const page of mountedPages()) if (page.render) safely(() => page.render(), `render-${page.name}`);
+  safely(() => renderFirstRun(), 'render-first-run');
   const recent = homeView;
   homeButtons.clear(); $('recent-activities').replaceChildren();
   for (const row of recent.rows) {
@@ -615,11 +638,11 @@ function render({ reset = false } = {}) {
   $('attention-count').textContent = String(reviewCount);
   $('attention-count').dataset.state = reviewCount ? 'due' : 'clear';
   $('transaction-count').textContent = String(listView.totalCount);
-  activityList.render();
+  safely(() => activityList.render(), 'render-activity');
   $('overview-review-title').textContent = reviewCount ? `${reviewCount === 1 ? 'record needs' : 'records need'} a decision in this account and period.` : 'Nothing to review here. Coverage still needs separate reconciliation.';
   $('review-summary').textContent = `${view.review.activityCount} activities need review in this account and period. ${view.review.sourceCount} source observations await a decision. Unknown investment activity remains excluded from known totals.`;
   $('review-queue').replaceChildren();
-  renderSourceReviews();
+  safely(() => renderSourceReviews(), 'render-source-reviews');
   // Source rows waiting for match/keep/reject belong with the Needs review list.
   $('review-section').hidden = !$('review-only').checked || (view.review.sourceCount === 0 && reviewCount > 0);
   if (!reviewCount) {
@@ -628,12 +651,12 @@ function render({ reset = false } = {}) {
     empty.append(node('h3', 'No decisions waiting'), node('p', 'Nothing is unresolved in this account and period. A balance check shows whether any transaction is missing.'), link);
     $('review-queue').append(empty);
   }
-  renderPosition();
+  safely(() => renderPosition(), 'render-position');
   const accountTitle = view.scope.accountId ? view.accounts.find(account => account.accountId === view.scope.accountId)?.displayName : 'All accounts';
   $('scope-period-title').textContent = accountTitle;
   $('scope-position-title').textContent = `${accountTitle} · As of ${$('position-date').value}`;
-  refresh();
-  activityList.applyFocus();
+  safely(refresh, 'render-refresh');
+  safely(() => activityList.applyFocus(), 'render-focus');
 }
 function resolveHoldings(card, account) {
   if (!account.holdings?.reasons.includes('conflicting-holdings')) return;
@@ -663,12 +686,12 @@ function accountHistory(asOf) {
   return coverageHistory;
 }
 function renderPosition() {
-  if (!$('position-date').value) $('position-date').value = new Date().toISOString().slice(0, 10);
-  const scopeKey = [$('position-date').value, view.scope.accountId, view.scope.month].join('|');
+  if (!workspaceScope.positionDate) workspaceScope.positionDate = new Date().toISOString().slice(0, 10);
+  const scopeKey = [workspaceScope.positionDate, view.scope.accountId, view.scope.month].join('|');
   if (positionRender?.ledger === session.ledger && positionRender.scopeKey === scopeKey) return;
   positionRender = {ledger:session.ledger, scopeKey};
-  renderedPositionDate = $('position-date').value;
-  const asOf = $('position-date').value;
+  renderedPositionDate = workspaceScope.positionDate;
+  const asOf = workspaceScope.positionDate;
   const position = viewReader.position({asOf, accountId:view.scope.accountId});
   const history = accountHistory(asOf);
   positionReport = position; positionGeneration++;
@@ -1272,12 +1295,12 @@ insightsPage = mountInsightsPage({$, node, money, monthLabel, dateLabel,
   onRestore: finding => stageInsight(finding, false),
   onOpenCategory: (categoryId, month) => {
     if (busy || !session.ledger) return;
-    activityList.showCategory(categoryId); $('account-filter').value = '';
     if (!choosePeriod(month)) return;
+    activityList.showCategory(categoryId); workspaceScope.accountId = '';
     render(); pages.go('transactions');
   },
   onOpenActivity: activityId => detail.inspect(activityId),
-  onOpenMonth: month => { $('account-filter').value = ''; choosePeriod(month, 'transactions'); },
+  onOpenMonth: month => { workspaceScope.accountId = ''; choosePeriod(month, 'transactions'); },
   onOpenPlanning: () => pages.go('planning')});
 qualityPage = mountDataQuality({$, node, money, monthLabel, dateLabel,
   onOpenAccount: openAccountIssue,

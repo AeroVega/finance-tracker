@@ -1,3 +1,5 @@
+// @ts-check
+import { fail } from './app-error.mjs';
 import { canonicalizeJcs, sha256Hex } from './transaction-protocol.mjs';
 
 /** Synthetic-tested CSV boundary, not a claim of live provider compatibility.
@@ -16,8 +18,8 @@ const HEADERS = {
   'fidelity-accounts-history-csv-v1': ['Run Date', 'Account', 'Account Number', 'Action', 'Symbol', 'Description', 'Type', 'Exchange Quantity', 'Exchange Currency', 'Currency', 'Price', 'Quantity', 'Exchange Rate', 'Commission', 'Fees', 'Accrued Interest', 'Amount', 'Settlement Date'],
 };
 const HASH_BATCH_SIZE = 16;
+export const MAX_CSV_BYTES = 16 * 1024 * 1024;
 const INSTITUTIONS = { 'wells-fargo-csv-v1': 'wells-fargo', 'sofi-csv-v1': 'sofi', 'fidelity-accounts-history-csv-v1': 'fidelity' };
-function fail(code) { const error = new TypeError(code); error.code = code; throw error; }
 
 function csvRecords(text) {
   const result = [];
@@ -66,12 +68,18 @@ function date(text, mode) {
 const blank = row => row.cells.every(value => value === '');
 const optional = value => value === undefined || value === '' ? null : value;
 
+/**
+ * @param {{ bytes?: Uint8Array | ArrayBuffer, sourceFormat?: string }} [options]
+ */
 export function parseProviderCsv(options = {}) {
   return parseCsv(options, false);
 }
 
 // Recognition and explicit-format parsing share the same decoded CSV records.
 // This preserves CSV quoting/blank-record semantics without parsing per provider.
+/**
+ * @param {{ bytes?: Uint8Array | ArrayBuffer }} [options]
+ */
 export function parseRecognizedProviderCsv({ bytes } = {}) {
   return parseCsv({ bytes }, true);
 }
@@ -83,12 +91,17 @@ function matchesHeader(headers, sourceFormat) {
   return matches(expected) || Boolean(optionalHeader && matches(expected.filter(v => v !== optionalHeader)));
 }
 
+/**
+ * @param {{ bytes?: Uint8Array | ArrayBuffer, sourceFormat?: string }} options
+ * @param {boolean} recognize
+ */
 async function parseCsv({ bytes, sourceFormat }, recognize) {
-  if (!recognize && !Object.hasOwn(HEADERS, sourceFormat)) fail('unsupported-source-format');
+  if (!recognize && (!sourceFormat || !Object.hasOwn(HEADERS, sourceFormat))) fail('unsupported-source-format');
   if (!(bytes instanceof Uint8Array) && !(bytes instanceof ArrayBuffer)) fail('invalid-source-bytes');
+  if (bytes.byteLength > MAX_CSV_BYTES) fail('byte-limit');
   const data = new Uint8Array(bytes instanceof ArrayBuffer ? bytes.slice(0) : bytes.slice());
   let text;
-  try { text = new TextDecoder('utf-8', { fatal: true }).decode(data); } catch { fail('invalid-source-encoding'); }
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(data); } catch (cause) { fail('invalid-source-encoding', { cause }); }
   if (text.includes('\0')) fail('invalid-source-encoding');
   const parsed = csvRecords(text);
   const headerIndex = parsed.findIndex(row => !blank(row));
@@ -155,7 +168,7 @@ async function parseCsv({ bytes, sourceFormat }, recognize) {
       securitySymbol: get('Symbol'), quantityDecimal: get('Quantity'), unitPriceDecimal: get('Price'),
       exchangeQuantity: get('Exchange Quantity'), exchangeCurrency: get('Exchange Currency'), exchangeRate: get('Exchange Rate'),
       commission: get('Commission'), fees: get('Fees'), accruedInterest: get('Accrued Interest'),
-      sourceBalance: get('Current balance'), checkNumber: get('CHECK #'), valid: true, errorCode: null,
+      sourceBalance: get('Current balance'), checkNumber: get('CHECK #'), valid: true, errorCode: /** @type {string | null} */ (null),
     };
     const errors = [];
     if (row.cells.length !== headers.length) errors.push('invalid-row-width');

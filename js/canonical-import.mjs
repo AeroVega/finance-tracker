@@ -1,3 +1,4 @@
+import { fail } from './app-error.mjs';
 import {persistenceDataClass} from './persistence-data-class.mjs';
 import { validateHistoricalLedger } from './historical-monthly-summary.mjs';
 import { validatePositionEvents } from './financial-position-contract.mjs';
@@ -10,7 +11,6 @@ import { parseMoney, reconcileImport, isCalendarDate, exactSignedDecimal, sameCo
 const collections = { accounts:'accountId', imports:'importRunId', observations:'observationId', activities:'activityId', events:'eventId', reviewDecisions:'reviewDecisionId' };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const clone = value => structuredClone(value);
-const fail = message => { throw Object.assign(new TypeError(message), { code: message }); };
 const stamp = options => { const value = typeof options.now === 'function' ? options.now() : options.now ?? new Date().toISOString(); if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) fail('invalid-clock'); return value; };
 const id = options => { const value = (options.idFactory ?? (() => globalThis.crypto.randomUUID()))(); if (!uuid.test(value)) fail('uuid-v4-required'); return value; };
 const accountFor = (ledger, accountId) => ledger.accounts.find(a => a.accountId === accountId) ?? fail('unknown-account');
@@ -380,10 +380,11 @@ export function prepareCanonicalImport(ledger, {parsed,accountMappings,coverageB
   if(!keys.length) fail('explicit-account-mapping-required');
   const mapped=new Set();
   for(const key of keys) {
-    const account=accountFor(next,accountMappings?.[key]);
+    const mappedAccountId=accountMappings && Object.hasOwn(accountMappings,key) ? accountMappings[key] : undefined;
+    const account=accountFor(next,mappedAccountId);
     if(account.institutionId!==parsed.institutionId || mapped.has(account.accountId)) fail('account-mapping-conflict');
     mapped.add(account.accountId);
-    const coverage=coverageByAccount?.[account.accountId];
+    const coverage=coverageByAccount && Object.hasOwn(coverageByAccount,account.accountId) ? coverageByAccount[account.accountId] : undefined;
     if(!coverage || !['user-confirmed','source-confirmed'].includes(coverage.provenance) || !isCalendarDate(coverage.start) || !isCalendarDate(coverage.end) || coverage.start>coverage.end) fail('confirmed-coverage-required');
     const records=parsed.records.filter(r=>r.sourceAccountKey===key);
     if (!validCoverageEvidence(coverage, {accountId:account.accountId,fileFingerprint:parsed.fileFingerprint,rowsSeen:records.length})) fail('confirmed-coverage-required');
@@ -919,7 +920,7 @@ export function createLedgerSessionOwner() {
               if(!event) continue;
               if(context.ids.has(event.eventId)) fail('invalid-or-duplicate-record-id');
               context.ids.add(event.eventId);
-              validateHistoryEvent(event,context.replay.get(event.activityId),context.byId);
+              validateHistoryEvent(event,context.replay.get(event.activityId),context.byId,context.replay,context.activeIds);
               context.commands.set(event.commandId,event);
               context.replay.append(event);
               context.refunds.check(event);

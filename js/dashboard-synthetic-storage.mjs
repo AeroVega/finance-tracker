@@ -297,13 +297,13 @@ export class DashboardSyntheticStorage {
           .setOrigin(window.location.origin)
           .setTitle(requireEmpty ? "Choose a new, empty Finance Tracker folder" : "Choose your Finance Tracker folder")
           .setCallback(async (data) => {
-            const pickerResult = classifyPickerAction(data?.action, window.google.picker.Action);
-            if (pickerResult === "pending") return;
-            if (pickerResult === "error") return reject(googleStartupError("google-picker-unavailable", "Google Picker reported an error."));
-            if (pickerResult === "cancelled") return reject(new AppError("picker-cancelled"));
-            const item = data.docs?.[0];
-            if (!item?.id) return reject(new AppError("folder-unavailable"));
             try {
+              const pickerResult = classifyPickerAction(data?.action, window.google.picker.Action);
+              if (pickerResult === "pending") return;
+              if (pickerResult === "error") return reject(googleStartupError("google-picker-unavailable", "Google Picker reported an error."));
+              if (pickerResult === "cancelled") return reject(new AppError("picker-cancelled"));
+              const item = data.docs?.[0];
+              if (!item?.id) return reject(new AppError("folder-unavailable"));
               const metadataResponse = await fetch(DRIVE_FILES + "/" + encodeURIComponent(item.id) + "?fields=id,name,mimeType,trashed", {
                 headers: { Authorization: "Bearer " + candidateToken() }
               });
@@ -352,8 +352,9 @@ export class DashboardSyntheticStorage {
           const released = await this.lifecycle.release({ reason: "synthetic-folder-change" });
           if (released?.released !== true || this.lifecycle.state !== "released") throw new AppError("release-unconfirmed");
         } else if (this.lifecycle.started) {
-          throw new Error("The previous storage session cannot be safely released. Keep this folder selected and resolve its lifecycle state first.");
+          throw new AppError("release-unconfirmed");
         }
+        this.lifecycle.dispose?.();
         this.lifecycle = null;
       }
       // Commit the selection and its class only after admission and verified old-session release.
@@ -455,20 +456,24 @@ export class DashboardSyntheticStorage {
   }
 
   async readSnapshot() {
-    if (!this.lifecycle || this.lifecycle.state !== "ready") throw new Error("Synthetic storage is not ready.");
+    if (!this.lifecycle || this.lifecycle.state !== "ready") throw new AppError("reconnect-required");
     // Canonical records are opened through the full-snapshot store after connect.
     return [];
   }
 
   async recoverStaleSession() {
+    if (this.busy) throw new AppError("operation-in-progress");
     if (!this.lifecycle || this.lifecycle.state !== "stale-session") {
-      throw new Error("There is no conclusively stale synthetic session to recover.");
+      throw new AppError("stale-session");
     }
-    await this.lifecycle.recoverStaleSession({ confirm: true });
-    const snapshot = await this.readSnapshot();
-    this.onSnapshot(snapshot);
-    this.publish("ready", "Stale session recovered and synthetic snapshot verified.", "success");
-    return snapshot;
+    this.busy = true;
+    try {
+      await this.lifecycle.recoverStaleSession({ confirm: true });
+      const snapshot = await this.readSnapshot();
+      this.onSnapshot(snapshot);
+      this.publish("ready", "Stale session recovered and synthetic snapshot verified.", "success");
+      return snapshot;
+    } finally { this.busy = false; }
   }
 
   async release() {
@@ -508,9 +513,9 @@ export function createDashboardReleaseHandler({ getStorage, setPending, onError,
     setPending(true);
     try {
       const storage = getStorage();
-      if (!storage) throw new Error("Storage is not ready. No session release was attempted.");
+      if (!storage) throw new AppError("reconnect-required");
       const result = await storage.release();
-      if (result?.released !== true) throw new Error("Storage release could not be verified.");
+      if (result?.released !== true) throw new AppError("release-unconfirmed");
     } catch (error) {
       onError(error);
       setPending(false);

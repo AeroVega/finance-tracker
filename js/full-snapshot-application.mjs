@@ -75,6 +75,7 @@ export class FullSnapshotApplication {
   try{const result=await this.engine.release();if(result?.released!==true)fail('release-unconfirmed');this.invalidate();this.started=false;this.#status('released');this.#target?.removeEventListener?.('offline',this.#offline);this.#target?.removeEventListener?.('online',this.#onlineEvent);return result;}
   catch(error){this.invalidate();this.#status(this.engine.recoveryRequired?'recovery-required':'release-unconfirmed',error);throw error;}
  }
+ dispose(){this.engine.dispose?.();this.invalidate();this.#target?.removeEventListener?.('offline',this.#offline);this.#target?.removeEventListener?.('online',this.#onlineEvent);}
  createLedgerStore(){return new FullSnapshotLedgerStore(this);}
 }
 class FullSnapshotLedgerStore {

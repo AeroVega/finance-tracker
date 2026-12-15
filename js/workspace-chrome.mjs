@@ -1,14 +1,16 @@
+// @ts-check
 // Measure fixed chrome so wrapped labels and enlarged text never cover the
 // final page control. The document remains the only page scroll root.
 const root = document.documentElement;
 const filters = document.getElementById('activity-filters');
-const elements = [
+/** @type {Array<[Element, string]>} */
+const elements = /** @type {Array<[Element | null, string]>} */ ([
   [document.querySelector('.primary-nav'), '--navigation-height'],
   [document.getElementById('draft-bar'), '--draft-height'],
   [document.querySelector('.sidebar'), '--workspace-header-height'],
   // Month headers stick below the sticky Activity filters.
   [filters, '--filters-height']
-];
+]).filter(/** @returns {pair is [Element, string]} */ pair => Boolean(pair[0]));
 if (typeof ResizeObserver !== 'undefined') {
   const observer = new ResizeObserver(() => {
     for (const [element, property] of elements) {

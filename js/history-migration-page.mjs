@@ -477,13 +477,16 @@ export function mountHistoryMigration({
     for (const inputs of gridInputs) for (const input of inputs) input.disabled = staging;
   }
 
+  let stageRevision = 0;
   async function stageYear() {
-    if (stage.disabled || !built?.ready || !isActive()) return;
+    if (stage.disabled || !built?.ready || !isActive() || !setup) return;
     const expectedLedger = ledger, stagedYear = year, months = yearMonths(stagedYear, setup.last), note = reason.value.trim();
+    const version = ++stageRevision;
     staging = true; update();
     try {
       const decisions = built.input.records.map((_, recordIndex) => ({recordIndex, action:'accept', reason:note}));
       const result = await stageSummaries({input:built.input, expectedLedger, decisions});
+      if (version !== stageRevision || !isActive()) { staging = false; return; }
       for (const month of months) edited.delete(month);
       confirmations.delete(stagedYear);
       const message = result === expectedLedger ? `${stagedYear} matches what is already saved. Nothing new was added.`
@@ -495,6 +498,7 @@ export function mountHistoryMigration({
       onStaged(message);
     } catch (error) {
       staging = false;
+      if (version !== stageRevision || !setup) return;
       stageStatus.dataset.kind = 'error';
       stageStatus.textContent = error?.code === 'operation-in-progress' ? 'Wait for the current storage action to finish.'
         : error?.code === 'reopen-before-editing' ? 'Reopen your saved data before adding a year.'
@@ -505,11 +509,12 @@ export function mountHistoryMigration({
   }
 
   // ---------- Events ----------
-  for (const [input, key] of [[workbook,'workbook'],[opening,'opening']]) input.addEventListener('input', () => { setup[key] = input.value; update(); });
-  currency.addEventListener('input', () => { setup.currency = currency.value.trim().toUpperCase(); update(); });
+  for (const [input, key] of [[workbook,'workbook'],[opening,'opening']]) input.addEventListener('input', () => { if (!setup) return; setup[key] = input.value; update(); });
+  currency.addEventListener('input', () => { if (!setup) return; setup.currency = currency.value.trim().toUpperCase(); update(); });
   last.addEventListener('change', () => applyLast());
   last.addEventListener('blur', () => applyLast());
   function applyLast() {
+    if (!setup) return;
     const value = last.value.trim();
     if (value === setup.last) return;
     setup.last = value;
@@ -519,14 +524,16 @@ export function mountHistoryMigration({
     loadSavedCells(); renderGrid(); update();
   }
   for (const side of ['income','expenses']) categoryGroups[side].add.addEventListener('click', () => {
+    if (!setup) return;
     rows[side].push(newRow('')); renderCategories(); renderGrid(); update();
   });
-  sheet.addEventListener('input', () => { sheets[year] = sheet.value; update(); });
-  confirm.addEventListener('change', () => { confirmations.set(year, {...confirmations.get(year), checked:confirm.checked, reason:reason.value}); update(); });
-  reason.addEventListener('input', () => { confirmations.set(year, {...confirmations.get(year), checked:confirm.checked, reason:reason.value, reasonEdited:true}); update(false); });
+  sheet.addEventListener('input', () => { if (!setup || year === null) return; sheets[year] = sheet.value; update(); });
+  confirm.addEventListener('change', () => { if (!setup || year === null) return; confirmations.set(year, {...confirmations.get(year), checked:confirm.checked, reason:reason.value}); update(); });
+  reason.addEventListener('input', () => { if (!setup || year === null) return; confirmations.set(year, {...confirmations.get(year), checked:confirm.checked, reason:reason.value, reasonEdited:true}); update(false); });
   stage.addEventListener('click', stageYear);
 
   function clear() {
+    stageRevision++;
     ledger = null; saved = null; setup = null; year = null; renderedFor = null; staging = false;
     cells.clear(); edited.clear(); checks.clear(); confirmations.clear();
     for (const key of Object.keys(sheets)) delete sheets[key];

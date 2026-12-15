@@ -179,7 +179,12 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
     session.correct({ activityId: selectedActivity, type: $('correction-type').value, activityKind: $('classification').value, transferAccountId: $('classification').value === 'transfer' ? $('transfer-account').value || null : null, categoryId: category.categoryId, newCategory: category.newCategory, amountText: $('amount').value,
       lifecycleStatus: $('posting-status').value, postedDate: $('posting-status').value === 'posted' ? $('posting-date').value : null, rationale: $('correction-rationale').value,
     });
-    if ($('correction-type').value === 'category-correction' && $('category-rule').checked) { startRuleFrom(selectedActivity); return; }
+    if ($('correction-type').value === 'category-correction' && $('category-rule').checked) {
+      const activityId = selectedActivity;
+      selectedActivity = null; detailEditorBaseline = null; detailActivity = null;
+      startRuleFrom(activityId);
+      return;
+    }
     render(); showDetail(selectedActivity);
     announce(session.mode === 'preview' ? 'Correction added to this local preview only. Source evidence is unchanged.' : 'Correction applied. The original bank row is unchanged. Save changes to keep it.', 'success');
   });

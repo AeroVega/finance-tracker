@@ -336,7 +336,7 @@ export class SessionCoordinator {
     }
     if (current.status === "unknown" && current.errorCode === "authorization-required") {
       retireOwnership(this);this.ownership = "unknown";
-      fail("authorization-required", "Google authorization is required to revalidate this Drive session. Reconnect to Google; the existing session and stored data were not changed. Writes remain disabled.");
+      fail("authorization-required", "Google authorization is required to revalidate this Drive session. Reconnect to Google; the existing session and stored data were not changed. Writes remain disabled.", current.sessionCheck, inspectionCauses.get(current));
     }
     retireOwnership(this);this.ownership = "unknown";
     fail("ownership-lost", "The prior session identity could not be revalidated. Writes remain disabled.", current.sessionCheck || "coordinator-record-changed", inspectionCauses.get(current));
@@ -502,9 +502,9 @@ export class SessionCoordinator {
         };
         try {
           await this.adapter.write(record);
-        } catch {
+        } catch (cause) {
           retireOwnership(this);this.ownership = "unknown";
-          fail("release-unconfirmed", "Session release could not be confirmed. Do not switch devices yet.");
+          fail("release-unconfirmed", "Session release could not be confirmed. Do not switch devices yet.", undefined, cause);
         }
         await this.verifyWrittenRecord(record, "release-unconfirmed");
         this.session = null;

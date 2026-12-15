@@ -1,4 +1,4 @@
-import { fail as appFail } from './app-error.mjs';
+import { fail } from './app-error.mjs';
 import { workspaceDraftMethods } from './canonical-workspace-draft.mjs';
 import { getEntry } from './error-registry.mjs';
 import { validateLedgerOfClass, ledgerDataClass, getEffectiveActivities, summarizeLedgerPeriods } from './canonical-import.mjs';
@@ -10,7 +10,6 @@ import { encodeFullSnapshotBackup, decodeFullSnapshotBackup, fullSnapshotBackupD
 
 const same = (a, b) => canonicalizeJcs(a) === canonicalizeJcs(b);
 const reportContents = ledger => ({activities:getEffectiveActivities(ledger),periods:summarizeLedgerPeriods(ledger,[...new Set(ledger.accounts.map(a=>a.currency))].sort().map(currency=>({start:'0100-01-01',end:'9999-12-31',currency}))),position:buildFinancialPosition(ledger,{asOf:'9999-12-31'})});
-const fail = code => { throw Object.assign(new Error(code), { code }); };
 /** A local draft is never storage authority. Every durable change uses the
  * existing verified store and lifecycle; failed operations retain the draft. */
 export class CanonicalWorkspaceSession {
@@ -37,7 +36,7 @@ export class CanonicalWorkspaceSession {
   // it connects, or from a backup header before a preview, and keeps it until release.
   get dataClass() { return this.storage.dataClass ?? 'synthetic'; }
   #validate(ledger) {
-    if (ledgerDataClass(ledger) !== this.dataClass) appFail('data-class-mismatch');
+    if (ledgerDataClass(ledger) !== this.dataClass) fail('data-class-mismatch');
     return validateLedgerOfClass(ledger, this.dataClass);
   }
   validateLedger(ledger) { return this.#validate(ledger); }

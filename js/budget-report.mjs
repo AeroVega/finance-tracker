@@ -1,3 +1,4 @@
+// @ts-check
 /* Budget read model for one calendar month. Pure functions over the validated
    ledger, the workspace reader and the reviewed historical summaries; nothing
    here reads storage or the DOM. See docs/PLANNING.md.
@@ -6,6 +7,7 @@
    per month, categories merged by name), so Planning and Home never disagree.
    A target compares against that figure. Spending without a target is shown in
    one "Not budgeted" row; nothing is hidden. Overspend never carries over. */
+import {fail} from './app-error.mjs';
 import {getEffectiveActivities, reportActivityContribution} from './canonical-import.mjs';
 import {categoryCatalog} from './category-catalog.mjs';
 import {budgetTargetsFor} from './planning-contract.mjs';
@@ -24,7 +26,10 @@ export const categoryKey = (categoryId, catalog) => categoryId ? catalog.label(c
 
 // value * numerator / denominator, rounded half away from zero to `places`.
 export function scale(value, numerator, denominator, places = 2) {
+  if (typeof value !== 'string') fail('invalid-amount');
   const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(value);
+  if (!m) fail('invalid-amount');
+  if (!Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator) || denominator === 0 || !Number.isSafeInteger(places) || places < 0) fail('invalid-input');
   const s = (m[3] ?? '').length, n = BigInt(m[1] + m[2] + (m[3] ?? ''));
   const top = n * BigInt(numerator) * 10n ** BigInt(places), bottom = BigInt(denominator) * 10n ** BigInt(s);
   const negative = (top < 0n) !== (bottom < 0n), a = top < 0n ? -top : top, b = bottom < 0n ? -bottom : bottom;

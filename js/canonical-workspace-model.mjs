@@ -1,3 +1,4 @@
+import { fail } from './app-error.mjs';
 import {createCanonicalMonthIndex,isCanonicalMonthIndexFor} from './canonical-month-index.mjs';
 import {getEffectiveActivities, summarizeLedgerPeriods, reportActivityContribution, reportingDate} from './canonical-import.mjs';
 import {exactSignedDecimal, isCalendarDate} from './import-reconciliation.mjs';
@@ -6,7 +7,6 @@ import {categoryCatalog} from './category-catalog.mjs';
 import {amountMatches, validAmountCondition} from './rule-catalog.mjs';
 
 const knownKinds = new Set(['income', 'spending', 'transfer', 'refund']);
-const fail = message => { throw new TypeError(message); };
 const pendingSource = observation => !observation.resolved && ['review', 'rejected'].includes(observation.disposition);
 const newest = values => values.filter(Boolean).sort().at(-1) ?? null;
 const investmentKinds = new Set(['trade', 'dividend', 'interest', 'fee', 'contribution', 'distribution', 'valuation-change']);

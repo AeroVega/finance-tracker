@@ -20,14 +20,15 @@ export const LEAN_LEDGER_MANIFEST_NAME='finance-tracker-lean-ledger-manifest.jso
 // Every new folder, including a restore, uses this format. Existing folders keep theirs.
 export const NEW_FOLDER_FORMAT='lean-ledger-v1';
 const enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true});
+const parseJson=raw=>{try{return JSON.parse(dec.decode(raw));}catch(cause){fail('invalid-json',{cause});}};
 const bytes=(value,max)=>{const text=canonicalizeJcs(value);if(utf8ByteLength(text)>max)fail('byte-limit');return enc.encode(text);};
 // The manifest's format field and its Drive kind are the same string.
 const FORMATS=Object.freeze({
  'full-snapshot-v1':Object.freeze({format:'full-snapshot-v1',manifestName:FULL_SNAPSHOT_MANIFEST_NAME,manifest:'finance-tracker-full-snapshot-manifest',
   envelope:'finance-tracker-full-snapshot-commit',filePrefix:'ft-full-',snapshotMimeTypes:['application/octet-stream'],snapshotBytes:FULL_SNAPSHOT_LIMITS.snapshotBytes,openAuditRevisions:Infinity,maxHistory:FULL_SNAPSHOT_LIMITS.maxHistory,
   versions:{synthetic:1,production:2},commitProfiles:{synthetic:'canonical-ledger-full-v1',production:'canonical-ledger-production-v3'},
-  encode:async input=>{const raw=bytes(input,FULL_SNAPSHOT_LIMITS.snapshotBytes);return {raw,candidate:JSON.parse(dec.decode(raw))};},
-  decode:async raw=>JSON.parse(dec.decode(raw))}),
+  encode:async input=>{const raw=bytes(input,FULL_SNAPSHOT_LIMITS.snapshotBytes);return {raw,candidate:parseJson(raw)};},
+  decode:async raw=>parseJson(raw)}),
  // Open audits the head and its parent: the newest transition, which is what
  // a save re-reads after publication and what recovery of a pending save needs.
  // No operation reads older revisions, so their count bounds no cost. The
@@ -111,8 +112,7 @@ export async function inspectManifest(adapter,fileId,{dataClass='synthetic',form
   if(next.length!==raw.length||next.some((value,index)=>value!==raw[index]))fail('manifest-version-mismatch');
   after=await readMetadata();
  }
- let value;
- try{value=JSON.parse(dec.decode(raw));}catch(cause){fail('invalid-json',{cause});}
+ const value=parseJson(raw);
  return Object.freeze({folderId,fileId,dataClass,format,canonical:canonicalizeJcs(manifest(value,true,profile))});
 }
 function envelope(e,m,ref,profile){
@@ -213,7 +213,7 @@ class FullSnapshotStorage {
   const [opening,raw]=await settled([this.adapter.readMetadata(ref.fileId,{signal}),this.adapter.readBytes(ref.fileId,{kind,maxBytes:max,signal})]);check();
   const before=this.#metadata(opening,ref.fileId,kind,ref.sha256,transactionId);
   if(raw.length!==ref.byteLength||String(raw.length)!==before.size||await this.#digest(raw)!==ref.sha256)fail('hash-mismatch');check();
-  const value=kind==='snapshot-object'?await this.#profile.decode(raw):JSON.parse(dec.decode(raw));check();
+  const value=kind==='snapshot-object'?await this.#profile.decode(raw):parseJson(raw);check();
   const closing=(async()=>{
    const observed=this.#metadata(await this.adapter.readMetadata(ref.fileId,{signal}),ref.fileId,kind,ref.sha256,transactionId);check();
    const after=await this.#settleImmutable(before,observed,ref,kind,transactionId);check();
@@ -247,7 +247,7 @@ class FullSnapshotStorage {
    if(reread.length!==raw.length||reread.some((value,index)=>value!==raw[index]))mismatch('content-changed',before);
    after=await readMetadata();
   }
-  return manifest(JSON.parse(dec.decode(raw)),true,this.#profile);
+  return manifest(parseJson(raw),true,this.#profile);
  }
  // Ownership and the exact manifest are independent reads of the current state.
  async #exact(expected,readback=false){const [,current]=await settled([this.#owned(),this.#selected()]);if(!same(current,expected))fail(readback?'manifest-readback-mismatch':'base-conflict');this.#capture()();}
@@ -404,6 +404,9 @@ class FullSnapshotStorage {
       this.#stopHeartbeat?.();this.#stopHeartbeat=null;
      }
     }
+   }else if(error?.code!=='recovery-required'&&claimedSessionId&&claimedSessionId!==priorSessionId){
+    // Stop background renewal if a newly claimed startup failed outside recovery.
+    this.#stopHeartbeat?.();this.#stopHeartbeat=null;
    }
    throw error;
   }
@@ -472,4 +475,5 @@ class FullSnapshotStorage {
   const result=await this.coordinator.release({beforeRelease:requireResolved});
   this.invalidate();this.#stopHeartbeat?.();this.#stopHeartbeat=null;return result;
  }
+ dispose(){this.invalidate();this.#stopHeartbeat?.();this.#stopHeartbeat=null;}
 }

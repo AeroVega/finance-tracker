@@ -1,3 +1,4 @@
+// @ts-check
 /* Lean ledger v1 snapshot encoding (ADR-012, docs/LEAN_LEDGER_STORAGE.md).
 
    Two pure steps between the canonical ledger and the stored bytes:
@@ -22,6 +23,8 @@ export const LEAN_LEDGER_ENCODING = 'lean-ledger-v1-records';
 export const LEAN_LEDGER_LIMITS = Object.freeze({storedBytes:5_000_000, recordBytes:32 * 1024 * 1024});
 // Observation fields a candidate may repeat. The bit position is the field's index.
 const SHARED = Object.freeze(['sourceFields', 'rowOrdinal', 'physicalLine', 'sourceRecordId', 'sourceRowFingerprint', 'accountId', 'institutionId']);
+const MAX_SHARED_MASK = (1 << SHARED.length) - 1;
+const plainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const same = (a, b) => canonicalizeJcs(a) === canonicalizeJcs(b);
 const enc = new TextEncoder(), dec = new TextDecoder('utf-8', {fatal:true});
 
@@ -36,8 +39,11 @@ function encodeObservation(observation) {
 	return mask ? {...observation, candidate:rest, leanShared:mask} : observation;
 }
 function decodeObservation(stored) {
+	if (!plainObject(stored)) fail('invalid-canonical-ledger');
 	if (!Object.hasOwn(stored, 'leanShared')) return stored;
-	const {leanShared, ...observation} = stored, candidate = {...observation.candidate};
+	const {leanShared, ...observation} = stored;
+	if (!Number.isSafeInteger(leanShared) || leanShared < 0 || leanShared > MAX_SHARED_MASK || !plainObject(observation.candidate)) fail('invalid-canonical-ledger');
+	const candidate = {...observation.candidate};
 	SHARED.forEach((key, bit) => { if (leanShared & (1 << bit)) candidate[key] = observation[key]; });
 	return {...observation, candidate};
 }
@@ -54,9 +60,13 @@ function encodeActivity(activity, observations, positions) {
 	return {leanFrom:index, ...differs, ...(absent.length ? {leanAbsent:absent} : {})};
 }
 function decodeActivity(stored, observations) {
+	if (!plainObject(stored)) fail('invalid-canonical-ledger');
 	if (!Object.hasOwn(stored, 'leanFrom')) return stored;
 	const {leanFrom, leanAbsent = [], ...differs} = stored;
-	const observation = observations[leanFrom] ?? fail('invalid-canonical-ledger');
+	if (!Number.isSafeInteger(leanFrom) || leanFrom < 0 || leanFrom >= observations.length) fail('invalid-canonical-ledger');
+	if (!Array.isArray(leanAbsent) || leanAbsent.some(key => typeof key !== 'string')) fail('invalid-canonical-ledger');
+	const observation = observations[leanFrom];
+	if (!plainObject(observation) || !plainObject(observation.candidate)) fail('invalid-canonical-ledger');
 	const activity = {...observation.candidate, activityId:observation.activityId, ...differs};
 	for (const key of leanAbsent) delete activity[key];
 	return activity;
@@ -88,14 +98,19 @@ function streams() {
 }
 async function gzip(bytes) {
 	streams();
-	return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+	try {
+		return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+	} catch (cause) { fail('invalid-compressed-data', {cause}); }
 }
 
 /** The decompressed record text. Stops reading past `recordBytes`. */
 export async function inflateLeanRecords(bytes) {
 	if (!(bytes instanceof Uint8Array) || bytes.length > LEAN_LEDGER_LIMITS.storedBytes) fail('byte-limit');
 	streams();
-	const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(), chunks = [];
+	let reader;
+	try { reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')).getReader(); }
+	catch (cause) { fail('invalid-compressed-data', {cause}); }
+	const chunks = [];
 	let total = 0;
 	try {
 		for (;;) {
@@ -107,6 +122,7 @@ export async function inflateLeanRecords(bytes) {
 			chunks.push(step.value);
 		}
 	} catch (error) { await reader.cancel().catch(() => {}); throw error; }
+	finally { reader.releaseLock(); }
 	const joined = new Uint8Array(total);
 	let offset = 0;
 	for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.length; }
