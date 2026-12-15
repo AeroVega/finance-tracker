@@ -69,9 +69,10 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
     return kind === 'month' ? parts.join(', ') : `${summary.months} months · ${parts.join(', ')}`;
   }
 
-  function figure(label, value, note, state) {
+  function figure(label, value, note, state, metric) {
     const card = node('article', undefined, 'metric-card');
     if (state) card.dataset.state = state;
+    if (metric) card.dataset.metric = metric;
     card.append(node('p', label, 'metric-label'), node('p', value, 'metric-value'), node('p', note, 'metric-note'));
     return card;
   }
@@ -82,7 +83,7 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
       const available = view.summaryAvailability?.[summary.currency];
       for (const [key, heading] of [['income', 'Money in'], ['spending', 'Money out'], ['cash', 'Cash movement']]) {
         const value = available && available[key + 'Available'] === false ? null : summary[key];
-        $('summary-cards').append(figure(`${heading} · ${summary.currency}`, money(value, summary.currency), 'Different currencies are not combined.'));
+        $('summary-cards').append(figure(`${heading} · ${summary.currency}`, money(value, summary.currency), 'Different currencies are not combined.', null, key));
       }
     }
   }
@@ -122,24 +123,24 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
       if (!comparison.available) return kind === 'month' ? `No data in ${title} to compare` : `No comparison: ${title} has months without data`;
       return delta(summary[key], comparison.summary[key], title) ?? `No comparison with ${title}`;
     };
-    cards.append(figure('Money in', money(summary.income, report.currency), compared('income')),
-      figure('Money out', money(summary.spending, report.currency), compared('spending')),
+    cards.append(figure('Money in', money(summary.income, report.currency), compared('income'), null, 'income'),
+      figure('Money out', money(summary.spending, report.currency), compared('spending'), null, 'spending'),
       savingsFigure(summary, comparison, title),
       figure('Cash movement', money(summary.cash, report.currency), summary.cash === null ? 'No checking or savings detail in this period'
-        : summary.cashMonths < summary.dataMonths ? `Imported months only, ${summary.cashMonths} of ${summary.dataMonths}` : 'Checking and savings only, not a balance'));
+        : summary.cashMonths < summary.dataMonths ? `Imported months only, ${summary.cashMonths} of ${summary.dataMonths}` : 'Checking and savings only, not a balance', null, 'cash'));
   }
   // Savings rate over the same months as money in and out.
   function savingsFigure(summary, comparison, title) {
     const rate = savingsRate(summary.income, summary.spending);
-    if (rate.state === 'unavailable') return figure('Savings rate', 'Unavailable', 'Needs both money in and money out for this period', 'unavailable');
-    if (rate.state === 'not-applicable') return figure('Savings rate', 'Not applicable', 'Money in is zero or less, so there is no rate', 'not-applicable');
+    if (rate.state === 'unavailable') return figure('Savings rate', 'Unavailable', 'Needs both money in and money out for this period', 'unavailable', 'savings');
+    if (rate.state === 'not-applicable') return figure('Savings rate', 'Not applicable', 'Money in is zero or less, so there is no rate', 'not-applicable', 'savings');
     const before = comparison?.available ? savingsRate(comparison.summary.income, comparison.summary.spending) : null;
     let note = '(Money in − money out) ÷ money in';
     if (before?.state === 'rate') {
       const change = rate.tenths - before.tenths;
       note = change ? `${(Math.abs(change) / 10).toFixed(1)} points ${change > 0 ? 'higher' : 'lower'} than ${title}` : `Same as ${title}`;
     } else if (comparison?.available) note = `No rate for ${title} to compare`;
-    return figure('Savings rate', rateLabel(rate.tenths), note, rate.tenths < 0 ? 'negative' : null);
+    return figure('Savings rate', rateLabel(rate.tenths), note, rate.tenths < 0 ? 'negative' : null, 'savings');
   }
 
   // Categories: the largest first; slices under 3% fold into one expandable row.
@@ -357,10 +358,25 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
       const caption = node('span', undefined, 'trend-label'); caption.setAttribute('aria-hidden', 'true');
       caption.append(node('span', unit === 'year' ? `’${column.key.slice(2)}` : shortMonth(column.key), 'trend-month-name'), node('span', empty ? '' : tag, 'trend-source'));
       button.append(bars, caption);
-      button.addEventListener('click', () => {
+      const selectColumn = () => {
         chosenColumn = column.key;
         for (const item of months.children) item.children[0]?.setAttribute('aria-pressed', String(item.children[0].dataset.month === chosenColumn));
         drawTrendReadout();
+      };
+      button.addEventListener('click', selectColumn);
+      button.addEventListener('focus', selectColumn);
+      button.addEventListener('keydown', event => {
+        const buttons = [...months.children].map(item => item.children[0]).filter(Boolean);
+        const index = buttons.indexOf(button);
+        let next = null;
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % buttons.length;
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + buttons.length) % buttons.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = buttons.length - 1;
+        if (next !== null && buttons[next]) {
+          event.preventDefault();
+          buttons[next].focus();
+        }
       });
       li.append(button);
       return li;

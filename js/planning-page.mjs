@@ -4,11 +4,13 @@
    explicit Save writes them. See docs/DESIGN.md#planning. */
 import {fail} from './app-error.mjs';
 import {getHistoricalMonthlySummaryView} from './historical-monthly-summary.mjs';
+import {monthCheckReader} from './financial-position.mjs';
 import {categoryCatalog} from './category-catalog.mjs';
 import {buildBudgetReport, categoryKey} from './budget-report.mjs';
 import {buildCashProjection} from './cash-projection.mjs';
 import {budgetAmount} from './planning-contract.mjs';
 import {currentMonth, isMonthPeriod, shiftMonth, signOf, negateExact, subtractExact, shareOf} from './home-period-report.mjs';
+import {renderCashProjectionChart, renderBudgetComparisonChart, buildMonthlySpendingPopulation, mapSpendingHistogram, renderSpendingHistogram} from './planning-charts.mjs';
 
 const pad = value => String(value).padStart(2, '0');
 export const localToday = (now = new Date()) => `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
@@ -17,7 +19,7 @@ const EXCLUDE_REASON = 'One-off, not expected to repeat.';
 const INCLUDE_REASON = 'Expected to repeat after all.';
 const MONTHS_BACK = 24;
 
-export function mountPlanning({document, root, homeRoot = null, money, monthLabel, today = () => localToday(),
+export function mountPlanning({document, root, homeRoot = null, money, monthLabel, shortMonth = value => new Date(value + '-01T00:00:00Z').toLocaleDateString('en-US', {month:'short', timeZone:'UTC'}), today = () => localToday(),
   isActive = () => true, getUnavailableReason = () => null, stage, onOpenAccount = () => {}, onChooseMonth = () => {}}) {
   if (!root || typeof stage !== 'function' || typeof money !== 'function') fail('invalid-options');
   const el = (tag, text, className, attrs = {}) => {
@@ -32,30 +34,44 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
   const focusLater = node => { void Promise.resolve().then(() => node?.focus?.()); };
   const dateLabel = date => new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric', timeZone:'UTC'});
 
-  let ledger = null, reader = null, view = null, history = null, load = null;
+  let ledger = null, reader = null, view = null, history = null, load = null, checks = null, accountId = null;
   let month = null, editing = false, drafts = new Map(), added = [], openExclusion = null, exclusionText = '';
   let drawnFor = null, homeFor = null;
 
   // ---------- Skeleton ----------
+  const header = el('div', undefined, 'planning-header');
   const step = el('div', undefined, 'planning-step');
   const prev = button('', 'icon-button', {'aria-label':'Previous month'});
   const next = button('', 'icon-button', {'aria-label':'Next month'});
   for (const [node, d] of [[prev, 'm15 6-6 6 6 6'], [next, 'm9 6 6 6-6 6']]) node.innerHTML = `<svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="${d}"/></svg>`;
   const monthTitle = el('h2', '', 'planning-month', {id:'planning-month-title', 'aria-live':'polite'});
   step.append(prev, monthTitle, next);
-  const budgets = el('section', undefined, 'planning-block', {'aria-labelledby':'budgets-heading'});
+  const jump = el('nav', undefined, 'planning-jump', {'aria-label':'Planning sections'});
+  const budgets = el('section', undefined, 'planning-block planning-budgets', {'aria-labelledby':'budgets-heading'});
   const budgetHead = el('div', undefined, 'block-head');
   const budgetsMeta = el('p', '', 'block-meta', {id:'budgets-meta'});
   budgetHead.append(el('h3', 'Budgets', undefined, {id:'budgets-heading'}), budgetsMeta);
   const budgetBody = el('div', undefined, 'budget-body', {id:'budget-body'});
   budgets.append(budgetHead, budgetBody);
-  const projection = el('section', undefined, 'planning-block', {'aria-labelledby':'projection-heading'});
+  const distribution = el('section', undefined, 'planning-block planning-distribution', {'aria-labelledby':'distribution-heading'});
+  const distributionHead = el('div', undefined, 'block-head');
+  const distributionMeta = el('p', 'Complete months at this account scope', 'block-meta', {id:'distribution-meta'});
+  distributionHead.append(el('h3', 'Monthly spending', undefined, {id:'distribution-heading'}), distributionMeta);
+  const distributionBody = el('div', undefined, 'distribution-body', {id:'distribution-body'});
+  distribution.append(distributionHead, distributionBody);
+  const projection = el('section', undefined, 'planning-block planning-projection', {'aria-labelledby':'projection-heading'});
   const projectionHead = el('div', undefined, 'block-head');
   projectionHead.append(el('h3', 'Cash projection', undefined, {id:'projection-heading'}), el('p', 'Checking and savings, next three month-ends', 'block-meta'));
   const projectionBody = el('div', undefined, 'projection-body', {id:'projection-body'});
   projection.append(projectionHead, projectionBody);
+  for (const [labelText, target] of [['Budgets', budgets], ['Monthly spending', distribution], ['Cash projection', projection]]) {
+    const link = button(labelText, 'planning-jump-btn');
+    link.addEventListener('click', () => target.scrollIntoView?.({behavior:'smooth', block:'start'}));
+    jump.append(link);
+  }
+  header.append(step, jump);
   const status = el('p', '', 'planning-status', {role:'status', id:'planning-status'});
-  root.replaceChildren(step, status, budgets, projection);
+  root.replaceChildren(header, status, budgets, projection, distribution);
   root.hidden = true;
   // The month arrows move the whole app's period, so Home and Activity show the same month.
   const stepMonth = by => { month = shiftMonth(month, by); editing = false; onChooseMonth(month); draw(); };
@@ -121,9 +137,12 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
           total.remaining === null ? 'No spending recorded yet' : signOf(total.remaining) < 0 ? `${money(negateExact(total.remaining), currency)} over in total` : `${money(total.remaining, currency)} left in total`),
         figure('All spending', signed(total.spending, currency), report.notBudgeted.spending === null ? 'No spending recorded yet' : `${money(report.notBudgeted.spending, currency)} not budgeted`));
       if (report.overCount) figures.children[1].dataset.state = 'over';
+      const budgetChart = renderBudgetComparisonChart({document, report, money});
       const list = el('ul', undefined, 'budget-list', {'aria-label':`Budgets for ${monthLabel(report.month)}`});
       for (const row of report.rows) list.append(budgetRow(row, currency, report.coverage ? !report.coverage.complete : false));
-      budgetBody.append(figures, list);
+      budgetBody.append(figures);
+      if (budgetChart) budgetBody.append(budgetChart);
+      budgetBody.append(list);
     }
     if (report.notBudgeted.categories.length) {
       const details = el('details', undefined, 'disclosure');
@@ -266,6 +285,8 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     }
     const {currency} = result;
     projectionBody.append(el('p', `Baseline estimate, not a forecast of certain outcomes. It starts from the checked balances on ${dateLabel(result.startDate)} and applies the flat three-month average from ${range}. It does not account for annual or seasonal bills. This month's activity so far is not used.`, 'projection-intro'));
+    const projectionChart = renderCashProjectionChart({document, result, money, dateLabel, shortMonth});
+    if (projectionChart) projectionBody.append(projectionChart);
     const table = el('table', undefined, 'projection-table');
     const head = el('thead'), headRow = el('tr');
     for (const text of ['Month-end', 'Balance', 'Change']) headRow.append(el('th', text, undefined, {scope:'col'}));
@@ -366,6 +387,19 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     }
   }
 
+  // ---------- Monthly spending distribution ----------
+  function drawDistribution() {
+    distributionBody.replaceChildren();
+    checks ??= monthCheckReader(ledger);
+    const population = buildMonthlySpendingPopulation({history, view, reader, today:today().slice(0, 7), checkedMonth:checks});
+    const histogram = mapSpendingHistogram(population, {chosenMonth:month});
+    distributionMeta.textContent = histogram.available
+      ? `${histogram.accountLabel} · ${histogram.sampleSize} complete ${histogram.sampleSize === 1 ? 'month' : 'months'}`
+      : histogram.accountLabel;
+    const node = renderSpendingHistogram({document, histogram, money, monthLabel, shortMonth});
+    if (node) distributionBody.append(node);
+  }
+
   // ---------- Drawing ----------
   function draw() {
     if (!ledger) return;
@@ -379,8 +413,9 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     monthTitle.textContent = monthLabel(month);
     prev.disabled = month <= shiftMonth(current, -MONTHS_BACK);
     next.disabled = month >= shiftMonth(current, 1);
-    drawnFor = `${month}|${editing}|${openExclusion}`;
+    drawnFor = `${month}|${view?.scope?.accountId ?? ''}|${editing}|${openExclusion}`;
     drawBudgets(buildBudgetReport({ledger, history, view, reader, month, today:today()}));
+    drawDistribution();
     drawProjection();
   }
 
@@ -393,10 +428,12 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
       if (isMonthPeriod(shared) && shared !== month && shared >= shiftMonth(current, -MONTHS_BACK) && shared <= shiftMonth(current, 1)) {
         month = shared; editing = false; drawnFor = null;
       }
+      const nextAccountId = nextView?.scope?.accountId ?? '';
+      if (nextAccountId !== accountId) { accountId = nextAccountId; drawnFor = null; }
       const changed = nextLedger !== ledger;
       reader = nextReader; view = nextView;
       if (!changed) { if (isActive() && drawnFor === null) draw(); else if (!isActive()) drawnFor = null; drawHome(); return; }
-      ledger = nextLedger; homeFor = null; drawnFor = null;
+      ledger = nextLedger; homeFor = null; drawnFor = null; checks = null;
       month ??= currentMonth();
       const request = {}; load = request;
       if (!ledger.historicalSummaryBatches?.length) { history = []; draw(); return; }
@@ -415,10 +452,10 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     activate() { if (ledger && history !== null) draw(); },
     hasUnfinishedWork: () => editing || openExclusion !== null,
     clear() {
-      load = null; ledger = null; reader = null; view = null; history = null; month = null;
+      load = null; ledger = null; reader = null; view = null; history = null; checks = null; accountId = null; month = null;
       editing = false; drafts = new Map(); added = []; openExclusion = null; drawnFor = null; homeFor = null;
       root.hidden = true;
-      budgetBody.replaceChildren(); projectionBody.replaceChildren(); monthTitle.textContent = ''; status.textContent = '';
+      budgetBody.replaceChildren(); distributionBody.replaceChildren(); projectionBody.replaceChildren(); monthTitle.textContent = ''; status.textContent = '';
       if (homeRoot) { homeRoot.dataset.key = ''; document.getElementById('home-budget-body')?.replaceChildren(); }
     }
   };

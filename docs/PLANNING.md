@@ -8,6 +8,8 @@ This contract covers the v1.0.0 Planning tab: monthly category budgets and the t
 | [planning.mjs](../js/planning.mjs) | Appends planning records to a ledger |
 | [budget-report.mjs](../js/budget-report.mjs) | Budget read model for one month |
 | [cash-projection.mjs](../js/cash-projection.mjs) | Baseline projection read model |
+| [svg-charts.mjs](../js/svg-charts.mjs) | Shared SVG scale, binning, legend, readout, and keyboard-focus helpers |
+| [planning-charts.mjs](../js/planning-charts.mjs) | Data mapping and SVG charts for Planning |
 | [planning-page.mjs](../js/planning-page.mjs) | Planning page and Home's budget card |
 
 ## Stored records
@@ -60,10 +62,20 @@ For a month, each category's target is the latest appended `budget-target` recor
 
 **Possible one-offs.** A row is suggested for exclusion when its absolute amount is at least a quarter of the average monthly flow in its direction, and its description does not appear in every month of the window. The app never excludes a row on its own.
 
+## Visualizations
+
+Planning renders three hand-drawn SVG charts from the existing read models (`buildBudgetReport`, `buildCashProjection`, and `home-period-report.mjs`). No chart computes a second version of any total. Tap, click, and keyboard focus update an in-place readout with exact values.
+
+- **Budget against spent.** Sits above the budget rows for the chosen month. Draws one pair of side-by-side horizontal bars (Target and Spent, never stacked) per budgeted category. Marks over-target categories with amber fill and the word "over". Omits the spent bar when no spending is recorded yet. Draws nothing when no budgets exist.
+- **Monthly spending histogram.** Sits under Budgets. Uses every month at the current account scope whose source in `home-period-report.mjs` is Reconciled, Checked, Reported, or Manual. Leaves out Partial, No data, and Not comparable months and notes how many and why under the chart. Draws 6 to 10 equal-width bins with round edges for 6 or more complete months, marking the median and the chosen Planning month when included; selecting a bin lists every month in it. Draws one dot per month on a single axis when fewer than 6 complete months exist. Extends the axis below zero when refunds exceed spending in a month. Prompts for one account when currencies are mixed.
+- **Cash projection line.** Sits above the projection table when the checked-month gate passes. Joins the solid checked starting balance and the three hollow month-end estimates with straight dashed segments (no curves). Draws nothing when the gate fails.
+
 ## Verification
 
 Invented-data tests:
 
+- `tests/planning-charts.test.mjs`: chart data mapping, scales, histogram binning, edge cases, and DOM rendering.
+- `tests/planning-page-ui.test.mjs`: Planning page UI and shared-month behavior.
 - `tests/planning-records.test.mjs`: record validation, effective targets, immutability and exclusions.
 - `tests/planning-persistence.test.mjs`: staging, undo, save and reopen, the encrypted backup, CSV import proposals, and ID collisions.
 - `tests/budget-report.test.mjs`: actuals, the Not budgeted row, estimates, coverage gaps and suggestions.
