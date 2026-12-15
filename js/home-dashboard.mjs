@@ -357,10 +357,25 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
       const caption = node('span', undefined, 'trend-label'); caption.setAttribute('aria-hidden', 'true');
       caption.append(node('span', unit === 'year' ? `’${column.key.slice(2)}` : shortMonth(column.key), 'trend-month-name'), node('span', empty ? '' : tag, 'trend-source'));
       button.append(bars, caption);
-      button.addEventListener('click', () => {
+      const selectColumn = () => {
         chosenColumn = column.key;
         for (const item of months.children) item.children[0]?.setAttribute('aria-pressed', String(item.children[0].dataset.month === chosenColumn));
         drawTrendReadout();
+      };
+      button.addEventListener('click', selectColumn);
+      button.addEventListener('focus', selectColumn);
+      button.addEventListener('keydown', event => {
+        const buttons = [...months.children].map(item => item.children[0]).filter(Boolean);
+        const index = buttons.indexOf(button);
+        let next = null;
+        if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % buttons.length;
+        else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + buttons.length) % buttons.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = buttons.length - 1;
+        if (next !== null && buttons[next]) {
+          event.preventDefault();
+          buttons[next].focus();
+        }
       });
       li.append(button);
       return li;

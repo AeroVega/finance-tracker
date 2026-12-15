@@ -1097,6 +1097,78 @@ body[data-drawer="open"] .sidebar { z-index: 42; }
 .planning-block .notice { margin-bottom: var(--s4); }
 .planning-block .figures { margin-bottom: var(--s5); }
 .metric-card[data-state="over"] .metric-note { color: var(--warning); }
+
+/* Shared SVG chart card (Planning cash projection, budget comparison, spending histogram). */
+.planning-chart { margin: 0 0 var(--s5); padding: var(--s4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.chart-sample-note { margin-bottom: var(--s2); color: var(--muted); font-size: var(--fs-xs); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); margin: 0 0 var(--s3); padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-xs); }
+.chart-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.chart-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+.chart-swatch-solid { border-radius: 50%; background: var(--series-in); }
+.chart-swatch-hollow { border-radius: 50%; border: 2px solid var(--series-in); background: var(--surface); }
+.chart-swatch-target { background: #6b8499; }
+.chart-swatch-out { background: var(--series-out); }
+.chart-swatch-warning { background: var(--warning); }
+.chart-swatch-accent { background: var(--accent); }
+.chart-swatch-median { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--text-2); }
+.chart-svg { display: block; width: 100%; height: auto; overflow: visible; font-variant-numeric: tabular-nums; }
+.chart-grid-line { stroke: var(--line); stroke-width: 1; }
+.chart-zero-line { stroke: var(--line-strong); stroke-width: 1.25; }
+.chart-axis-label { fill: var(--muted); font-size: 11px; }
+.chart-zero-label { fill: var(--text-2); font-weight: 600; }
+.chart-cat-label { fill: var(--text); font-size: 12px; font-weight: 550; }
+.chart-line-segment { fill: none; stroke: var(--series-in); stroke-width: 2.25; }
+.chart-line-estimate { stroke-dasharray: 5 4; }
+.chart-line-segment.is-warning { stroke: var(--warning); }
+.chart-point-checked { fill: var(--series-in); stroke: var(--page); stroke-width: 1.5; }
+.chart-point-estimate { fill: var(--surface); stroke: var(--series-in); stroke-width: 2.5; }
+.chart-point-estimate.is-warning { stroke: var(--warning); }
+.chart-point-tag { fill: var(--text-2); font-size: 10.5px; font-weight: 550; }
+.chart-point-tag.is-warning { fill: var(--warning); }
+.chart-bar-target { fill: #6b8499; }
+.chart-bar-spent { fill: var(--series-out); }
+.chart-bar-spent.is-over { fill: var(--warning); }
+.chart-bar-spent.is-negative { opacity: .82; stroke: var(--text); stroke-width: 1; stroke-dasharray: 3 2; }
+.chart-over-label { fill: var(--warning); font-size: 11px; font-weight: 650; }
+.chart-hist-bar { fill: var(--series-out); }
+.chart-hist-bar.is-chosen { stroke: var(--accent); stroke-width: 2; }
+.chart-dot { fill: var(--series-out); stroke: var(--surface); stroke-width: 1.5; }
+.chart-dot.is-chosen { fill: var(--accent); stroke: var(--page); stroke-width: 2; }
+.chart-ref-median { stroke: var(--text-2); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.chart-ref-chosen { stroke: var(--accent); stroke-width: 1.75; }
+.chart-ref-label { fill: var(--text-2); font-size: 10.5px; font-weight: 600; }
+.chart-ref-label.is-chosen { fill: var(--accent); }
+.chart-hit { fill: transparent; cursor: pointer; }
+.chart-hit-row { fill: transparent; cursor: pointer; }
+.chart-mark { cursor: pointer; outline: none; }
+.chart-mark[data-selected="true"] .chart-hit-row { fill: var(--surface-2); }
+.chart-mark[data-selected="true"] .chart-point,
+.chart-mark[data-selected="true"] .chart-dot { stroke: var(--accent); stroke-width: 2.5; }
+.chart-mark[data-selected="true"] .chart-hist-bar { stroke: var(--accent); stroke-width: 2; }
+.chart-mark:focus-visible .chart-hit-row,
+.chart-mark:focus-visible .chart-hist-bar,
+.chart-mark:focus-visible .chart-point,
+.chart-mark:focus-visible .chart-dot { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart-mark:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.chart-readout { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.chart-readout-main { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s1) var(--s4); font-size: var(--fs-sm); }
+.chart-readout-detail { margin-top: 2px; color: var(--muted); font-size: var(--fs-xs); }
+.chart-readout-muted { color: var(--muted); font-size: var(--fs-sm); }
+.chart-readout-count { color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; }
+.chart-text-warning { color: var(--warning); font-weight: 600; }
+.chart-bin-months { display: grid; gap: 4px; margin: var(--s2) 0 0; padding: 0; list-style: none; font-size: var(--fs-xs); }
+.chart-bin-months li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); color: var(--text-2); }
+.chart-bin-months li[data-chosen="true"] { color: var(--accent); font-weight: 600; }
+.chart-footnote { margin-top: var(--s2); color: var(--muted); font-size: var(--fs-xs); }
+.histogram-wrap > .planning-chart { margin-bottom: var(--s2); }
+@media (max-width: 430px) {
+  .planning-chart { padding: var(--s3); }
+}
+@media (forced-colors: active) {
+  .chart-bar-target, .chart-bar-spent, .chart-hist-bar, .chart-point-checked, .chart-dot { fill: CanvasText; }
+  .chart-line-segment, .chart-point-estimate { stroke: CanvasText; }
+  .chart-bar-spent.is-over, .chart-point-estimate.is-warning { fill: Highlight; stroke: Highlight; }
+}
 .budget-list, .budget-edit-list, .gap-list, .one-off-list, .plain-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .budget-row { display: grid; gap: var(--s2); padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
 .budget-row-head, .one-off-line, .plain-rows li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
@@ -1250,8 +1322,21 @@ body[data-drawer="open"] .sidebar { z-index: 42; }
   .draft-bar .action-option > button { width: 100%; }
   .draft-indicator { flex-basis: 100%; min-height: 32px; }
 }
+@media (max-width: 430px) {
+  /* Mobile horizontal grouped bars for Home's money in and out trend. */
+  .trend { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+  .trend[data-dense="true"] { gap: var(--s1); }
+  .trend[data-dense="true"] .trend-source { display: block; }
+  .trend[data-dense="true"] .trend-month-name { font-size: var(--fs-sm); }
+  .trend-column { grid-template-columns: minmax(72px, 88px) minmax(0, 1fr); grid-template-rows: auto; align-items: center; gap: var(--s3); min-height: 44px; padding: var(--s2); text-align: left; }
+  .trend-label { order: -1; margin-top: 0; text-align: left; }
+  .trend-bars { display: grid; align-content: center; justify-content: stretch; gap: 4px; height: auto; min-height: 26px; padding: 2px 0 2px var(--s2); border-bottom: 0; border-left: 1px solid var(--line-strong); }
+  .trend-bar, .trend[data-dense="true"] .trend-bar { width: var(--h, 0%); min-width: 2px; height: 10px; border-radius: 0 3px 3px 0; }
+  .trend-bar-missing, .trend[data-dense="true"] .trend-bar-missing { width: 0; min-width: 0; }
+  .trend-gap, .trend[data-dense="true"] .trend-gap { align-self: center; width: auto; color: var(--warning); font-size: var(--fs-xs); line-height: 1.2; text-align: left; background: none; }
+}
 @media (max-width: 380px) {
-  .trend { gap: 0; }
+  .trend { gap: 2px; }
 }
 @media (max-width: 360px) {
   .filters-button > span:not(.count-badge) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

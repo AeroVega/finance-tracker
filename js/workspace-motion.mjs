@@ -136,8 +136,9 @@ function homeEntrance() {
     donut.dataset.reveal = '';
     donut.addEventListener('animationend', () => delete donut.dataset.reveal, {once: true});
   }
+  const horizontalTrend = window.matchMedia?.('(max-width: 430px)').matches;
   doc.querySelectorAll('#home-trend-months .trend-bars').forEach((el, index) => canAnimate(el) && el.animate(
-    [{clipPath: 'inset(100% 0 0 0)'}, {clipPath: 'inset(0 0 0 0)'}],
+    [{clipPath: horizontalTrend ? 'inset(0 100% 0 0)' : 'inset(100% 0 0 0)'}, {clipPath: 'inset(0 0 0 0)'}],
     {duration: focal * 0.8, delay: 160 + Math.min(index, 8) * 35, easing, fill: 'backwards'}));
 }
 // The first screen of a launch gets a short masked entrance for its headline.
