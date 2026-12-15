@@ -690,7 +690,7 @@ export function renderSpendingHistogram({document, histogram, money, monthLabel,
     const plotHeight = svgHeight - pad.top - pad.bottom;
     const {bins, edges, minEdge, maxEdge, maxCount} = histogram;
     const yTicks = integerTicks(maxCount);
-    const yMax = yTicks.at(-1);
+    const yMax = /** @type {number} */ (yTicks.at(-1));
     const xAt = value => pad.left + ((value - minEdge) / (maxEdge - minEdge)) * plotWidth;
     const yAt = count => pad.top + plotHeight - (count / yMax) * plotHeight;
 
