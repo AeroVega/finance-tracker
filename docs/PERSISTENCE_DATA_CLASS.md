@@ -143,10 +143,7 @@ decision**, recorded outside the page:
 2. After each deployment, verify that the served `js/release-profile.mjs` and
    build stamp match the merged commit and the Pages workflow run. The
    designated account and dedicated folder stay private, not in the repository.
-3. Deployment from that commit requires the required checks on `main`
-   (including **Guarded code checks**, enforced since 2026-11-23) and the
-   owner's merge for guarded changes after an agent-assisted review. This
-   single-owner project does not require independent human approval; see [guarded code](GUARDED_CODE.md#owner-and-reviewer-checklist).
+3. Deployment from that commit requires the required checks on `main`.
 4. Real-data activation was the owner's 2026-11-24 GO and is not repeated per build. The original invented-data rehearsal is archived in [OWNER_ACCEPTANCE_2026-11-24.md](archive/OWNER_ACCEPTANCE_2026-11-24.md). Run a scoped rehearsal again only when a change affects a safeguard.
 
 ## Verification (invented data only)

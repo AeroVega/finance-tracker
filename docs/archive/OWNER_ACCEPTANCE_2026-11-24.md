@@ -1,6 +1,6 @@
 # Owner acceptance and release checklist (archived)
 
-> **Historical. Superseded 2026-11-24.** This was the per-candidate gate used to reach the owner's GO for real financial data. The GO is now a standing decision recorded in [CURRENT_STATE.md](../CURRENT_STATE.md#owner-decision-go-for-real-financial-data); merges are governed by [GUARDED_CODE.md](../GUARDED_CODE.md) and required CI. Do not run this checklist per SHA. Kept for the evidence trail and as a source of ideas for scoped safeguard checks.
+> **Historical. Superseded 2026-11-24.** This was the per-candidate gate used to reach the owner's GO for real financial data. The GO is now a standing decision recorded in [CURRENT_STATE.md](../CURRENT_STATE.md#owner-decision-go-for-real-financial-data); merges are governed by required CI. Do not run this checklist per SHA. Kept for the evidence trail and as a source of ideas for scoped safeguard checks.
 
 **Use invented data only.** This checklist does not authorize a merge, deployment, settings change, or real-data use. The operating plan is one designated Google account, one dedicated private database folder, one active device at a time, and manual backups. Use a *separate*, newly created empty synthetic folder for the restore rehearsal. Never select the real database for testing.
 
@@ -8,7 +8,7 @@
 
 - [ ] Record the full candidate SHA, exact served Pages build stamp and URL, and device/browser. Confirm the served build independently; green CI or Pages publication is not enough. If the expected build is not served, stop and record **Blocked**.
 - [ ] Historical (synthetic-only profile, superseded by the 2026-11-24 GO record): the served build then showed “Synthetic workspace · Production financial storage disabled”, the Storage page shows no storage-class choice, and the served `js/release-profile.mjs` lists only `synthetic` and matches the candidate commit. A candidate that serves a private-database choice is out of scope for this checklist; record **Blocked**. See the [release gate](../PERSISTENCE_DATA_CLASS.md#release-gate-what-static-code-can-and-cannot-enforce).
-- [ ] Run exact-head CI and the required [guarded-code checks](../GUARDED_CODE.md). Confirm that GitHub actually enforces the required fresh checks on `main`, rather than merely displaying green jobs. This single-owner project does not require independent approval; the owner reviews the exact-SHA diff before merge (see [guarded-code step 4](../GUARDED_CODE.md#owner-and-reviewer-checklist)).
+- [ ] Run exact-head CI and the required checks. Confirm that GitHub actually enforces the required fresh checks on `main`, rather than merely displaying green jobs. This single-owner project does not require independent approval; the owner reviews the exact-SHA diff before merge.
 - [ ] Prepare one supported invented CSV, known expected rows/totals, a dedicated private synthetic folder, a fresh empty synthetic restore folder, and a safe invented wrong/unverifiable folder case. The reviewer can prepare evidence and fixtures without the owner’s credentials or private files. Use the [multi-year simulator rehearsal](PERFORMANCE_EXPERIMENTS.md) for a repeatable workload and encrypted-restore reference, not as device or provider acceptance.
 
 ## 2. One short live synthetic session

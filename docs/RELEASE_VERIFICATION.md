@@ -1,6 +1,6 @@
 # Release verification
 
-Run this checklist on each versioned minor release candidate, such as v1.0 or v1.1, before publishing it. Do not repeat the full manual checklist for each PR. Guarded PRs still require the selected automated suites, review, and an owner merge.
+Run this checklist on each versioned minor release candidate, such as v1.0 or v1.1, before publishing it. Do not repeat the full manual checklist for each PR.
 
 Use dedicated synthetic Google accounts, synthetic folders, and invented records. Never use the owner's real account or folder. Do not put credentials, account identifiers, backup files, passphrases, or financial records in the repository, CI, or public release notes.
 

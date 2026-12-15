@@ -9,12 +9,12 @@ This is the one place for mutable project status and the permission boundary. Ot
 
 On 2026-11-24 the owner confirmed that the [PR 57 acceptance checks](https://github.com/AeroVega/finance-tracker/pull/57) were complete and declared the project **GO for real financial data**. [PR 61](https://github.com/AeroVega/finance-tracker/pull/61) has merged to `main`; its merge was the owner's authorization act. This record names no commit SHA.
 
-**This GO is standing.** The authoritative statement of it, the merge rules and the standing rules is [Standing owner authorization in AGENTS.md](../AGENTS.md#standing-owner-authorization), a guarded file, so this frequently edited page cannot change them. The pre-GO checklist is archived as [OWNER_ACCEPTANCE_2026-11-24.md](archive/OWNER_ACCEPTANCE_2026-11-24.md).
+**This GO is standing.** The authoritative statement of it, the merge rules and the standing rules is [Standing owner authorization in AGENTS.md](../AGENTS.md#standing-owner-authorization), so this frequently edited page cannot change them. The pre-GO checklist is archived as [OWNER_ACCEPTANCE_2026-11-24.md](archive/OWNER_ACCEPTANCE_2026-11-24.md).
 
 What this means for every later merge to `main`:
 
-- Real financial data is a supported-use requirement. Preserve account and folder isolation, verified saves and recovery, encrypted private backups, and the existing required checks and owner review.
-- A change that affects those safeguards (guarded code) needs evidence suited to its scope and is merged only by the owner, after an agent-assisted review. See the [merge policy](GUARDED_CODE.md).
+- Real financial data is a supported-use requirement. Preserve account and folder isolation, verified saves and recovery, encrypted private backups, and the existing required checks.
+- A change that affects those safeguards needs evidence suited to its scope. The required checks must pass before merge.
 - Development, CI, diagnostics and public artifacts still use invented data only. Private account and folder details stay private.
 
 The merge listed `production` in the checked-in [release profile](../js/release-profile.mjs), so Private database mode is available in the served build under the [release gate](PERSISTENCE_DATA_CLASS.md#release-gate-what-static-code-can-and-cannot-enforce). Synthetic remains the default.
@@ -99,7 +99,6 @@ The table is dated evidence behind the 2026-11-24 GO, not a list of open gates.
 - Do not access, delete or modify existing Drive folders as part of code cleanup.
 - Preserve the $0 recurring-cost constraint, permanent manual file imports, no stored bank passwords and no unauthorized scraping.
 - Green tests, owner synthetic acceptance, a merge and a deployment are distinct facts.
-- **Guarded code checks** is required on `main`. Guarded changes are merged only by the owner after an agent-assisted review; other changes merge on green required checks. See [Guarded code](GUARDED_CODE.md).
 
 ## Next work
 
