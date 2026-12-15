@@ -1,3 +1,4 @@
+// @ts-check
 import { parseRecognizedProviderCsv } from './provider-csv.mjs';
 import { prepareCanonicalImport, ledgerDataClass } from './canonical-import.mjs';
 
@@ -19,34 +20,29 @@ function summarize(records, sourceAccountKeys) {
   return [...groups.values()].sort((a, b) => String(a.sourceAccountKey).localeCompare(String(b.sourceAccountKey)));
 }
 
+export function previewParseFailure(error) {
+  const reason = error?.code ?? 'provider-csv-parse-failed';
+  const unrecognized = ['invalid-source-bytes', 'invalid-source-encoding', 'missing-csv-header'].includes(reason);
+  return {
+    status: unrecognized ? 'unrecognized' : 'parse-error',
+    reason: reason === 'missing-csv-header' ? 'empty-input' : reason,
+    candidates: [], rows: null, accounts: [],
+    requirements: { accountMappings: [], sourceAccountIdentityRows: [], declaredCoverage: [], note: 'Input did not produce a supported parsed file.' },
+    canonicalValidation: { status: 'not-run', reason: unrecognized ? 'format-not-recognized' : 'parse-failed' },
+  };
+}
+
 /**
- * Read-only preview of one supported provider CSV.
+ * Read-only preview from an already-parsed recognition result. Never mutates
+ * the ledger or exposes raw parsed rows in its return value.
  *
- * @param {object} options
- * @param {Uint8Array|ArrayBuffer} options.bytes Source bytes.
- * @param {object} [options.ledger] Existing in-memory canonical ledger. Never mutated.
- * @param {Record<string,string>} [options.accountMappings] Source account key -> canonical account ID.
- * @param {Record<string,{start:string,end:string,provenance:string}>} [options.coverageByAccount]
- * @returns {Promise<object>} Preview summary and optional canonical validation result.
+ * @param {any} detection
+ * @param {{ ledger?: any, accountMappings?: Record<string, string>, coverageByAccount?: Record<string, { start: string, end: string, provenance: string }> }} [options]
  */
-export async function previewProviderCsv({ bytes, ledger, accountMappings, coverageByAccount } = {}) {
-  let detection;
-  try {
-    detection = await parseRecognizedProviderCsv({ bytes });
-  } catch (error) {
-    const reason = error?.code ?? 'provider-csv-parse-failed';
-    const unrecognized = ['invalid-source-bytes', 'invalid-source-encoding', 'missing-csv-header'].includes(reason);
+export function previewParsedProviderCsv(detection, { ledger, accountMappings, coverageByAccount } = {}) {
+  if (!detection || detection.status !== 'recognized') {
     return {
-      status: unrecognized ? 'unrecognized' : 'parse-error',
-      reason: reason === 'missing-csv-header' ? 'empty-input' : reason,
-      candidates: [], rows: null, accounts: [],
-      requirements: { accountMappings: [], sourceAccountIdentityRows: [], declaredCoverage: [], note: 'Input did not produce a supported parsed file.' },
-      canonicalValidation: { status: 'not-run', reason: unrecognized ? 'format-not-recognized' : 'parse-failed' },
-    };
-  }
-  if (detection.status !== 'recognized') {
-    return {
-      ...detection, rows: null, accounts: [],
+      ...(detection ?? { status: 'unrecognized', reason: 'unsupported-header', candidates: [] }), rows: null, accounts: [],
       requirements: { accountMappings: [], sourceAccountIdentityRows: [], declaredCoverage: [], note: 'No parser was selected; input was not guessed.' },
       canonicalValidation: { status: 'not-run', reason: 'format-not-recognized' },
     };
@@ -63,6 +59,7 @@ export async function previewProviderCsv({ bytes, ledger, accountMappings, cover
     .filter(accountId => !own(coverageByAccount, accountId))
     .filter((accountId, index, all) => all.indexOf(accountId) === index);
 
+  /** @type {{ status: string, reason?: string, summary?: any, runCount?: number }} */
   let canonicalValidation = { status: 'not-run', reason: 'provide-ledger-account-mappings-and-declared-coverage' };
   if (ledger && sourceAccountIdentityRows.length === 0 && missingAccountMappings.length === 0 && missingCoverage.length === 0 && sourceKeys.length > 0) {
     try {
@@ -72,6 +69,7 @@ export async function previewProviderCsv({ bytes, ledger, accountMappings, cover
         parsed,
         accountMappings,
         coverageByAccount,
+        syntheticOnly: undefined,
         dataClass: ledgerDataClass(ledger),
       });
       canonicalValidation = { status: 'passed', summary: result.summary, runCount: result.runIds.length };
@@ -97,4 +95,20 @@ export async function previewProviderCsv({ bytes, ledger, accountMappings, cover
     canonicalValidation,
     readOnly: true,
   };
+}
+
+/**
+ * Read-only preview of one supported provider CSV.
+ *
+ * @param {{ bytes?: Uint8Array | ArrayBuffer, ledger?: any, accountMappings?: Record<string, string>, coverageByAccount?: Record<string, { start: string, end: string, provenance: string }> }} [options]
+ * @returns {Promise<object>} Preview summary and optional canonical validation result.
+ */
+export async function previewProviderCsv({ bytes, ledger, accountMappings, coverageByAccount } = {}) {
+  let detection;
+  try {
+    detection = await parseRecognizedProviderCsv({ bytes });
+  } catch (error) {
+    return previewParseFailure(error);
+  }
+  return previewParsedProviderCsv(detection, { ledger, accountMappings, coverageByAccount });
 }

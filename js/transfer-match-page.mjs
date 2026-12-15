@@ -89,6 +89,7 @@ export function mountTransferMatchPage({$, node, session, run, render, announce,
     /** Suggested pairs and rows to choose, for the Needs review button. */
     counts() { const {pairs, choices} = matches(); return {pairs:pairs.length, choices:choices.length}; },
     render() {
+      if (!session.ledger) return;
       controls.length = 0;
       const {pairs, choices} = matches();
       for (const id of [...chosen.keys()]) if (!choices.some(choice => choice.outgoing.activityId === id)) chosen.delete(id);

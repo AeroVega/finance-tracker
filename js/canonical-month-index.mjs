@@ -1,3 +1,4 @@
+import { fail } from './app-error.mjs';
 import {getEffectiveActivities, reportActivityContribution, reportingDate} from './canonical-import.mjs';
 import {isCalendarDate} from './import-reconciliation.mjs';
 import {addExact, monthBounds} from './financial-position-contract.mjs';
@@ -5,7 +6,6 @@ import {canonicalizeJcs} from './transaction-protocol.mjs';
 
 const ownedIndexes = new WeakSet();
 export const isCanonicalMonthIndexFor = (index,ledger) => ownedIndexes.has(index) && index.matches(ledger);
-const fail = message => { throw new TypeError(message); };
 const zero = () => ({income:'0',spending:'0',cash:'0',eligibleActivityCount:0,cashActivityCount:0});
 function sum(target, values) {
   for (const key of ['income','spending','cash']) target[key] = addExact(target[key], values[key]);

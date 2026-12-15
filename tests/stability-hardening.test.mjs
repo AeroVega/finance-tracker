@@ -9,7 +9,9 @@ import { GoogleDriveTransactionAdapter } from '../js/drive-transaction-engine.mj
 import { createDriveSessionAdapter } from '../js/drive-session-adapter.mjs';
 import { createLedgerSessionOwner, createLedger, prepareCanonicalImport } from '../js/canonical-import.mjs';
 import { parseProviderCsv, parseRecognizedProviderCsv, MAX_CSV_BYTES } from '../js/provider-csv.mjs';
-import { previewProviderCsv } from '../js/provider-csv-preview.mjs';
+import { auditErrorCodes } from '../scripts/audit-error-codes.mjs';
+import { ERRORS } from '../js/error-registry.mjs';
+import { previewProviderCsv, previewParsedProviderCsv } from '../js/provider-csv-preview.mjs';
 import { applyPositionEvent } from '../js/financial-position.mjs';
 import { scale, averageOf } from '../js/budget-report.mjs';
 import { addExact, subtractExact, negateExact, signOf, shareOf, savingsRate, shiftMonth } from '../js/home-period-report.mjs';
@@ -319,4 +321,31 @@ test('DashboardSyntheticStorage guards recoverStaleSession with busy and registe
   await assertRejectsAppError(storage.recoverStaleSession(), 'stale-session');
   storage.busy = true;
   await assertRejectsAppError(storage.recoverStaleSession(), 'operation-in-progress');
+});
+
+test('error-code audit allows only typed boundary classes as dynamic throw sites', () => {
+  const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+  const result = auditErrorCodes(root, ERRORS);
+  assert.equal(result.unregistered.length, 0);
+  const allowedDynamicFiles = new Set([
+    'js/app-error.mjs',
+    'js/canonical-workspace.mjs',
+    'js/drive-session-adapter.mjs',
+    'js/drive-transaction-engine.mjs',
+    'js/google-startup-diagnostics.mjs',
+    'js/session-coordination.mjs',
+    'js/transaction-protocol.mjs',
+  ]);
+  const unexpected = result.dynamic.filter(site => !allowedDynamicFiles.has(site.file));
+  assert.deepEqual(unexpected, [], 'domain modules must use AppError/fail rather than local Error/TypeError wrappers');
+});
+
+test('previewParsedProviderCsv matches previewProviderCsv without reparsing or exposing raw rows', async () => {
+  const csv = new TextEncoder().encode('Date,Description,Type,Amount,Current balance,Status\n2026-01-10,Coffee Shop,Debit,-4.50,100.00,Posted\n');
+  const detection = await parseRecognizedProviderCsv({ bytes: csv });
+  const fromParsed = previewParsedProviderCsv(detection);
+  const fromBytes = await previewProviderCsv({ bytes: csv });
+  assert.deepEqual(fromParsed, fromBytes);
+  assert.equal(Object.hasOwn(fromParsed, 'parsed'), false);
+  assert.equal(fromParsed.readOnly, true);
 });

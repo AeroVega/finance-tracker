@@ -1,3 +1,4 @@
+// @ts-check
 /* Lean ledger v1 snapshot encoding (ADR-012, docs/LEAN_LEDGER_STORAGE.md).
 
    Two pure steps between the canonical ledger and the stored bytes:

@@ -1,3 +1,4 @@
+// @ts-check
 /* Home's period read model: one source per month, summed into a month, a calendar
    year or lifetime. Pure functions over the canonical reader and the reviewed
    historical summaries; nothing here reads storage or the DOM.
@@ -215,7 +216,7 @@ export function periodMonths(period, bounds) {
   const kind = periodKind(period);
   if (kind === 'month') return [period];
   // A custom range keeps exactly the months chosen; months without evidence are gaps.
-  if (kind === 'range') { const {first, last} = parseRange(period); return monthRange(first, last); }
+  if (kind === 'range') { const range = parseRange(period); return range ? monthRange(range.first, range.last) : []; }
   if (kind === 'year') {
     const last = `${period}-12` < bounds.last ? `${period}-12` : bounds.last;
     return monthRange(`${period}-01`, last);

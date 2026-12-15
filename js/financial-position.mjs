@@ -1,10 +1,10 @@
+import { fail } from './app-error.mjs';
 import {validateKnownLedger as validateLedger,getEffectiveActivities,reportingDate,reportActivityContribution} from './canonical-import.mjs';
 import {isCalendarDate,exactSignedDecimal} from './import-reconciliation.mjs';
 import {canonicalizeJcs} from './transaction-protocol.mjs';
 import {LIABILITY_TYPES,INVESTMENT_TYPES,SUPPORTED_HOLDINGS,exactAmount,addExact,negateExact,equalExact,negativeExact,monthBounds,selectBalance,supportsBalanceAnchor} from './financial-position-contract.mjs';
 import {CASH_CHECK_TYPES,movementDate,coverageIntervals,uncoveredRanges,buildBalanceChecks,checkedThrough,contradictedQuietPeriods} from './balance-check.mjs';
 
-const fail=message=>{throw new TypeError(message);};
 const eventsFor=ledger=>ledger.positionEvents??[];
 function selectedAccounts(ledger,accountIds) {
   if(accountIds===undefined)return ledger.accounts;

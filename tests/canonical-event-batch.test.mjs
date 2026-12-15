@@ -47,8 +47,8 @@ test('each intermediate refund constraint is checked even if later commands woul
   for(const [first,second,message] of variants) {
     const list=[{...first,commandId:'invalid-first'},{...second,commandId:'repair-later'}];
     const opt={...options(),idFactory:()=> 'c0de0003-0000-4000-8000-000000000001'};
-    assert.throws(()=>applyFinancialEvents(accepted,list,opt),{name:'TypeError',message});
-    assert.throws(()=>sequential(accepted,list,opt),{name:'TypeError',message});
+    assert.throws(()=>applyFinancialEvents(accepted,list,opt),{name:'AppError',message});
+    assert.throws(()=>sequential(accepted,list,opt),{name:'AppError',message});
     assert.deepEqual(accepted,before);
   }
 });
@@ -77,7 +77,7 @@ test('malformed generated event fails before later commands run',()=>{
   const commands=[{type:'category-correction',activityId:ledger.activities[0].activityId,categoryId:'new',commandId:'invented-omitted-prior'},
     {type:'classification',activityId:'missing',activityKind:'spending',commandId:'invented-later-error'}];
   assert.equal(validateLedger(ledger),true);
-  assert.throws(()=>applyFinancialEvents(ledger,commands,options()),{name:'TypeError',message:'non-json-ledger'});
+  assert.throws(()=>applyFinancialEvents(ledger,commands,options()),{name:'AppError',message:'non-json-ledger'});
 });
 
 test('structured legacy category prior values retain sequential clone identity checks',()=>{
@@ -86,11 +86,11 @@ test('structured legacy category prior values retain sequential clone identity c
     assert.equal(validateLedger(ledger),true);
     const commands=[{type:'category-correction',activityId:ledger.activities[0].activityId,categoryId:'new',commandId:'invented-structured-prior'},
       {type:'classification',activityId:'missing',activityKind:'spending',commandId:'invented-later-error'}];
-    assert.throws(()=>applyFinancialEvents(ledger,commands,options()),{name:'TypeError',message:'invalid-category-correction'});
+    assert.throws(()=>applyFinancialEvents(ledger,commands,options()),{name:'AppError',message:'invalid-category-correction'});
     ledger.events.push({eventId:options().idFactory(),commandId:'invented-shared-prior',eventType:'classification',
       activityId:ledger.activities[0].activityId,recordedAt:'2026-11-08T00:00:00Z',appendOnly:true,
       activityKind:'spending',categoryId:'new',priorActivityKind:'unclassified',priorCategoryId:categoryId});
-    assert.throws(()=>validateLedger(ledger),{name:'TypeError',message:'classification-history-mismatch'});
+    assert.throws(()=>validateLedger(ledger),{name:'AppError',message:'classification-history-mismatch'});
   }
 });
 

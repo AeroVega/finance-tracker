@@ -1,4 +1,4 @@
-import { fail as appFail } from './app-error.mjs';
+import { fail } from './app-error.mjs';
 import { HISTORICAL_COLLECTIONS, prepareHistoricalReconciliation, prepareHistoricalSummaries } from './historical-monthly-summary.mjs';
 import { applyFinancialEvent, applyFinancialEvents, applyReviewDecision, reverseReviewDecision, registerAccount, getEffectiveActivities } from './canonical-import.mjs';
 import { persistenceDataClass } from './persistence-data-class.mjs';
@@ -12,7 +12,6 @@ import { fidelityPostingCommands, transferMatches } from './canonical-workspace-
 import { describeStagedChanges } from './staged-changes.mjs';
 
 const same = (a, b) => canonicalizeJcs(a) === canonicalizeJcs(b);
-const fail = code => { throw Object.assign(new Error(code), { code }); };
 const changedOnly = (before, after, allowed) => {
 	const left = { ...before }, right = { ...after };
 	for (const key of allowed) { delete left[key]; delete right[key]; }
@@ -150,7 +149,7 @@ export const workspaceDraftMethods = {
    */
   linkTransfers(pairs) {
     if (!this.canEdit()) fail('reopen-before-editing');
-    if (!Array.isArray(pairs) || !pairs.length) appFail('transfer-pair-unavailable');
+    if (!Array.isArray(pairs) || !pairs.length) fail('transfer-pair-unavailable');
     const {pairs: suggested, choices} = transferMatches(this.ledger);
     const offered = new Map([...suggested.map(pair => [pair.outgoing.activityId, [pair.incoming]]),
       ...choices.map(choice => [choice.outgoing.activityId, choice.candidates])]);
@@ -158,7 +157,7 @@ export const workspaceDraftMethods = {
     const used = new Set(), commands = [];
     for (const { outgoingActivityId, incomingActivityId } of pairs) {
       const out = outgoing.get(outgoingActivityId), into = offered.get(outgoingActivityId)?.find(item => item.activityId === incomingActivityId);
-      if (!out || !into || used.has(out.activityId) || used.has(into.activityId)) appFail('transfer-pair-unavailable');
+      if (!out || !into || used.has(out.activityId) || used.has(into.activityId)) fail('transfer-pair-unavailable');
       used.add(out.activityId); used.add(into.activityId);
       const days = Math.abs(Date.parse(out.effectiveDate) - Date.parse(into.effectiveDate)) / 86400000;
       const evidence = { rationale: `Linked in Match transfers: opposite amounts in two accounts, ${days === 1 ? '1 day' : `${days} days`} apart.` };
@@ -273,12 +272,12 @@ export const workspaceDraftMethods = {
   },
 
   async stageHistoricalReconciliation({month, reason, evidence, expectedLedger, signal}) {
-    if (signal?.aborted) appFail('stale-historical-summary-review');
+    if (signal?.aborted) fail('stale-historical-summary-review');
     this.assertHistoricalReviewCurrent(expectedLedger);
     const lifecycle = this.storage.lifecycle, store = this.store;
     const next = await prepareHistoricalReconciliation(expectedLedger, {month, reason, evidence});
     this.assertHistoricalReviewCurrent(expectedLedger);
-    if (signal?.aborted || lifecycle !== this.storage.lifecycle || store !== this.store) appFail('stale-historical-summary-review');
+    if (signal?.aborted || lifecycle !== this.storage.lifecycle || store !== this.store) fail('stale-historical-summary-review');
     return this.applyHistoryStage(next);
   },
 
@@ -286,8 +285,8 @@ export const workspaceDraftMethods = {
     // Owner direction (2026-11-25): migrate the first-generation workbook into
     // the private database. History staging follows the session's data class
     // like any other edit; the ledger's class is checked when it is opened.
-    if (!this.canEdit()) appFail('reopen-before-editing');
-    if (this.ledger !== expectedLedger) appFail('stale-historical-summary-review');
+    if (!this.canEdit()) fail('reopen-before-editing');
+    if (this.ledger !== expectedLedger) fail('stale-historical-summary-review');
   },
 
   applyHistoryStage(next) {

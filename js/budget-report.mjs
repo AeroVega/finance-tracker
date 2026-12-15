@@ -1,3 +1,4 @@
+// @ts-check
 /* Budget read model for one calendar month. Pure functions over the validated
    ledger, the workspace reader and the reviewed historical summaries; nothing
    here reads storage or the DOM. See docs/PLANNING.md.

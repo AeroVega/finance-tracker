@@ -1,4 +1,4 @@
-import { previewProviderCsv } from './provider-csv-preview.mjs';
+import { previewParsedProviderCsv, previewParseFailure } from './provider-csv-preview.mjs';
 import { parseRecognizedProviderCsv, MAX_CSV_BYTES } from './provider-csv.mjs';
 import { prepareCanonicalImport, ledgerDataClass } from './canonical-import.mjs';
 import { isCalendarDate } from './import-reconciliation.mjs';
@@ -226,11 +226,15 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       const bytes = await selected.arrayBuffer();
       if (!isCurrent()) return;
       if (!ledgerIsCurrent()) { invalidate(safeError({ code: 'reconnect-required' })); return; }
-      // The read-only preview is the recognition boundary. It deliberately
-      // returns only summaries, so the strict parser is then used to obtain the
-      // row model needed for explicit account mapping. Both operations remain
-      // local and neither accepts nor persists a proposed ledger.
-      const preview = await previewProviderCsv({ bytes });
+      // Parse and hash the CSV once, then pass the recognition result through
+      // the read-only preview boundary. Neither accepts nor persists a ledger.
+      let detection, preview;
+      try {
+        detection = await parseRecognizedProviderCsv({ bytes });
+        preview = previewParsedProviderCsv(detection);
+      } catch (error) {
+        preview = previewParseFailure(error);
+      }
       if (!isCurrent()) return;
       if (!ledgerIsCurrent()) { invalidate(safeError({ code: 'reconnect-required' })); return; }
       if (preview.status !== 'preview') {
@@ -241,9 +245,6 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
             : 'The headers are not an exact supported export format. No parser was selected.';
         return;
       }
-      const detection = await parseRecognizedProviderCsv({ bytes });
-      if (!isCurrent()) return;
-      if (!ledgerIsCurrent()) { invalidate(safeError({ code: 'reconnect-required' })); return; }
       if (detection.status !== 'recognized' || detection.parsed.sourceFormat !== preview.sourceFormat ||
         detection.parsed.fileFingerprint !== preview.fileFingerprint) fail('invalid-parsed-import');
       state.parsed = detection.parsed;

@@ -193,7 +193,7 @@ test('indexed graph checks reject missing, duplicate and malformed references be
   ];
   for(const [name,mutate,message] of cases) await t.test(name,()=>{
     const bad=structuredClone(ledger);mutate(bad);
-    for(const operation of [validateLedger,getEffectiveActivities]) assert.throws(()=>operation(bad),{name:'TypeError',message});
+    for(const operation of [validateLedger,getEffectiveActivities]) assert.throws(()=>operation(bad),{name:'AppError',message});
   });
 });
 
@@ -286,5 +286,5 @@ test('fresh duplicate observation IDs still fail the final identity check during
   const generatedObservationId=generated.at(-1);
   const duplicateOptions={...opt,idFactory:()=>generated.shift()??generatedObservationId};
   assert.throws(()=>prepareCanonicalImport(ledger,input(accountId,[row(0),row(1)],'invented-duplicate'),duplicateOptions),
-    {name:'TypeError',message:'invalid-or-duplicate-record-id'});
+    {name:'AppError',message:'invalid-or-duplicate-record-id'});
 });
