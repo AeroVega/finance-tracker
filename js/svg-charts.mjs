@@ -30,6 +30,7 @@ export function niceStep(rawStep, multipliers = NICE_MULTIPLIERS) {
  * Linear scale with round tick values covering [rawMin, rawMax].
  * Always returns at least two ticks and a positive span (max > min).
  */
+/** @returns {{min: number, max: number, step: number, ticks: number[]}} */
 export function niceScale(rawMin, rawMax, {targetTicks = 5, includeZero = false} = {}) {
   let lo = Number.isFinite(rawMin) ? rawMin : 0;
   let hi = Number.isFinite(rawMax) ? rawMax : 0;
@@ -50,12 +51,13 @@ export function niceScale(rawMin, rawMax, {targetTicks = 5, includeZero = false}
   const step = niceStep((hi - lo) / (count - 1));
   const min = cleanFloat(Math.floor(lo / step + 1e-9) * step);
   const max = cleanFloat(Math.ceil(hi / step - 1e-9) * step);
+  /** @type {number[]} */
   const ticks = [];
   const steps = Math.max(1, Math.round((max - min) / step));
   for (let i = 0; i <= steps; i++) {
     ticks.push(cleanFloat(min + i * step));
   }
-  return {min, max: ticks.at(-1), step, ticks};
+  return {min, max: /** @type {number} */ (ticks.at(-1)), step, ticks};
 }
 
 /**
@@ -168,7 +170,8 @@ export function buildChartLegend(document, items) {
 }
 
 /** Create an in-place readout region updated on tap, click, or keyboard focus. */
-export function createChartReadout(document, {id, className = 'chart-readout'} = {}) {
+/** @param {any} document @param {{id?: string, className?: string}} [options] */
+export function createChartReadout(document, {id, className = 'chart-readout'} = /** @type {{id?: string, className?: string}} */ ({})) {
   return htmlEl(document, 'div', undefined, className, {id, 'aria-live': 'polite'});
 }
 
@@ -177,8 +180,9 @@ export function createChartReadout(document, {id, className = 'chart-readout'} =
  * across interactive chart marks. Selecting or focusing a mark updates the
  * readout in place without requiring hover.
  */
+/** @param {any[]} marks @param {{initialIndex?: number, onSelect?: (index: number, mark: any) => void}} [options] */
 export function wireChartMarks(marks, {initialIndex = 0, onSelect = () => {}} = {}) {
-  if (!marks.length) return {select() {}, getIndex: () => -1};
+  if (!marks.length) return {select(/** @type {number} */ _index) {}, getIndex: () => -1};
   let activeIndex = Math.max(0, Math.min(initialIndex, marks.length - 1));
 
   const applySelection = (index, {moveFocus = false} = {}) => {
@@ -203,6 +207,7 @@ export function wireChartMarks(marks, {initialIndex = 0, onSelect = () => {}} = 
     mark.addEventListener('click', () => applySelection(index));
     mark.addEventListener('focus', () => applySelection(index));
     mark.addEventListener('keydown', event => {
+      /** @type {number | null} */
       let next = null;
       if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % marks.length;
       else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + marks.length) % marks.length;

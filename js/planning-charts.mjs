@@ -40,10 +40,12 @@ const integerTicks = maxCount => {
  * Map a buildCashProjection() result into chart points and y-axis scale.
  * Returns {available: false} whenever the checked-month gate fails.
  */
+/** @returns {any} */
 export function mapCashProjectionChart(result) {
   if (!result || result.status !== 'ready') {
     return {available: false, currency: result?.currency ?? null, points: [], scale: null, hasNegative: false, crossesZero: false};
   }
+  /** @type {any[]} */
   const points = [{
     index: 0,
     kind: 'checked',
@@ -98,7 +100,7 @@ export function renderCashProjectionChart({document, result, money, dateLabel, s
     class: 'chart-svg',
     viewBox: '0 0 440 216',
     role: 'img',
-    'aria-label': `Cash projection from ${dateLabel(model.points[0].date)} to ${dateLabel(model.points.at(-1).date)}`
+    'aria-label': `Cash projection from ${dateLabel(model.points[0].date)} to ${dateLabel(model.points[model.points.length - 1].date)}`
   });
 
   if (plot) {
@@ -205,6 +207,7 @@ export function renderCashProjectionChart({document, result, money, dateLabel, s
  * Map a buildBudgetReport() result into grouped Target vs Spent bar items.
  * Budgeted categories only. Missing actual spending stays null (never zero).
  */
+/** @returns {any} */
 export function mapBudgetComparisonChart(report) {
   if (!report || !report.available || !report.rows?.length) {
     return {available: false, currency: report?.currency ?? null, items: [], scale: null, hasOver: false, hasSpending: false};
@@ -508,6 +511,7 @@ export function mapSpendingHistogram(population, {chosenMonth = null} = {}) {
     low: edges[i],
     high: edges[i + 1],
     inclusiveHigh: i === binCount - 1,
+    /** @type {any[]} */
     months: [],
     count: 0,
     containsChosen: false
@@ -529,7 +533,7 @@ export function mapSpendingHistogram(population, {chosenMonth = null} = {}) {
     bin.containsChosen = Boolean(chosenMonth && bin.months.some(m => m.month === chosenMonth));
   }
 
-  const minEdge = edges[0], maxEdge = edges.at(-1);
+  const minEdge = edges[0], maxEdge = /** @type {number} */ (edges.at(-1));
   return {
     available: true, reason: null, currency, accountLabel, mode: 'bins',
     sampleSize, excluded, median: median.value, medianText: median.text,
