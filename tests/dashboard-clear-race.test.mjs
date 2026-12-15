@@ -1,8 +1,7 @@
 // The first-generation dashboard (js/app.js, opened from prototype/local-preview.html)
 // read raw CSV files with its own parser outside the ledger. The supported import
-// replaced it, and it was removed on 2026-11-29. This guarded test now keeps it from
+// replaced it, and it was removed on 2026-11-29. This test now keeps it from
 // coming back: no page loads a second parser that bypasses the verified ledger.
-// The file keeps its name because the guarded-code policy lists it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";

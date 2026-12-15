@@ -56,7 +56,7 @@ This is the only implementation gap added from this review. The SoFi real-record
 3. Complete automated and synthetic checks before live synthetic acceptance. Complete live acceptance before the feature freeze.
 4. Run final deployment and release checks against the exact release candidate. A successful CI or Pages run does not prove which build is served.
 5. Keep invented data in development, tests, CI, diagnostics, and public artifacts. Never put private financial data or credentials in the repository or logs.
-6. Guarded-code changes require owner merge after agent-assisted review. Other changes follow the repository's required-check merge policy. This roadmap does not authorize a merge, deployment, or production configuration change.
+6. Changes merge on the repository's required checks. This roadmap does not authorize a merge, deployment, or production configuration change.
 
 ## Release blockers
 

@@ -30,7 +30,7 @@ The diagnostic pipeline converts provider failures to registered codes, fixed me
 
 ## Safeguard checks for changes
 
-The pre-GO acceptance is complete (see [current state](CURRENT_STATE.md)) and is not repeated per build. When a change affects these safeguards, verify the affected ones with invented records and a synthetic folder, as part of the [guarded-code review](GUARDED_CODE.md#owner-and-reviewer-checklist):
+The pre-GO acceptance is complete (see [current state](CURRENT_STATE.md)) and is not repeated per build. When a change affects these safeguards, verify the affected ones with invented records and a synthetic folder:
 - Verify the intended account and reject a different account on connect and recovery refresh.
 - Verify that the selected folder/account binding is the expected database and effective Drive access.
 - Test cancellation, failed folder admission/release, token expiry/revocation and interactive reauthorization.

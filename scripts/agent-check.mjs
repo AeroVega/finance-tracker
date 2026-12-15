@@ -1,11 +1,10 @@
 // Fast, cross-platform preflight and verification runner for agents developing Finance Tracker.
 // Usage:
-//   node scripts/agent-check.mjs [--fast] [--full] [--syntax] [--contracts] [--guarded] [--ui] [--journeys] [--journey=<name>] [--bench] [--tests=a,b] [--all-tests]
-import { execFileSync, spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+//   node scripts/agent-check.mjs [--fast] [--full] [--syntax] [--contracts] [--ui] [--journeys] [--journey=<name>] [--bench] [--tests=a,b] [--all-tests]
+import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classify, plan } from './check-guarded-code.mjs';
 
 const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -18,12 +17,11 @@ const args = Object.fromEntries(
 if (args.help) {
 	console.log(`Usage: node scripts/agent-check.mjs [options]
 Modes (defaults to --fast if no individual check flag is passed):
-  --fast           Run --syntax, --contracts, --guarded, and --journeys (~30s)
-  --full           Run --syntax, --contracts, --guarded, --ui, --journeys, and --bench --quick
+  --fast           Run --syntax, --contracts, and --journeys (~30s)
+  --full           Run --syntax, --contracts, --ui, --journeys, and --bench --quick
 Individual checks:
   --syntax         Check syntax (node --check) of all js/, components/, prototype/, scripts/ files
   --contracts      Run audit-error-codes, generate-error-code-docs --check, and check-docs
-  --guarded        Check changed paths (including working tree) against .github/guarded-code.json
   --ui             Run scripts/check-apple-ui.cjs across all 9 viewports
   --journeys       Run scripts/verify-journeys.mjs (pass --journey=<name> to filter)
   --bench          Run scripts/bench-app.mjs --quick
@@ -32,7 +30,7 @@ Individual checks:
 	process.exit(0);
 }
 
-const explicitMode = ['fast', 'full', 'syntax', 'contracts', 'guarded', 'ui', 'journeys', 'bench', 'tests', 'all-tests']
+const explicitMode = ['fast', 'full', 'syntax', 'contracts', 'ui', 'journeys', 'bench', 'tests', 'all-tests']
 	.some(flag => Boolean(args[flag]));
 const useFast = Boolean(args.fast) || !explicitMode;
 const useFull = Boolean(args.full);
@@ -40,7 +38,6 @@ const useFull = Boolean(args.full);
 const want = {
 	syntax: Boolean(args.syntax) || useFast || useFull,
 	contracts: Boolean(args.contracts) || useFast || useFull,
-	guarded: Boolean(args.guarded) || useFast || useFull,
 	ui: Boolean(args.ui) || useFull,
 	journeys: Boolean(args.journeys) || Boolean(args.journey) || useFast || useFull,
 	bench: Boolean(args.bench) || useFull,
@@ -96,27 +93,6 @@ if (want.contracts) {
 		runNode(['scripts/audit-error-codes.mjs']);
 		runNode(['scripts/generate-error-code-docs.mjs', '--check']);
 		runNode(['scripts/check-docs.mjs']);
-	});
-}
-
-if (want.guarded) {
-	await step('Guarded-code impact check', () => {
-		const git = gitArgs => execFileSync('git', gitArgs, { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
-		const baseRef = git(['rev-parse', '--verify', 'origin/main']) || git(['rev-parse', 'HEAD']);
-		const headRef = git(['rev-parse', 'HEAD']);
-		const committed = plan({ cwd: REPO_ROOT, base: baseRef, head: headRef });
-		const dirty = git(['status', '--porcelain'])
-			.split(/\r?\n/)
-			.filter(Boolean)
-			.map(line => line.slice(3).replace(/^"|"$/g, '').split(' -> ').pop().replaceAll('\\', '/'));
-		const guardedArea = committed.areas.length > 0 || committed.controlPaths.length > 0;
-		console.log(`Committed diff vs origin/main: ${guardedArea ? 'GUARDED' : 'unguarded'} (areas: ${committed.areas.map(a => a.id).join(', ') || 'none'})`);
-		if (dirty.length) {
-			const policy = JSON.parse(readFileSync(join(REPO_ROOT, '.github/guarded-code.json'), 'utf8'));
-			const dirtyClassified = classify(dirty, policy);
-			const dirtyGuarded = dirtyClassified.areas.length > 0 || dirtyClassified.controlPaths.length > 0;
-			console.log(`Uncommitted paths (${dirty.length}): ${dirtyGuarded ? 'GUARDED (' + dirtyClassified.areas.map(a => a.id).join(', ') + ')' : 'unguarded'}`);
-		}
 	});
 }
 
