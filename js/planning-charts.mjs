@@ -109,7 +109,8 @@ export function renderCashProjectionChart({document, result, money, dateLabel, s
     const height = 216 - pad.top - pad.bottom;
     const {scale, points, currency} = model;
     const xAt = index => pad.left + (points.length > 1 ? (index / (points.length - 1)) * width : width / 2);
-    const yAt = value => pad.top + height - ((value - scale.min) / (scale.max - scale.min)) * height;
+    const ySpan = scale.max - scale.min || 1;
+    const yAt = value => pad.top + height - ((value - scale.min) / ySpan) * height;
 
     // Y-axis gridlines and round tick labels.
     for (const tick of scale.ticks) {
@@ -271,7 +272,8 @@ export function renderBudgetComparisonChart({document, report, money}) {
 
   if (plot) {
     const {scale, items, currency} = model;
-    const xAt = value => pad.left + ((value - scale.min) / (scale.max - scale.min)) * plotWidth;
+    const xSpan = scale.max - scale.min || 1;
+    const xAt = value => pad.left + ((value - scale.min) / xSpan) * plotWidth;
     const xZero = xAt(0);
 
     // Vertical gridlines and round x-axis ticks.
@@ -604,7 +606,8 @@ export function renderSpendingHistogram({document, histogram, money, monthLabel,
     const plotWidth = svgWidth - pad.left - pad.right;
     const axisY = svgHeight - pad.bottom;
     const {scale, dots} = histogram;
-    const xAt = value => pad.left + ((value - scale.min) / (scale.max - scale.min)) * plotWidth;
+    const xSpan = scale.max - scale.min || 1;
+    const xAt = value => pad.left + ((value - scale.min) / xSpan) * plotWidth;
 
     const plot = svgEl(document, 'svg', {
       class: 'chart-svg',
@@ -690,8 +693,9 @@ export function renderSpendingHistogram({document, histogram, money, monthLabel,
     const plotHeight = svgHeight - pad.top - pad.bottom;
     const {bins, edges, minEdge, maxEdge, maxCount} = histogram;
     const yTicks = integerTicks(maxCount);
-    const yMax = /** @type {number} */ (yTicks.at(-1));
-    const xAt = value => pad.left + ((value - minEdge) / (maxEdge - minEdge)) * plotWidth;
+    const yMax = Math.max(1, /** @type {number} */ (yTicks.at(-1)) || 1);
+    const xSpan = maxEdge - minEdge || 1;
+    const xAt = value => pad.left + ((value - minEdge) / xSpan) * plotWidth;
     const yAt = count => pad.top + plotHeight - (count / yMax) * plotHeight;
 
     const plot = svgEl(document, 'svg', {
@@ -795,6 +799,7 @@ export function renderSpendingHistogram({document, histogram, money, monthLabel,
 
       const updateReadout = index => {
         const bin = interactiveBins[index];
+        if (!bin) return;
         readout.replaceChildren();
         const rangeText = `${formatAxisAmount(bin.low, currency)} to ${formatAxisAmount(bin.high, currency)}`;
         const head = htmlEl(document, 'p', undefined, 'chart-readout-main');

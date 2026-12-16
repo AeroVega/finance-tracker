@@ -787,6 +787,7 @@ function renderAccountPane() {
   const key = `${positionGeneration}|${selectedAccountId}`;
   if (paneKey === key) return;
   paneKey = key;
+  positionButtons.length = 0;
   $('account-pane').hidden = !account;
   for (const id of ['account-observations','observation-months','account-coverage','coverage-months','account-gap','account-conflict','holdings-accounts','account-evidence']) $(id).replaceChildren();
   if (!account) return;

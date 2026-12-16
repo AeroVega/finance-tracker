@@ -18,6 +18,7 @@ import { addExact, subtractExact, negateExact, signOf, shareOf, savingsRate, shi
 import { createWorkspacePages } from '../js/workspace-pages.mjs';
 import { DashboardSyntheticStorage } from '../js/dashboard-synthetic-storage.mjs';
 import { createSyntheticFinancialYear } from '../js/synthetic-financial-year.mjs';
+import { niceScale, niceBinEdges } from '../js/svg-charts.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
@@ -348,4 +349,187 @@ test('previewParsedProviderCsv matches previewProviderCsv without reparsing or e
   assert.deepEqual(fromParsed, fromBytes);
   assert.equal(Object.hasOwn(fromParsed, 'parsed'), false);
   assert.equal(fromParsed.readOnly, true);
+});
+
+test('workspace-motion MutationObserver converges without infinite self-mutation loop and recovers from animate() errors', async () => {
+  const observers = [];
+  const notifyMutation = (target, type, attributeName = null) => {
+    for (const obs of observers) {
+      if (!obs.target) continue;
+      if (type === 'childList' && !obs.options.childList) continue;
+      if (type === 'attributes') {
+        if (!obs.options.attributes) continue;
+        if (obs.options.attributeFilter && !obs.options.attributeFilter.includes(attributeName)) continue;
+      }
+      if (obs.target === target || (obs.options.subtree && obs.target.contains(target))) {
+        obs.queue.push({ type, target, attributeName });
+      }
+    }
+  };
+
+  const makeEl = (tag, id = '', parent = null) => {
+    const attrs = new Map();
+    const listeners = new Map();
+    let _hidden = false;
+    let _text = '';
+    const el = {
+      tagName: tag.toUpperCase(),
+      id,
+      parentElement: parent,
+      children: [],
+      dataset: {},
+      style: {},
+      isConnected: true,
+      open: false,
+      offsetHeight: 32,
+      clientHeight: 32,
+      get hidden() { return _hidden; },
+      set hidden(v) {
+        _hidden = Boolean(v);
+        // Browser DOM always schedules an attribute mutation when the property is written.
+        notifyMutation(el, 'attributes', 'hidden');
+      },
+      get textContent() { return _text; },
+      set textContent(v) {
+        _text = String(v);
+        // Browser DOM replaces child text nodes on textContent assignment, firing childList.
+        notifyMutation(el, 'childList');
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); notifyMutation(el, 'attributes', k); },
+      removeAttribute(k) { attrs.delete(k); notifyMutation(el, 'attributes', k); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      hasAttribute(k) { return attrs.has(k); },
+      contains(node) {
+        let cur = node;
+        while (cur) { if (cur === el) return true; cur = cur.parentElement; }
+        return false;
+      },
+      addEventListener(type, fn) { listeners.set(type, [...(listeners.get(type) || []), fn]); },
+      dispatchEvent(ev) { for (const fn of listeners.get(ev.type) || []) fn(ev); },
+      getClientRects: () => [{ width: 100, height: 40 }],
+      getBoundingClientRect: () => ({ width: 100, height: el.open ? 120 : 32 }),
+      querySelector: sel => sel === ':scope > summary' ? el.children.find(c => c.tagName === 'SUMMARY') ?? null : null,
+      closest: sel => {
+        if (sel === 'summary') return el.tagName === 'SUMMARY' ? el : null;
+        return null;
+      },
+      animate() { throw new Error('Web Animations unsupported'); }
+    };
+    if (parent) parent.children.push(el);
+    return el;
+  };
+
+  const body = makeEl('body');
+  const main = makeEl('main', 'main-content', body);
+  const overview = makeEl('section', 'overview', main);
+  const attentionCount = makeEl('span', 'attention-count', overview);
+  const quickBadge = makeEl('span', 'quick-review-badge', overview);
+  quickBadge.hidden = true;
+  const sideBadge = makeEl('span', 'side-review-badge', body);
+  sideBadge.hidden = true;
+  const details = makeEl('details', 'test-details', overview);
+  details.open = true;
+  const summary = makeEl('summary', '', details);
+  const shortcut = makeEl('a', '', body);
+  shortcut.setAttribute('href', '#overview');
+
+  const byId = new Map([
+    ['main-content', main],
+    ['overview', overview],
+    ['attention-count', attentionCount],
+    ['quick-review-badge', quickBadge],
+    ['side-review-badge', sideBadge],
+  ]);
+
+  const docListeners = new Map();
+  const fakeDoc = {
+    body,
+    getElementById: id => byId.get(id) ?? null,
+    querySelector: () => null,
+    querySelectorAll: sel => sel === '.sidebar-shortcuts a' ? [shortcut] : sel === '.workspace-page' ? [overview] : [],
+    addEventListener(type, fn) { docListeners.set(type, [...(docListeners.get(type) || []), fn]); },
+  };
+  const fakeWin = {
+    location: { hash: '#overview' },
+    matchMedia: () => ({ matches: false }),
+    addEventListener() {},
+  };
+  class FakeMutationObserver {
+    constructor(cb) { this.cb = cb; this.target = null; this.options = {}; this.queue = []; observers.push(this); }
+    observe(target, options) { this.target = target; this.options = options; }
+    takeRecords() { return this.queue.splice(0); }
+    disconnect() { this.target = null; this.queue.length = 0; }
+  }
+
+  const saved = {
+    document: globalThis.document,
+    window: globalThis.window,
+    location: globalThis.location,
+    MutationObserver: globalThis.MutationObserver,
+    getComputedStyle: globalThis.getComputedStyle,
+    requestAnimationFrame: globalThis.requestAnimationFrame,
+  };
+  try {
+    globalThis.document = fakeDoc;
+    globalThis.window = fakeWin;
+    globalThis.location = fakeWin.location;
+    globalThis.MutationObserver = FakeMutationObserver;
+    globalThis.getComputedStyle = () => ({ getPropertyValue: name => name.startsWith('--dur') ? '200ms' : 'ease-out', boxShadow: 'none', paddingTop: '0px', paddingBottom: '0px', borderTopWidth: '0px', borderBottomWidth: '0px' });
+    globalThis.requestAnimationFrame = fn => fn();
+
+    await import(`../js/workspace-motion.mjs?test=${Date.now()}`);
+
+    // Simulate a mutation inside #main-content and flush MutationObserver turns (like browser microtasks).
+    attentionCount.textContent = '3';
+    let turns = 0;
+    const MAX_TURNS = 20;
+    while (observers.some(obs => obs.queue.length > 0)) {
+      turns++;
+      assert.ok(turns <= MAX_TURNS, `MutationObserver did not converge within ${MAX_TURNS} turns (infinite loop!)`);
+      for (const obs of observers) {
+        if (obs.queue.length > 0) {
+          const records = obs.takeRecords();
+          obs.cb(records, obs);
+        }
+      }
+    }
+    assert.equal(quickBadge.hidden, false);
+    assert.equal(quickBadge.textContent, '3');
+    assert.equal(sideBadge.hidden, false);
+    assert.equal(sideBadge.textContent, '3');
+
+    // Closing a <details> when el.animate() throws must still close cleanly without wedging dataset.motion.
+    let prevented = false;
+    for (const fn of docListeners.get('click') || []) {
+      fn({ defaultPrevented: false, target: summary, preventDefault() { prevented = true; } });
+    }
+    assert.equal(prevented, true);
+    assert.equal(details.open, false);
+    assert.equal(details.dataset.motion, undefined);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});
+
+test('SVG chart scales and bin edges stay finite and bounded on degenerate or non-finite inputs', () => {
+  for (const [lo, hi] of [[100, 100 + 1e-13], [1e15, 1e15 + 1], [NaN, Infinity], [-Infinity, NaN], [0, 1e-15]]) {
+    const s = niceScale(lo, hi, { targetTicks: 5 });
+    assert.ok(Number.isFinite(s.min) && Number.isFinite(s.max) && Number.isFinite(s.step), `non-finite scale for [${lo}, ${hi}]`);
+    assert.ok(s.step > 0 && s.max > s.min, `degenerate span for [${lo}, ${hi}]: ${JSON.stringify(s)}`);
+    assert.ok(s.ticks.length >= 2 && s.ticks.length <= 101, `unbounded ticks for [${lo}, ${hi}]`);
+  }
+
+  const tinyDeltaEdges = niceBinEdges([100, 100 + 1e-13, 100, 100, 100, 100]);
+  assert.ok(tinyDeltaEdges.length >= 7 && tinyDeltaEdges.length <= 11);
+  for (let i = 1; i < tinyDeltaEdges.length; i++) {
+    assert.ok(tinyDeltaEdges[i] > tinyDeltaEdges[i - 1], 'edges must be strictly increasing');
+  }
+
+  const withNonFinite = niceBinEdges([NaN, Infinity, -Infinity, 10, 20, 30, 40, 50, 60]);
+  assert.ok(withNonFinite.length >= 7 && withNonFinite.length <= 11);
+  assert.ok(withNonFinite.every(Number.isFinite));
+  assert.deepEqual(niceBinEdges([NaN, Infinity]), []);
 });

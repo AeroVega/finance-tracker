@@ -371,6 +371,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     if (homeFor === ledger && homeRoot.dataset.key === key) return;
     homeFor = ledger; homeRoot.dataset.key = key;
     const body = document.getElementById('home-budget-body');
+    if (!body) return;
     body.replaceChildren();
     const thisMonth = today().slice(0, 7);
     const report = buildBudgetReport({ledger, history, view, reader, month:thisMonth, today:today(), detail:false});

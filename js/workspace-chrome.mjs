@@ -12,9 +12,15 @@ const elements = /** @type {Array<[Element | null, string]>} */ ([
   [filters, '--filters-height']
 ]).filter(/** @returns {pair is [Element, string]} */ pair => Boolean(pair[0]));
 if (typeof ResizeObserver !== 'undefined') {
+  /** @type {Map<string, string>} */
+  const written = new Map();
   const observer = new ResizeObserver(() => {
     for (const [element, property] of elements) {
-      root.style.setProperty(property, `${Math.ceil(element.getBoundingClientRect().height)}px`);
+      const next = `${Math.ceil(element.getBoundingClientRect().height)}px`;
+      if (written.get(property) !== next) {
+        written.set(property, next);
+        root.style.setProperty(property, next);
+      }
     }
   });
   for (const [element] of elements) observer.observe(element);
