@@ -13,6 +13,10 @@ const easeOut = () => style().getPropertyValue('--ease-out').trim() || 'ease-out
 const easeIn = () => style().getPropertyValue('--ease-in').trim() || 'ease-in';
 const canAnimate = el => typeof el?.animate === 'function';
 const visible = el => Boolean(el?.isConnected && el.getClientRects().length);
+function safeAnimate(el, keyframes, options) {
+  if (!canAnimate(el)) return null;
+  try { return el.animate(keyframes, options); } catch { return null; }
+}
 
 // iOS Safari applies :active only when the page listens for touches.
 doc.addEventListener('touchstart', () => {}, {passive: true});
@@ -24,8 +28,10 @@ function animateHeight(el, from, to, {exit = false, done, start = {}, end = {}} 
   if (reduce.matches || !canAnimate(el) || Math.abs(to - from) < 2) { done?.(); return; }
   // Longer distances take a little longer, inside the state-change band.
   const duration = Math.min(token('--dur-reveal'), token('--dur-state') * 0.7 + Math.abs(to - from) * 0.25) * (exit ? 0.75 : 1);
+  if (duration <= 0) { done?.(); return; }
   el.style.overflow = 'hidden';
-  const animation = el.animate([{height: from + 'px', ...start}, {height: to + 'px', ...end}], {duration, easing: exit ? easeIn() : easeOut()});
+  const animation = safeAnimate(el, [{height: from + 'px', ...start}, {height: to + 'px', ...end}], {duration, easing: exit ? easeIn() : easeOut()});
+  if (!animation) { el.style.overflow = ''; el.style.boxSizing = ''; done?.(); return; }
   running.set(el, animation);
   const settle = () => { if (running.get(el) === animation) { running.delete(el); el.style.overflow = ''; el.style.boxSizing = ''; } };
   animation.onfinish = () => { settle(); done?.(); };
@@ -33,7 +39,9 @@ function animateHeight(el, from, to, {exit = false, done, start = {}, end = {}} 
 }
 function fadeIn(elements, delay = 40) {
   if (reduce.matches) return;
-  for (const el of elements) if (canAnimate(el)) el.animate([{opacity: 0}, {opacity: 1}], {duration: token('--dur-state'), delay, easing: easeOut(), fill: 'backwards'});
+  const duration = token('--dur-state');
+  if (duration <= 0) return;
+  for (const el of elements) safeAnimate(el, [{opacity: 0}, {opacity: 1}], {duration, delay, easing: easeOut(), fill: 'backwards'});
 }
 function grow(el, from = 0) {
   if (!visible(el)) return;
@@ -88,7 +96,7 @@ const watchers = [
     grow(el);
     // The cell's own bottom padding opens with the panel.
     const cell = el.parentElement;
-    if (canAnimate(cell)) cell.animate([{paddingBottom: '0px'}, {paddingBottom: getComputedStyle(cell).paddingBottom}], {duration: token('--dur-state'), easing: easeOut()});
+    if (cell) safeAnimate(cell, [{paddingBottom: '0px'}, {paddingBottom: getComputedStyle(cell).paddingBottom}], {duration: token('--dur-state'), easing: easeOut()});
   }},
   // A category edited in place.
   {name: 'category-editor', key: () => doc.querySelector('.category-editor [aria-label^="Save "]')?.getAttribute('aria-label') ?? null,
@@ -119,7 +127,7 @@ function check() {
     const el = watcher.el();
     if (key && key !== before) {
       if (watcher.name === 'home') { if (homeOpened) continue; homeOpened = true; }
-      if (!reduce.matches) watcher.enter(el, left);
+      if (el && !reduce.matches) watcher.enter(el, left);
     }
     if (watcher.measure && key && el) heights.set(watcher.name, el.getBoundingClientRect().height);
   }
@@ -128,7 +136,7 @@ function homeEntrance() {
   if (reduce.matches) return;
   const easing = easeOut(), focal = token('--dur-focal');
   // Figures rise out of a mask, the donut sweeps, and the trend grows from its baseline.
-  doc.querySelectorAll('#summary-cards .metric-value').forEach((el, index) => canAnimate(el) && el.animate(
+  doc.querySelectorAll('#summary-cards .metric-value').forEach((el, index) => safeAnimate(el,
     [{clipPath: 'inset(100% 0 0 0)', transform: 'translateY(.35em)'}, {clipPath: 'inset(0 0 0 0)', transform: 'none'}],
     {duration: focal * 0.75, delay: index * 70, easing, fill: 'backwards'}));
   const donut = $('category-donut');
@@ -137,7 +145,7 @@ function homeEntrance() {
     donut.addEventListener('animationend', () => delete donut.dataset.reveal, {once: true});
   }
   const horizontalTrend = window.matchMedia?.('(max-width: 430px)').matches;
-  doc.querySelectorAll('#home-trend-months .trend-bars').forEach((el, index) => canAnimate(el) && el.animate(
+  doc.querySelectorAll('#home-trend-months .trend-bars').forEach((el, index) => safeAnimate(el,
     [{clipPath: horizontalTrend ? 'inset(0 100% 0 0)' : 'inset(100% 0 0 0)'}, {clipPath: 'inset(0 0 0 0)'}],
     {duration: focal * 0.8, delay: 160 + Math.min(index, 8) * 35, easing, fill: 'backwards'}));
 }
@@ -145,7 +153,7 @@ function homeEntrance() {
 function welcomeEntrance() {
   const heading = doc.querySelector('#welcome-panel h2');
   if (reduce.matches || !visible(heading) || !canAnimate(heading)) return;
-  heading.animate([{clipPath: 'inset(0 0 100% 0)', transform: 'translateY(.5em)'}, {clipPath: 'inset(0 0 0 0)', transform: 'none'}],
+  safeAnimate(heading, [{clipPath: 'inset(0 0 100% 0)', transform: 'translateY(.5em)'}, {clipPath: 'inset(0 0 0 0)', transform: 'none'}],
     {duration: token('--dur-focal') * 0.75, easing: easeOut(), fill: 'backwards'});
   fadeIn(doc.querySelectorAll('#welcome-panel .welcome-copy p, #welcome-panel .connect-slot, #welcome-panel .welcome-alt'), 120);
 }
@@ -165,7 +173,7 @@ function pulse(el, {soft = false} = {}) {
   const ring = 'rgb(75 227 172 / .55)', clear = 'rgb(75 227 172 / 0)';
   const spread = reduce.matches ? 3 : soft ? 6 : 10;
   const from = reduce.matches ? `0 0 0 ${spread}px ${ring}` : `0 0 0 0 ${ring}`;
-  el.animate([{boxShadow: before + from}, {boxShadow: before + `0 0 0 ${spread}px ${clear}`}],
+  safeAnimate(el, [{boxShadow: before + from}, {boxShadow: before + `0 0 0 ${spread}px ${clear}`}],
     {duration: token('--dur-pulse'), easing: easeOut()});
 }
 function showReceipt() {
@@ -180,12 +188,15 @@ function showReceipt() {
 }
 function hideReceipt() {
   const receipt = $('save-receipt');
-  clearTimeout(receiptTimer); receipt.hidden = true; delete receipt.dataset.phase;
+  clearTimeout(receiptTimer);
+  if (!receipt) return;
+  receipt.hidden = true; delete receipt.dataset.phase;
 }
 function confirmSuccess() {
   const recent = press && performance.now() - press.at < 60000 ? press : null;
   press = null;
   const bar = $('draft-bar');
+  if (!bar) return;
   if (recent && SAVES.has(recent.id) && bar.hidden) { showReceipt(); return; }
   if (recent && OPENS.has(recent.id)) return;
   const el = recent?.el;
@@ -246,8 +257,9 @@ function watchSheet() {
     const from = sheet.style.transform || 'none';
     sheet.style.transform = '';
     if (!canAnimate(sheet) || reduce.matches) { if (dismiss) sheet.close(); return; }
-    const animation = sheet.animate([{transform: from}, {transform: dismiss ? 'translateY(100%)' : 'none'}],
+    const animation = safeAnimate(sheet, [{transform: from}, {transform: dismiss ? 'translateY(100%)' : 'none'}],
       {duration: token('--dur-state'), easing: dismiss ? easeIn() : easeOut(), fill: 'forwards'});
+    if (!animation) { if (dismiss) sheet.close(); return; }
     animation.onfinish = () => { if (dismiss) sheet.close(); animation.cancel(); };
   };
   sheet.addEventListener('pointerup', end);
@@ -259,18 +271,25 @@ let activePageId = null;
 function syncNavigationChrome() {
   const rawCount = $('attention-count')?.textContent?.trim() ?? '';
   const count = /^\d+$/.test(rawCount) ? Number(rawCount) : 0;
+  const nextHidden = count <= 0;
+  const nextText = count > 99 ? '99+' : String(count);
   for (const id of ['quick-review-badge', 'side-review-badge']) {
     const badge = $(id);
     if (!badge) continue;
-    badge.hidden = count <= 0;
-    badge.textContent = count > 99 ? '99+' : String(count);
+    // Only write when changed: #quick-review-badge lives inside #main-content, so
+    // unconditional writes would re-trigger the main MutationObserver forever.
+    if (badge.hidden !== nextHidden) badge.hidden = nextHidden;
+    if (badge.textContent !== nextText) badge.textContent = nextText;
   }
   const page = location.hash.slice(1) || 'overview';
   for (const link of doc.querySelectorAll('.sidebar-shortcuts a')) {
     const href = link.getAttribute('href')?.slice(1);
     const active = href === page || (href === 'review' && page === 'transactions' && $('review-only')?.checked);
-    if (active) link.setAttribute('aria-current', 'page');
-    else link.removeAttribute('aria-current');
+    if (active) {
+      if (link.getAttribute('aria-current') !== 'page') link.setAttribute('aria-current', 'page');
+    } else if (link.hasAttribute('aria-current')) {
+      link.removeAttribute('aria-current');
+    }
   }
   const visiblePage = [...doc.querySelectorAll('.workspace-page')].find(el => !el.hidden);
   if (visiblePage && visiblePage.id !== activePageId) {
@@ -288,7 +307,10 @@ const main = $('main-content');
 if (main && typeof MutationObserver === 'function') {
   check();
   syncNavigationChrome();
-  new MutationObserver(() => { check(); syncNavigationChrome(); }).observe(main, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'aria-label']});
+  new MutationObserver((_records, observer) => {
+    try { check(); syncNavigationChrome(); }
+    finally { observer.takeRecords(); }
+  }).observe(main, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'aria-label']});
   window.addEventListener('hashchange', syncNavigationChrome);
   window.addEventListener('popstate', syncNavigationChrome);
   watchStatus(); watchBusy(); watchSheet();

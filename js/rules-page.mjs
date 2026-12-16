@@ -12,7 +12,7 @@ const RULE_STATUS_FILTERS = [['off', 'Off'], ['category-deleted', 'Category dele
 export function mountRulesPage({$, node, document, window, session, run, action, render, refresh, announce, addOptions, catalog, categoryLabel, accountName,
   plural, money, typeLabels, directionFor, undoOrSave, showRulesPage, getEffectiveActivities, exactSignedDecimal}) {
   let draft = null, preview = null, targetCache = {ledger:null, targets:new Map()}, drag = null, focusAfterMove = null, overlaps = new Map();
-  const controls = [];
+  const controls = [], editorControls = [];
 
   const button = (text, accessibleName, className = 'text-button') => {
     const element = node('button', text, className); element.type = 'button'; element.setAttribute('aria-label', accessibleName);
@@ -175,6 +175,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
     $('rule-editor-title').focus();
   }
   function renderEditor() {
+    editorControls.length = 0;
     $('rule-editor').hidden = !draft;
     if (!draft) return;
     $('rule-editor-title').textContent = draft.ruleId ? 'Edit rule' : 'New rule';
@@ -184,7 +185,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
       input.checked = draft.accountIds.has(account.accountId);
       input.addEventListener('change', () => { if (input.checked) draft.accountIds.add(account.accountId); else draft.accountIds.delete(account.accountId); updateMatches(); });
       field.append(input, node('span', account.displayName)); boxes.append(field);
-      controls.push(editable => { input.disabled = !editable; });
+      editorControls.push(editable => { input.disabled = !editable; });
     }
     addOptions($('rule-category'), catalog().choices(directionFor($('rule-kind').value)).map(item => [item.id, item.path]), draft.categoryId, 'No category');
     $('rule-transfer-account-field').hidden = $('rule-kind').value !== 'transfer';
@@ -313,6 +314,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
       $('rule-save').disabled = !editable || !draft || !$('rule-contains').value.trim() || draftAmount() === undefined;
       $('rule-apply').disabled = !editable || !preview?.count;
       for (const update of controls) update(editable);
+      for (const update of editorControls) update(editable);
     },
     /** After a review decision with Make a rule ticked: the editor, filled from that transaction. */
     startFrom(activityId) {
@@ -326,7 +328,7 @@ export function mountRulesPage({$, node, document, window, session, run, action,
       announce('Decision applied. Widen the description to the part every matching transaction shares, then save the rule.', 'success');
     },
     clear() {
-      draft = null; preview = null; controls.length = 0; targetCache = {ledger:null, targets:new Map()};
+      draft = null; preview = null; controls.length = 0; editorControls.length = 0; targetCache = {ledger:null, targets:new Map()};
       for (const id of ['rule-list', 'rule-preview-list', 'rule-accounts', 'rule-category', 'rule-transfer-account', 'rule-amount-currency']) $(id).replaceChildren();
       for (const id of ['rule-editor-matches', 'rule-preview-title']) $(id).textContent = '';
       for (const id of ['rule-contains', 'rule-amount-comparison', 'rule-amount', 'rule-amount-max', 'rules-search', 'rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).value = '';

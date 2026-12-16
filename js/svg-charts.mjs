@@ -39,21 +39,32 @@ export function niceScale(rawMin, rawMax, {targetTicks = 5, includeZero = false}
     if (lo > 0) lo = 0;
     if (hi < 0) hi = 0;
   }
-  if (lo === hi) {
+  if (hi - lo <= Math.max(1e-9, Math.abs(lo) * 1e-12)) {
     if (lo === 0) {
       return {min: 0, max: 100, step: 25, ticks: [0, 25, 50, 75, 100]};
     }
-    const pad = niceStep(Math.abs(lo) * 0.25);
+    const pad = niceStep(Math.max(Math.abs(lo) * 0.25, 1));
     lo = includeZero && lo > 0 ? 0 : cleanFloat(lo - pad);
     hi = includeZero && hi < 0 ? 0 : cleanFloat(hi + pad);
   }
   const count = Math.max(2, targetTicks);
-  const step = niceStep((hi - lo) / (count - 1));
-  const min = cleanFloat(Math.floor(lo / step + 1e-9) * step);
-  const max = cleanFloat(Math.ceil(hi / step - 1e-9) * step);
+  const rawStep = (hi - lo) / (count - 1);
+  let step = niceStep(rawStep);
+  if (!Number.isFinite(step) || step <= 0) step = 1;
+  let min = cleanFloat(Math.floor(lo / step + 1e-9) * step);
+  let max = cleanFloat(Math.ceil(hi / step - 1e-9) * step);
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) {
+    min = cleanFloat(lo);
+    max = cleanFloat(hi > lo ? hi : lo + step);
+  }
+  let steps = Math.max(1, Math.round((max - min) / step));
+  if (!Number.isFinite(steps) || steps > 100) {
+    step = niceStep((max - min) / (count - 1));
+    if (!Number.isFinite(step) || step <= 0) step = (max - min) / (count - 1) || 1;
+    steps = Math.min(100, Math.max(1, Math.round((max - min) / step)));
+  }
   /** @type {number[]} */
   const ticks = [];
-  const steps = Math.max(1, Math.round((max - min) / step));
   for (let i = 0; i <= steps; i++) {
     ticks.push(cleanFloat(min + i * step));
   }
@@ -65,15 +76,16 @@ export function niceScale(rawMin, rawMax, {targetTicks = 5, includeZero = false}
  * Guarantees bin count in [minBins, maxBins] (default 6 to 10).
  */
 export function niceBinEdges(values, {minBins = 6, maxBins = 10} = {}) {
-  if (!values.length) return [];
+  const finite = values.filter(Number.isFinite);
+  if (!finite.length) return [];
   let lo = Infinity;
   let hi = -Infinity;
-  for (const v of values) {
+  for (const v of finite) {
     if (v < lo) lo = v;
     if (v > hi) hi = v;
   }
-  const target = Math.min(maxBins, Math.max(minBins, Math.round(Math.sqrt(values.length) * 1.5)));
-  if (lo === hi) {
+  const target = Math.min(maxBins, Math.max(minBins, Math.round(Math.sqrt(finite.length) * 1.5)));
+  if (hi - lo <= Math.max(1e-9, Math.abs(lo) * 1e-12)) {
     const baseWidth = niceStep(Math.max(Math.abs(lo) * 0.1, 50));
     const half = Math.floor(minBins / 2);
     const start = cleanFloat(Math.floor(lo / baseWidth) * baseWidth - half * baseWidth);

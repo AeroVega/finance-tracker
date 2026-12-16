@@ -45,7 +45,7 @@ export function mountHistoryMigration({
   };
   const button = (id, text, kind = 'secondary-button') => el('button', text, {id, type:'button', class:kind});
 
-  let ledger = null, saved = null, setup = null, year = null, nextRowId = 0, staging = false, renderedFor = null;
+  let ledger = null, saved = null, setup = null, year = null, nextRowId = 0, staging = false, renderedFor = null, staleView = false;
   const cells = new Map();      // month → {income:{rowId:text}, expenses:{rowId:text}}
   const edited = new Set();     // months typed since they were last staged
   const checks = new Map();     // month → workbook net-worth text; never stored
@@ -366,6 +366,15 @@ export function mountHistoryMigration({
       yearNav.append(tab); mapRefs.tabs.set(y, tab);
     }
   }
+  function updateHomeLink(all = states()) {
+    if (!homeLink) return;
+    const savedCount = all.filter(item => item.state === 'saved').length;
+    const nextHidden = !ledger || (all.length > 0 && savedCount === all.length);
+    if (homeLink.hidden !== nextHidden) homeLink.hidden = nextHidden;
+    const label = homeLink.children?.[0];
+    const nextText = savedCount ? `Finish history migration · ${savedCount} of ${all.length} months saved` : 'Migrate your old workbook';
+    if (label && label.textContent !== nextText) label.textContent = nextText;
+  }
   function renderMap() {
     if (mapFor !== setup.last) buildMap();
     const all = states(), byMonth = new Map(all.map(item => [item.month, item.state])), checked = checkStates();
@@ -392,11 +401,7 @@ export function mountHistoryMigration({
       }
       mapRefs.tabs.get(y).setAttribute('aria-pressed', String(y === year));
     }
-    if (homeLink) {
-      homeLink.hidden = !ledger || (all.length > 0 && savedCount === all.length);
-      const label = homeLink.children?.[0];
-      if (label) label.textContent = savedCount ? `Finish history migration · ${savedCount} of ${all.length} months saved` : 'Migrate your old workbook';
-    }
+    updateHomeLink(all);
   }
   function firstOpenYear() {
     const all = states();
@@ -534,7 +539,7 @@ export function mountHistoryMigration({
 
   function clear() {
     stageRevision++;
-    ledger = null; saved = null; setup = null; year = null; renderedFor = null; staging = false;
+    ledger = null; saved = null; setup = null; year = null; renderedFor = null; staging = false; staleView = false;
     cells.clear(); edited.clear(); checks.clear(); confirmations.clear();
     for (const key of Object.keys(sheets)) delete sheets[key];
     gridWrap.replaceChildren(); yearProblems.replaceChildren(); stageStatus.textContent = '';
@@ -544,9 +549,28 @@ export function mountHistoryMigration({
   }
   function refresh(force = false) {
     const nextLedger = getLedger();
-    if (!nextLedger) { if (ledger || setup) clear(); else if (homeLink) homeLink.hidden = true; progressSummary.textContent = 'Open your saved data to start or continue the migration.'; return; }
-    saved = getSavedLedger() ?? null;
-    if (nextLedger === ledger && !force) { update(); return; }
+    if (!nextLedger) {
+      if (ledger || setup) clear();
+      else if (homeLink && !homeLink.hidden) homeLink.hidden = true;
+      const idle = 'Open your saved data to start or continue the migration.';
+      if (progressSummary.textContent !== idle) progressSummary.textContent = idle;
+      return;
+    }
+    const nextSaved = getSavedLedger() ?? null;
+    if (!isActive()) {
+      if (nextLedger === ledger && nextSaved === saved && !force) return;
+      saved = nextSaved;
+      const first = !setup;
+      ledger = nextLedger;
+      if (first) initialSetup();
+      loadSavedCells();
+      updateHomeLink();
+      staleView = true;
+      return;
+    }
+    saved = nextSaved;
+    if (nextLedger === ledger && !force && !staleView) { update(); return; }
+    staleView = false;
     const first = !setup;
     ledger = nextLedger;
     if (first) initialSetup();

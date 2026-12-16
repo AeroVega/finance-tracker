@@ -15,7 +15,8 @@ function sum(target, values) {
 function addMonthRange(account, start, end) {
   let [year, month] = start.slice(0,7).split('-').map(Number);
   const last = end.slice(0,7);
-  while (true) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12 || !/^\d{4}-\d{2}$/.test(last)) return;
+  while (year <= 9999) {
     const value = `${String(year).padStart(4,'0')}-${String(month).padStart(2,'0')}`;
     if (value > last) break;
     bucketFor(account, value);
