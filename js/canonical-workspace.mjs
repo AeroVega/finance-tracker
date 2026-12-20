@@ -346,7 +346,7 @@ function refresh() {
   refreshDiagnosticHistory();
   const lifecycle = persistence.lifecycle;
   const needsRecovery = ['recovery-required', 'stale-session'].includes(lifecycle?.state);
-  if (needsRecovery) $('recovery-tools').open = true;
+  // Highlight the recovery link in the save bar when a save or session needs recovery.
   pages.setLoaded(Boolean(session.ledger));
   const ready = session.ready(), editable = !busy && session.canEdit(), privateClass = isPrivate();
   for (const update of sourceReviewUpdates) update();
@@ -1191,8 +1191,7 @@ $('draft-status-link').addEventListener('click', event => {
     event.preventDefault?.(); draftChangesOpen = !draftChangesOpen; draftChangesFor = null; refreshDraftChanges(); return;
   }
   if (!['unverified', 'recovery'].includes($('draft-bar').dataset.state)) return;
-  event.preventDefault?.(); pages.go('storage'); $('recovery-tools').open = true;
-  $('recovery-tools').scrollIntoView?.({block:'start'});
+  event.preventDefault?.(); pages.go('recovery');
   if (!$('verify-save-outcome').disabled) $('verify-save-outcome').focus();
 });
 action('release-ledger', 'Closing this folder in this tab.', async () => {
@@ -1249,7 +1248,7 @@ providerImportWorkflow = mountProviderImportWorkflow({
 historicalSummaryWorkflow = mountHistoricalMonthlySummaryWorkflow({
   root: $('historical-summary-workflow'),
   getLedger: () => session.ledger,
-  isActive: () => pages.current === 'storage',
+  isActive: () => pages.current === 'workbook',
   getUnavailableReason: () => {
     if (busy || session.busy) return 'Wait for the current workspace or storage action to finish.';
     if (!session.ledger) return 'Open your saved data before adding history.';

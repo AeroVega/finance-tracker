@@ -183,7 +183,7 @@ const inputValue = (page, selector) => page.evaluate(sel => document.querySelect
 			await page.click('#nav-position');
 			assert.equal(await inputValue(page, '#balance-source'), 'Invented unfinished balance evidence');
 
-			const allPages = ['overview', 'transactions', 'position', 'storage', 'planning', 'import', 'categories', 'rules', 'history', 'transfers', 'migration', 'insights', 'quality', 'reconciliation'];
+			const allPages = ['overview', 'transactions', 'position', 'storage', 'backup', 'workbook', 'recovery', 'planning', 'import', 'categories', 'rules', 'history', 'transfers', 'migration', 'insights', 'quality', 'reconciliation'];
 			for (const name of allPages) {
 				if (name === 'storage') await openMore(page);
 				else if (['overview', 'transactions', 'position', 'planning'].includes(name)) await page.click('#nav-' + name);
@@ -242,7 +242,13 @@ const inputValue = (page, selector) => page.evaluate(sel => document.querySelect
 				}
 			}
 
-			await openMore(page);
+			await page.click('#nav-storage');
+			await page.waitFor(() => {
+				const drawer = document.getElementById('more-drawer');
+				return drawer?.open === true && (!drawer.getAnimations || drawer.getAnimations().length === 0);
+			});
+			await page.click('#drawer-recovery');
+			await page.waitFor(() => !document.getElementById('more-drawer')?.open && !document.getElementById('recovery').hidden);
 			await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
 			await wait(100);
 			const last = await page.evaluate(() => {
@@ -329,7 +335,7 @@ const inputValue = (page, selector) => page.evaluate(sel => document.querySelect
 				return drawer?.open === true && (!drawer.getAnimations || drawer.getAnimations().length === 0);
 			});
 			await diagnostics.click('#drawer-recovery');
-			await diagnostics.waitFor(() => !document.getElementById('more-drawer')?.open && document.getElementById('recovery-tools')?.open);
+			await diagnostics.waitFor(() => !document.getElementById('more-drawer')?.open && !document.getElementById('recovery').hidden);
 			await diagnostics.click('#diagnostic-self-test');
 			await diagnostics.waitFor(() => {
 				const panel = document.querySelector('#diagnostic-test-status + .app-diagnostics');

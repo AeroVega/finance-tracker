@@ -5,7 +5,7 @@ import {createWorkspacePages} from '../js/workspace-pages.mjs';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const primary = ['overview', 'transactions', 'position', 'planning', 'storage'];
-const routes = [...primary, 'import', 'reconciliation', 'activity-detail'];
+const routes = [...primary, 'import', 'backup', 'workbook', 'recovery', 'reconciliation', 'activity-detail'];
 const sectionOf = page => page === 'account' ? 'position' : page;
 // The statement check for investments and loans belongs to Accounts, not to the Activity views.
 const activityViews = ['transactions'];
@@ -104,7 +104,9 @@ for (const [page, group, title, mode] of [
   ['overview','overview','Home','period'], ['transactions','transactions','Activity','period'],
   ['position','position','Accounts','date'],
   ['reconciliation','position','Statement check','period'],
-  ['import','overview','Import',null], ['storage','storage','More',null]
+  ['import','overview','Import',null], ['storage','storage','This workspace',null],
+  ['backup','storage','Backup',null], ['workbook','storage','Workbook history',null],
+  ['recovery','storage','Recovery and diagnostics',null]
 ]) {
   test(`deep link and navigation: ${page}`, () => {
     const f = fixture('#' + page);
@@ -113,7 +115,7 @@ for (const [page, group, title, mode] of [
     assert.equal(f.document.title, `${title} · Finance Tracker`);
     assert.equal(f.document.activeElement, null, 'initial route must not steal focus');
     assert.equal(f.get('workspace-scope').hidden, true, 'unloaded scope stays hidden');
-    assert.equal(f.get('no-ledger-notice').hidden, ['overview', 'storage'].includes(page));
+    assert.equal(f.get('no-ledger-notice').hidden, ['overview', 'storage', 'recovery'].includes(page));
     f.router.setLoaded(true);
     assert.equal(f.get('workspace-scope').hidden, !mode);
     assert.equal(f.get('no-ledger-notice').hidden, true);

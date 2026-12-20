@@ -18,7 +18,10 @@ const pages = {
   // the same section, so this route only changes which column is visible.
   account: {title:'Accounts', description:'One account: dated balances, coverage and evidence.', group:'position', date:true, section:'position'},
   planning: {title:'Planning', description:'Monthly budgets and a three-month cash projection.', group:'planning'},
-  storage: {title:'More', description:'Import files, save, back up and recover your data.', group:'storage'},
+  storage: {title:'This workspace', description:'Save, undo, reopen or close the open folder.', group:'storage'},
+  backup: {title:'Backup', description:'Download a verified local backup of the last saved copy.', group:'storage'},
+  workbook: {title:'Workbook history', description:'Import or review monthly summaries from the old workbook.', group:'storage'},
+  recovery: {title:'Recovery and diagnostics', description:'Recover interrupted saves and inspect local problem reports.', group:'storage'},
   migration: {title:'History migration', description:'Move the old workbook’s monthly history in, one year at a time.', group:'storage'}
 };
 const primary = ['overview', 'transactions', 'position', 'planning', 'storage'];
@@ -38,7 +41,7 @@ export function createWorkspacePages({document, window, onNavigate = () => {}, o
     const info = pages[current];
     $('workspace-scope').hidden = !loaded || (!info.period && !info.date);
     $('month-scope').hidden = !loaded || !info.period;
-    $('no-ledger-notice').hidden = loaded || current === 'overview' || current === 'storage';
+    $('no-ledger-notice').hidden = loaded || current === 'overview' || current === 'storage' || current === 'recovery';
   }
   function apply(requested, {focus = true} = {}) {
     if (requested === 'main-content') { $('main-content').focus(); return; }

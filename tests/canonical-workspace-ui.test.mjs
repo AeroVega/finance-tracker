@@ -1569,10 +1569,10 @@ async function selectHistoryFile(h, file) {
 
 test('Storage history preview shows gaps and conflicts, then stages locally and independently reopens saved data', async () => {
   const h = await workspacePage();
-  await h.navigate('#storage');
+  await h.navigate('#workbook');
   assert.equal(h.get('historical-summary-stage').disabled,true);
   await h.click('open-ledger');
-  await h.navigate('#storage');
+  await h.navigate('#workbook');
   const file = inventedHistory('<img src="invalid">');
   file.records.push({...inventedHistory('Other invented source.xlsx','20.00').records[0]});
   await selectHistoryFile(h,historyTestFile(file));
@@ -1615,7 +1615,7 @@ test('Storage history preview shows gaps and conflicts, then stages locally and 
 test('Home shows workbook spending its categories do not cover as a hatched Not broken down row', async () => {
   const h = await workspacePage();
   await h.click('open-ledger');
-  await h.navigate('#storage');
+  await h.navigate('#workbook');
   const file = inventedHistory('Invented workbook.xlsx', '900.00');
   // The fixture imports cover 2025. An import that overlaps a workbook month replaces it (history-migration.test.mjs).
   file.records[0].month = '2024-12'; file.expectedMonthRange = {start:'2024-12', end:'2024-12'};
@@ -1646,7 +1646,7 @@ test('Home shows workbook spending its categories do not cover as a hatched Not 
 test('late historical file reads cannot overwrite a newer selection or resurrect discarded preview after navigation', async () => {
   const h = await workspacePage();
   await h.click('open-ledger');
-  await h.navigate('#storage');
+  await h.navigate('#workbook');
   const first = deferred();
   await selectHistoryFile(h,historyTestFile(inventedHistory('Old file.xlsx'),first));
   const stale = h.click('historical-summary-preview');
@@ -1660,7 +1660,7 @@ test('late historical file reads cannot overwrite a newer selection or resurrect
   const pending = h.click('historical-summary-preview');
   await h.navigate('#overview');
   next.resolve(); await pending;
-  await h.navigate('#storage');
+  await h.navigate('#workbook');
   assert.equal(h.get('historical-summary-file').value,'');
   assert.equal(h.get('historical-summary-stage').disabled,true);
   assert.doesNotMatch(text(h.get('historical-summary-workflow')),/(New|Removed) file.xlsx/);
@@ -1674,7 +1674,7 @@ test('Storage reconciliation switches only cash-flow source, preserves net worth
   setupSession.correct({activityId:ledger.activities[0].activityId,type:'classification',activityKind:'spending',rationale:'Invented source reviewed'});
   const h = await workspacePage({ledger:setupSession.ledger});
   await h.click('open-ledger');
-  await h.navigate('#storage');
+  await h.navigate('#workbook');
   const file = inventedHistory();
   file.expectedMonthRange = {start:'2026-01',end:'2026-01'};
   file.records[0].month = '2026-01';
@@ -1703,7 +1703,7 @@ test('Storage reconciliation switches only cash-flow source, preserves net worth
   await h.navigate('#overview');
   gate.resolve(); await staleReconciliation;
   assert.equal(h.modelSession.ledger.historicalReconciliations.length,0);
-  await h.navigate('#storage');
+  await h.navigate('#workbook');
   await h.until(() => /Historical workbook summary/.test(text(h.get('historical-month-view'))));
   h.state.historyReconciliationGate = null;
   for (const [field, value] of [['reason','All in-scope source records checked'],['evidence','Invented January records']]) {
@@ -1733,7 +1733,7 @@ for (const saveAction of ['save-ledger','backup-save-first']) test(saveAction + 
   setupSession.preview(ledger);
   setupSession.correct({activityId:ledger.activities[0].activityId,type:'classification',activityKind:'spending',rationale:'Reviewed invented purchase'});
   const h = await workspacePage({ledger:setupSession.ledger});
-  await h.click('open-ledger'); await h.navigate('#storage');
+  await h.click('open-ledger'); await h.navigate('#workbook');
   const first = inventedHistory();
   first.expectedMonthRange = {start:'2026-01',end:'2026-01'};
   first.records[0].month = '2026-01';
@@ -1789,7 +1789,7 @@ for (const saveAction of ['save-ledger','backup-save-first']) test(saveAction + 
 
 test('a file read pending during an equivalent verified save refreshes against the new ledger',async () => {
   const h = await workspacePage();
-  await h.click('open-ledger'); await h.navigate('#storage');
+  await h.click('open-ledger'); await h.navigate('#workbook');
   await selectHistoryFile(h,historyTestFile(inventedHistory()));
   await h.click('historical-summary-preview');
   await chooseHistoricalReview(h,0,'First batch reviewed');

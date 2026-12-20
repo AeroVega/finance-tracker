@@ -25,7 +25,7 @@ const requestedJourney = typeof args.journey === 'string' ? args.journey : null;
 
 const viewport = mobile ? { width: 390, height: 844, hasTouch: true } : { width: 1280, height: 840, hasTouch: false };
 
-async function openMoreSection(page, drawerLinkSelector, detailsSelector = null) {
+async function openMoreSection(page, drawerLinkSelector, pageSelector = null) {
 	await page.click('#nav-storage');
 	await page.waitFor(() => {
 		const drawer = document.getElementById('more-drawer');
@@ -33,11 +33,11 @@ async function openMoreSection(page, drawerLinkSelector, detailsSelector = null)
 	});
 	await page.click(drawerLinkSelector);
 	await page.waitFor(() => !document.getElementById('more-drawer')?.open && !document.body.dataset.drawer);
-	if (detailsSelector) {
+	if (pageSelector) {
 		await page.waitFor(sel => {
 			const el = document.querySelector(sel);
-			return Boolean(el?.open && (!el.getAnimations || el.getAnimations().length === 0));
-		}, detailsSelector);
+			return Boolean(el && !el.hidden);
+		}, pageSelector);
 	}
 }
 
@@ -211,7 +211,7 @@ const journeys = {
 			await page.route(/^https:\/\/.*/, route => route.abort());
 			await openSeededFolder(page, server);
 
-			await openMoreSection(page, '#drawer-backup', '#backup-tools');
+			await openMoreSection(page, '#drawer-backup', '#backup');
 			await page.click('#backup-encrypt');
 			await page.fill('#backup-password', 'invented-passphrase-123');
 			await page.fill('#backup-password-confirm', 'invented-passphrase-123');
@@ -296,7 +296,7 @@ const journeys = {
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ action: 'revoke', value: false }),
 			});
-			await openMoreSection(page, '#drawer-recovery', '#recovery-tools');
+			await openMoreSection(page, '#drawer-recovery', '#recovery');
 			await page.waitFor(() => !document.getElementById('verify-save-outcome')?.disabled);
 			await page.click('#verify-save-outcome');
 			await page.waitFor(() => document.getElementById('draft-bar')?.hidden === true && document.querySelector('#data-mode')?.dataset.mode === 'saved');
