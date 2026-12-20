@@ -312,7 +312,10 @@ export function mountHistoricalMonthlySummaryWorkflow({
       historyStatus.textContent = viewRows.length ? viewRows.length + ' reviewed months in this ledger. The workspace can include unsaved changes.' : 'No accepted historical summaries in this ledger.';
       renderMonth();
     }).catch(() => {
-      if (isCurrent()) historyStatus.textContent = 'Historical months could not be shown.';
+      if (isCurrent()) {
+        ledger = null;
+        historyStatus.textContent = 'Historical months could not be shown.';
+      }
     }).finally(() => {
       if (historyRequest === request) historyRequest = null;
     });

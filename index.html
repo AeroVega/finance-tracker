@@ -191,7 +191,6 @@
                 <a href="#review"><span>Review what needs a decision</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
                 <a href="#quality" id="home-quality-link"><span id="home-quality-link-text">Data quality</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
                 <a href="#position"><span>Check balances against your bank</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
-                <a href="#position"><span>Accounts and balances</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
                 <a href="#migration" id="home-migration-link" hidden><span>Migrate your old workbook</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
               </div>
             </section>
@@ -245,7 +244,7 @@
         <section class="provider-import-panel" aria-label="CSV import">
           <div id="provider-import-workflow"></div>
         </section>
-        <p class="page-note">Importing never creates accounts or saves by itself. After importing, check <a href="#review">Needs review</a> in Activity for flagged rows, then choose Save.</p>
+        <p class="page-note">Importing never creates accounts or saves by itself. After importing, check <a href="#review">Needs review</a> in Activity for flagged rows, then choose Save changes.</p>
       </section>
 
       <section class="workspace-page" id="transactions" hidden aria-labelledby="transactions-heading">
@@ -323,7 +322,7 @@
             <p id="reconcile-anchor-help">Select an account and activity month to choose balance evidence.</p>
             <label for="reconcile-opening">Opening balance evidence<select id="reconcile-opening" aria-describedby="reconcile-anchor-help" disabled></select></label>
             <label for="reconcile-closing">Closing balance evidence<select id="reconcile-closing" aria-describedby="reconcile-anchor-help" disabled></select></label>
-            <label for="reconcile-source">Reconciliation evidence reference<input type="text" id="reconcile-source" maxlength="300" disabled></label>
+            <label for="reconcile-source">Reconciliation evidence reference<input type="text" id="reconcile-source" maxlength="300" autocomplete="off" disabled></label>
             <div id="statement-components-panel" class="position-editor-rows" hidden>
               <p id="statement-coverage-period">Select an activity month above.</p>
               <label class="checkbox-field" for="statement-full-month"><input id="statement-full-month" type="checkbox" disabled><span>I have a complete statement covering this entire selected month for this account.</span></label>
@@ -331,7 +330,7 @@
               <div id="component-rows"></div>
               <button id="add-component" type="button" class="secondary-button" disabled>Add statement component</button>
             </div>
-            <button id="stage-reconciliation" type="button" class="secondary-button" disabled>Record statement check</button>
+            <button id="stage-reconciliation" type="submit" class="secondary-button" disabled>Record statement check</button>
             <p id="reconciliation-form-status" class="status-message" tabindex="-1"></p>
           </form>
       </section>
@@ -344,7 +343,7 @@
           <label for="category-add-name">Name<input id="category-add-name" type="text" autocomplete="off" maxlength="60" disabled></label>
           <label for="category-add-direction">List<select id="category-add-direction" disabled><option value="spending">Spending</option><option value="income">Income</option></select></label>
           <label for="category-add-parent">Inside<select id="category-add-parent" disabled></select></label>
-          <button id="category-add" class="primary-button" type="button" disabled>Add category</button>
+          <button id="category-add" class="primary-button" type="submit" disabled>Add category</button>
           <p id="category-form-status" class="status-message" tabindex="-1"></p>
         </form>
         <div class="category-find"><label for="category-search">Search categories<input id="category-search" type="search" autocomplete="off" placeholder="Name, list, color, or rule text"></label><p id="category-search-count" class="field-help" role="status" aria-live="polite"></p></div>
@@ -365,6 +364,7 @@
           <label for="rules-type-filter">Type<select id="rules-type-filter"><option value="">All types</option></select></label>
           <label for="rules-account-filter">Account<select id="rules-account-filter"><option value="">All accounts</option></select></label>
           <label for="rules-status-filter">Status<select id="rules-status-filter"><option value="">All statuses</option></select></label>
+          <button id="rules-clear-filters" class="text-button" type="button" hidden>Clear filters</button>
         </div>
         <p id="rule-form-status" class="status-message" tabindex="-1"></p>
         <form id="rule-editor" class="rule-editor" novalidate hidden>
@@ -376,7 +376,7 @@
           <fieldset class="rule-amount"><legend>Amount</legend><label for="rule-amount-comparison">Compare<select id="rule-amount-comparison"><option value="">Any amount</option><option value="exactly">Exactly</option><option value="more-than">More than</option><option value="less-than">Less than</option><option value="between">Between</option></select></label><label id="rule-amount-field" for="rule-amount" hidden><span id="rule-amount-label">Amount</span><input id="rule-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="25.00"></label><label id="rule-amount-max-field" for="rule-amount-max" hidden>To<input id="rule-amount-max" type="text" inputmode="decimal" autocomplete="off" placeholder="100.00"></label><label id="rule-amount-currency-field" for="rule-amount-currency" hidden>Currency<select id="rule-amount-currency"></select></label><span class="field-help">The size of the amount, money in or out. Between includes both amounts. Only transactions in this currency match; nothing is converted.</span></fieldset>
           <label id="rule-category-field" for="rule-category">Category<select id="rule-category"></select></label>
           <p id="rule-editor-matches" class="field-help" aria-live="polite"></p>
-          <div class="category-actions"><button id="rule-save" class="primary-button" type="button" disabled>Save rule</button><button id="rule-cancel" class="text-button" type="button">Cancel</button></div>
+          <div class="category-actions"><button id="rule-save" class="primary-button" type="submit" disabled>Save rule</button><button id="rule-cancel" class="text-button" type="button">Cancel</button></div>
         </form>
         <section id="rule-preview" class="rule-preview" hidden aria-labelledby="rule-preview-title">
           <h3 id="rule-preview-title" tabindex="-1"></h3>
@@ -439,10 +439,10 @@
             <label id="posting-status-field" for="posting-status" hidden>Confirmed posting status<select id="posting-status" aria-describedby="posting-status-help"><option value="unknown">Unknown</option><option value="pending">Pending</option><option value="posted">Posted</option></select><span id="posting-status-help" class="field-help">Confirm from evidence, not just to clear the review list. Posted activities can enter totals; pending and unknown activities stay excluded.</span></label>
             <label id="posting-date-field" for="posting-date" hidden>Confirmed posting date<input id="posting-date" type="date" aria-describedby="posting-date-help"><span id="posting-date-help" class="field-help">Required for Posted. Original source dates stay unchanged. Refunds use this posting date.</span></label>
             <label for="correction-rationale">Why are you changing it?<textarea id="correction-rationale" rows="3" placeholder="A short explanation for the audit history" aria-describedby="rationale-help" required></textarea><span id="rationale-help" class="field-help">Filled in from your change. Edit it to add your own reason.</span></label>
-            <button id="stage-correction" class="primary-button" type="button" disabled>Apply correction</button>
-            <p class="field-help correction-note">Nothing is saved until you choose Save. Your changes stay in this tab until then.</p>
+            <button id="stage-correction" class="primary-button" type="submit" disabled>Apply correction</button>
+            <p class="field-help correction-note">Nothing is saved until you choose Save changes. Your changes stay in this tab until then.</p>
           </form>
-          <div class="detail-evidence"><section aria-labelledby="source-heading"><h3 id="source-heading">Original source</h3><div id="detail-source" class="detail-source"></div></section><section aria-labelledby="history-heading"><h3 id="history-heading">Correction history</h3><div id="detail-history" class="detail-history"></div></section><section id="transfer-link-panel" aria-labelledby="transfer-link-heading" hidden><h3 id="transfer-link-heading">Transfer path</h3><p id="transfer-link-status" class="field-help">Link the outgoing and incoming sides of the same transfer.</p><label for="transfer-counterparty">Matching incoming activity<select id="transfer-counterparty"></select></label><label for="transfer-link-rationale">Why are these the same transfer?<input id="transfer-link-rationale" type="text" maxlength="300" placeholder="e.g. Matching bank transfer reference"></label><button id="link-transfer" class="secondary-button" type="button" disabled>Link transfer activities</button></section></div>
+          <div class="detail-evidence"><section aria-labelledby="source-heading"><h3 id="source-heading">Original source</h3><div id="detail-source" class="detail-source"></div></section><section aria-labelledby="history-heading"><h3 id="history-heading">Correction history</h3><div id="detail-history" class="detail-history"></div></section><section id="transfer-link-panel" aria-labelledby="transfer-link-heading" hidden><h3 id="transfer-link-heading">Transfer path</h3><p id="transfer-link-status" class="field-help">Link the outgoing and incoming sides of the same transfer.</p><label for="transfer-counterparty">Matching incoming activity<select id="transfer-counterparty"></select></label><label for="transfer-link-rationale">Why are these the same transfer?<input id="transfer-link-rationale" type="text" maxlength="300" autocomplete="off" placeholder="e.g. Matching bank transfer reference"></label><button id="link-transfer" class="secondary-button" type="button" disabled>Link transfer activities</button></section></div>
         </div>
       </section>
 
@@ -462,11 +462,11 @@
             <details id="add-account" class="disclosure manage-accounts"><summary>Add an account</summary>
               <form id="account-form" class="position-form">
                 <p>Do not enter account numbers. This adds an account without connecting to an institution. Invented account names only in synthetic copies.</p>
-                <label for="new-account-name">Display name<input id="new-account-name" type="text" maxlength="200" disabled></label>
+                <label for="new-account-name">Display name<input id="new-account-name" type="text" maxlength="200" autocomplete="off" disabled></label>
                 <label for="new-account-institution">Institution<select id="new-account-institution" disabled><option value="wells-fargo">Wells Fargo</option><option value="sofi">SoFi</option><option value="fidelity">Fidelity</option></select></label>
                 <label for="new-account-type">Account type<select id="new-account-type" disabled><option value="checking">Checking</option><option value="savings">Savings</option><option value="credit-card">Credit card</option><option value="brokerage">Personal investments</option><option value="retirement">Retirement</option><option value="mortgage">Mortgage</option><option value="auto-loan">Auto loan</option><option value="other">Other / unknown scope</option></select></label>
-                <label for="new-account-currency">Three-letter currency<input id="new-account-currency" type="text" maxlength="3" placeholder="USD" disabled></label>
-                <button id="stage-account" type="button" class="secondary-button" disabled>Add account</button>
+                <label for="new-account-currency">Three-letter currency<input id="new-account-currency" type="text" maxlength="3" autocomplete="off" placeholder="USD" disabled></label>
+                <button id="stage-account" type="submit" class="secondary-button" disabled>Add account</button>
                 <p id="account-form-status" class="status-message" tabindex="-1"></p>
               </form>
             </details>
@@ -492,10 +492,10 @@
                 <p id="position-help">Use the balance on a statement, or the current balance in your bank’s app. For a credit card or loan, enter the amount you owe. Two different balances on one date ask you to choose one.</p>
                 <label for="balance-account" class="editor-account">Account<select id="balance-account" disabled></select></label>
                 <label for="balance-date">Date<input id="balance-date" type="date" disabled></label>
-                <label for="balance-amount">Balance<input type="text" id="balance-amount" inputmode="decimal" placeholder="100.00" disabled></label>
+                <label for="balance-amount">Balance<input type="text" id="balance-amount" inputmode="decimal" autocomplete="off" placeholder="100.00" disabled></label>
                 <label for="balance-basis">Where it’s from<select id="balance-basis" disabled><option value="statement">A statement</option><option value="manual">The bank’s app or website</option></select></label>
-                <label for="balance-source">Note (optional)<input type="text" id="balance-source" maxlength="300" disabled></label>
-                <button id="stage-balance" type="button" class="primary-button" disabled>Add balance</button>
+                <label for="balance-source">Note (optional)<input type="text" id="balance-source" maxlength="300" autocomplete="off" disabled></label>
+                <button id="stage-balance" type="submit" class="primary-button" disabled>Add balance</button>
                 <p id="position-form-status" class="status-message" tabindex="-1"></p>
               </form>
             </details>
@@ -530,10 +530,10 @@
                   <label for="holdings-account" class="editor-account">Investment account<select id="holdings-account" disabled></select></label>
                   <label for="holdings-date">Holdings effective date<input id="holdings-date" type="date" disabled></label>
                   <label for="holdings-scope">Statement scope<select id="holdings-scope" disabled><option value="partial">Partial holdings</option><option value="complete">Complete holdings</option></select></label>
-                  <label for="holdings-source">Statement evidence reference<input id="holdings-source" type="text" maxlength="300" disabled></label>
+                  <label for="holdings-source">Statement evidence reference<input id="holdings-source" type="text" maxlength="300" autocomplete="off" disabled></label>
                   <div id="holdings-rows" class="position-editor-rows"></div>
                   <button id="add-holding" type="button" class="secondary-button" disabled>Add holding row</button>
-                  <button id="stage-holdings" type="button" class="secondary-button" disabled>Add holdings</button>
+                  <button id="stage-holdings" type="submit" class="secondary-button" disabled>Add holdings</button>
                   <p id="holdings-form-status" class="status-message" tabindex="-1"></p>
                 </form>
               </details>
@@ -541,8 +541,8 @@
                 <form id="closure-form" class="position-form">
                   <p>A closure needs a selected zero balance on the closure date. The account and its history are kept. Later contradictory evidence prevents a complete closure claim.</p>
                   <label for="closure-anchor">Zero-balance evidence<select id="closure-anchor" disabled></select></label>
-                  <label for="closure-source">Closure evidence reference<input type="text" id="closure-source" maxlength="300" disabled></label>
-                  <button id="stage-closure" type="button" class="secondary-button" disabled>Record closure</button>
+                  <label for="closure-source">Closure evidence reference<input type="text" id="closure-source" maxlength="300" autocomplete="off" disabled></label>
+                  <button id="stage-closure" type="submit" class="secondary-button" disabled>Record closure</button>
                   <p id="closure-form-status" class="status-message" tabindex="-1"></p>
                 </form>
               </details>

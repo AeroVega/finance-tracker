@@ -7,7 +7,8 @@ export class AppError extends Error {
    * @param {string} code
    * @param {{ cause?: unknown }} [options]
    */
-  constructor(code, { cause } = {}) {
+  constructor(code, options = {}) {
+    const { cause } = options ?? {};
     if (!getEntry(code)) throw new TypeError('Unregistered application error code');
     super(code, cause === undefined ? undefined : { cause });
     this.name = 'AppError';

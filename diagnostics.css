@@ -5,10 +5,10 @@
   min-width: 0;
   margin-block: 1rem;
   padding: 1rem;
-  border: 1px solid var(--line, #596873);
+  border: 1px solid var(--line, #24342d);
   border-radius: var(--radius, 12px);
-  background: var(--surface, #131d25);
-  color: var(--text, #edf4f7);
+  background: var(--surface, #0e1512);
+  color: var(--text, #edf4f1);
   overflow-wrap: anywhere;
 }
 .app-diagnostics :is(p, label, details) { max-width: 100%; }
@@ -23,10 +23,10 @@
   overflow: auto;
   resize: vertical;
   font: 16px/1.5 ui-monospace, monospace;
-  border: 1px solid var(--line, #596873);
+  border: 1px solid var(--line, #24342d);
   border-radius: 8px;
-  background: var(--page, #0b1116);
-  color: var(--text, #edf4f7);
+  background: var(--page, #060908);
+  color: var(--text, #edf4f1);
   padding: .75rem;
 }
 .app-diagnostics :is(button, summary), .diagnostic-history button {
@@ -39,7 +39,7 @@
 }
 .app-diagnostics button { margin: .5rem .5rem 0 0; }
 .app-diagnostics summary { cursor: pointer; padding-block: .5rem; }
-.app-diagnostics [role="status"] { color: var(--muted, #a5b6c2); }
+.app-diagnostics [role="status"] { color: var(--muted, #9ab0a7); }
 .diagnostic-history { min-width: 0; margin-block: 1rem; }
 .diagnostic-history ol { padding-left: 1.25rem; }
 .diagnostic-history li { overflow-wrap: anywhere; }
@@ -51,6 +51,6 @@
 }
 
 .app-diagnostics .diagnostic-copy {
-  background: var(--accent, #8dd5bd); color: var(--on-accent, #10231d);
+  background: var(--accent, #4be3ac); color: var(--accent-ink, #042117);
   border: 1px solid transparent; font-weight: 650;
 }

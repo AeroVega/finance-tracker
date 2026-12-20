@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Finance Tracker",
   "short_name": "Finance Tracker",
-  "description": "Explore and review your synthetic financial workspace.",
+  "description": "Import bank CSV files on your device, review transactions, and save verified changes to Google Drive.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

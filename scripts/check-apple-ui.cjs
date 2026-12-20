@@ -121,6 +121,15 @@ const inputValue = (page, selector) => page.evaluate(sel => document.querySelect
 			if (large) await page.addStyleTag({ content: 'html {font-size:200%}' });
 			if (safe) await page.addStyleTag({ content: ':root {--safe-top:24px;--safe-right:24px;--safe-bottom:34px;--safe-left:24px}' });
 
+			if (width === 390 && !large) {
+				await page.click('#nav-storage');
+				await page.waitFor(() => document.getElementById('more-drawer')?.open);
+				const activeId = await page.evaluate(() => document.activeElement?.id);
+				assert.equal(activeId, 'drawer-recovery', 'start-screen More drawer must focus its visible recovery row');
+				await page.press('#more-drawer', 'Escape');
+				await page.waitFor(() => !document.getElementById('more-drawer')?.open);
+			}
+
 			await openInventedBackup(page, 'position');
 			assert.equal(await page.evaluate(() => location.hash), '#overview');
 
@@ -174,9 +183,11 @@ const inputValue = (page, selector) => page.evaluate(sel => document.querySelect
 			await page.click('#nav-position');
 			assert.equal(await inputValue(page, '#balance-source'), 'Invented unfinished balance evidence');
 
-			for (const name of ['overview', 'transactions', 'position', 'storage']) {
+			const allPages = ['overview', 'transactions', 'position', 'storage', 'planning', 'import', 'categories', 'rules', 'history', 'transfers', 'migration', 'insights', 'quality', 'reconciliation'];
+			for (const name of allPages) {
 				if (name === 'storage') await openMore(page);
-				else await page.click('#nav-' + name);
+				else if (['overview', 'transactions', 'position', 'planning'].includes(name)) await page.click('#nav-' + name);
+				else await page.evaluate(n => { location.hash = '#' + n; }, name);
 				await page.waitFor(n => !document.getElementById(n).hidden, name);
 				await wait(80);
 				const visibleCount = await page.evaluate(() => [...document.querySelectorAll('.workspace-page')].filter(el => !el.hidden && getComputedStyle(el).display !== 'none').length);

@@ -330,11 +330,13 @@ export function renderBudgetComparisonChart({document, report, money}) {
           class: `chart-bar-spent${item.over ? ' is-over' : ''}${item.spentValue < 0 ? ' is-negative' : ''}`
         }));
         if (item.over) {
+          const rightEdge = spentX + spentW + 6;
+          const fitsRight = rightEdge + 28 <= svgWidth;
           const overLabel = svgEl(document, 'text', {
-            x: Math.min(spentX + spentW + 6, svgWidth - 4),
+            x: fitsRight ? rightEdge : Math.max(spentX + spentW - 4, spentX + 2),
             y: rowY + 35,
             class: 'chart-over-label',
-            'text-anchor': 'start'
+            'text-anchor': fitsRight ? 'start' : 'end'
           });
           overLabel.textContent = 'over';
           group.append(overLabel);

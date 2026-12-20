@@ -533,3 +533,79 @@ test('SVG chart scales and bin edges stay finite and bounded on degenerate or no
   assert.ok(withNonFinite.every(Number.isFinite));
   assert.deepEqual(niceBinEdges([NaN, Infinity]), []);
 });
+
+test('AppError tolerates explicit null options without throwing a TypeError', () => {
+  const err = new AppError('unknown', null);
+  assert.equal(err.code, 'unknown');
+  assert.equal(err.name, 'AppError');
+});
+
+test('boot-diagnostics tracks all app module scripts referenced by index.html', () => {
+  const boot = readFileSync(new URL('../js/boot-diagnostics.js', import.meta.url), 'utf8');
+  for (const script of ['js/build-info.js', 'js/canonical-workspace.mjs', 'js/workspace-chrome.mjs', 'js/workspace-motion.mjs', 'js/more-drawer.mjs']) {
+    assert.ok(boot.includes(`"${script}"`), `boot-diagnostics.js must include ${script}`);
+  }
+});
+
+test('compareDecimal orders high-precision decimals beyond Number precision', async () => {
+  const { compareDecimal } = await import('../js/canonical-workspace-model.mjs');
+  assert.equal(compareDecimal('9007199254740992', '9007199254740993'), -1);
+  assert.equal(compareDecimal('9007199254740993', '9007199254740992'), 1);
+  assert.equal(compareDecimal('100.00000001', '100.00000002'), -1);
+  assert.equal(compareDecimal('-0.00', '0'), 0);
+});
+
+test('Activity search matches category labels and parent facet counts include subcategories', async () => {
+  const { createWorkspaceView } = await import('../js/canonical-workspace-model.mjs');
+  const { categoryCatalog, categoryRecord } = await import('../js/category-catalog.mjs');
+  const recipe = await createSyntheticFinancialYear();
+  let ledger = recipe.ledger;
+  const parentRec = categoryRecord(ledger, { type: 'define', commandId: 'cmd-parent', label: 'Daily Food', direction: 'spending', parentId: null });
+  ledger = {
+    ...ledger,
+    categoryEvents: [
+      ...(ledger.categoryEvents ?? []),
+      { ...parentRec, eventId: '00000000-0000-4000-8000-000000000011', appendOnly: true, recordedAt: '2026-01-01T00:00:00Z' },
+    ],
+  };
+  const childRec = categoryRecord(ledger, { type: 'define', commandId: 'cmd-child', categoryId: 'groceries', label: 'Supermarket Goods', direction: 'spending', parentId: parentRec.categoryId });
+  ledger = {
+    ...ledger,
+    categoryEvents: [
+      ...ledger.categoryEvents,
+      { ...childRec, eventId: '00000000-0000-4000-8000-000000000012', appendOnly: true, recordedAt: '2026-01-01T00:00:01Z' },
+    ],
+  };
+  const categorized = createWorkspaceView(ledger, { categories: ['groceries'] });
+  assert.ok(categorized.filteredCount > 0, 'fixture should have at least one groceries row');
+  assert.equal(categoryCatalog(ledger).label('groceries'), 'Supermarket Goods');
+  const byLabel = createWorkspaceView(ledger, { query: 'supermarket goods' });
+  assert.ok(byLabel.filteredCount >= categorized.filteredCount);
+  const byParent = createWorkspaceView(ledger, { categories: [parentRec.categoryId] });
+  assert.equal(byParent.filteredCount, categorized.filteredCount);
+  const parentFacet = byParent.facets.categories.find(item => item.id === parentRec.categoryId);
+  assert.equal(parentFacet?.count, categorized.filteredCount);
+});
+
+test('describeStagedChanges labels insight dismissals and projection exclusions accurately', async () => {
+  const { describeStagedChanges } = await import('../js/staged-changes.mjs');
+  const before = createLedger({ dataClass: 'synthetic' });
+  const insightAfter = { ...before, planningEvents: [{ eventType: 'insight-dismissal', insightKey: 'k1', fingerprint: 'f1', dismissed: true }] };
+  assert.equal(describeStagedChanges([before], insightAfter)[0].title, 'Updated an insight');
+  const exclAfter = { ...before, planningEvents: [{ eventType: 'projection-exclusion', activityId: 'a1', excluded: true }] };
+  assert.equal(describeStagedChanges([before], exclAfter)[0].title, 'Updated a projection exclusion');
+});
+
+test('theme icon, manifest, and form submit attributes match cleaned contracts', () => {
+  const svg = readFileSync(new URL('../assets/icons/finance-tracker.svg', import.meta.url), 'utf8');
+  assert.ok(svg.includes('#060908') && svg.includes('#4be3ac'));
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
+  assert.equal(manifest.theme_color, '#060908');
+  assert.ok(!/synthetic financial workspace/i.test(manifest.description));
+  assert.match(html, /id="stage-balance"[^>]*type="submit"/);
+  assert.match(html, /id="category-add"[^>]*type="submit"/);
+  assert.match(html, /id="rule-save"[^>]*type="submit"/);
+  const attentionBlock = html.match(/class="home-block home-attention"[\s\S]*?<\/section>/)?.[0] ?? '';
+  const positionLinks = (attentionBlock.match(/href="#position"/g) ?? []).length;
+  assert.equal(positionLinks, 1);
+});

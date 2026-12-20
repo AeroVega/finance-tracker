@@ -82,9 +82,9 @@ export function mountAccountEditors({$, node, window, session, render, refresh, 
   // Evidence staged for another account moves the detail to that account, so the
   // result (including any conflict to resolve) is visible where it was entered.
   action('stage-balance', 'Validating dated balance evidence locally.', async () => {
-    const basis = $('balance-basis').value;
-    selectStagedAccount($('balance-account').value);
-    session.recordPosition({type:'balance-snapshot', accountId:$('balance-account').value, effectiveDate:$('balance-date').value, amountText:$('balance-amount').value.trim(), basis, source:{kind:basis === 'statement' ? 'statement' : 'manual', reference:$('balance-source').value.trim() || (basis === 'statement' ? 'Statement balance' : 'Balance shown by the bank')}});
+    const basis = $('balance-basis').value, accountId = $('balance-account').value;
+    session.recordPosition({type:'balance-snapshot', accountId, effectiveDate:$('balance-date').value, amountText:$('balance-amount').value.trim(), basis, source:{kind:basis === 'statement' ? 'statement' : 'manual', reference:$('balance-source').value.trim() || (basis === 'statement' ? 'Statement balance' : 'Balance shown by the bank')}});
+    selectStagedAccount(accountId);
     // The staged record is now evidence; the form is ready for the next one.
     for (const id of ['balance-date','balance-amount','balance-source']) $(id).value = '';
     $('balance-editor').open = false;
@@ -150,15 +150,16 @@ export function mountAccountEditors({$, node, window, session, render, refresh, 
     $('statement-full-month').checked = false;
     render(); announce('Statement check recorded. Its result shows in the account’s coverage.', 'success');
   });
-  action('stage-account', 'Validating a synthetic account locally.', async () => {
+  action('stage-account', 'Validating the account locally.', async () => {
     session.addAccount({displayName:$('new-account-name').value.trim(), institutionId:$('new-account-institution').value, accountType:$('new-account-type').value, currency:$('new-account-currency').value.trim()});
     $('new-account-name').value = '';
     render(); announce('Account added. Add dated evidence before using it in financial position.', 'success');
   });
   $('account-form').addEventListener('submit', event => event.preventDefault());
   action('stage-holdings', 'Checking dated holdings locally.', async () => {
-    selectStagedAccount($('holdings-account').value);
-    session.recordPosition({type:'holdings-snapshot', accountId:$('holdings-account').value, effectiveDate:$('holdings-date').value, scope:$('holdings-scope').value, source:{kind:'statement',reference:$('holdings-source').value.trim()}, holdings:holdingRows.map(row => ({symbol:row.fields.symbol.value.trim(), assetType:row.fields.assetType.value, quantity:row.fields.quantity.value.trim(), valueText:row.fields.valueText.value.trim()}))});
+    const accountId = $('holdings-account').value;
+    session.recordPosition({type:'holdings-snapshot', accountId, effectiveDate:$('holdings-date').value, scope:$('holdings-scope').value, source:{kind:'statement',reference:$('holdings-source').value.trim()}, holdings:holdingRows.map(row => ({symbol:row.fields.symbol.value.trim(), assetType:row.fields.assetType.value, quantity:row.fields.quantity.value.trim(), valueText:row.fields.valueText.value.trim()}))});
+    selectStagedAccount(accountId);
     for (const id of ['holdings-date','holdings-source']) $(id).value = '';
     holdingRows.length = 0; $('holdings-rows').replaceChildren(); $('holdings-scope').value = 'partial';
     render(); announce('Holdings added. Review completeness, balance discrepancy and any conflicts before saving.', 'success');

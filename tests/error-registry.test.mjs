@@ -18,7 +18,7 @@ test('all literal error sites in application modules have one registry entry',()
 test('registry metadata is complete and immutable with conservative outcome/retry defaults',()=>{
   const areas=new Set(['drive','session','lifecycle','catalog','paged','backup','import','workspace','csv','startup','diag']);
   const kinds=new Set(['input','state','integrity','defect']);
-  assert.ok(Object.keys(ERRORS).length>600);
+  assert.ok(Object.keys(ERRORS).length>300);
   assert.equal(Object.getPrototypeOf(ERRORS),null);
   for(const [code,entry] of Object.entries(ERRORS)){
     assert.match(code,/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);

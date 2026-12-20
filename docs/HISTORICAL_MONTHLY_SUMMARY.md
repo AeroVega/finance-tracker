@@ -10,7 +10,7 @@ The Storage workspace accepts explicitly normalized JSON. It does not inspect Ex
 
 ## Normalized input
 
-The app accepts a plain JSON object containing `format: "finance-tracker-historical-monthly-summaries"`, `version: 1`, `expectedMonthRange`, and `records`. The format/version markers may be omitted for inputs from the earlier normalized validator; an explicitly unsupported value is rejected. The UI accepts files up to 1 MiB; a batch can cover at most 600 months and contain up to 600 records. For programmatic, read-only validation use `validateHistoricalMonthlySummaries` from `scripts/historical-monthly-summary.mjs` or the browser-compatible validator. For app eligibility and conflicts against saved data use `previewHistoricalMonthlySummaries`.
+The app accepts a plain JSON object containing `format: "finance-tracker-historical-monthly-summaries"`, `version: 1`, `expectedMonthRange`, and `records`. The format/version markers may be omitted for inputs from the earlier normalized validator; an explicitly unsupported value is rejected. The UI accepts files up to 1 MiB; a batch can cover at most 600 months and contain up to 600 records. For programmatic, read-only validation use `validateHistoricalMonthlySummaries` from `js/historical-monthly-summary-validation.mjs`. For app eligibility and conflicts against saved data use `previewHistoricalMonthlySummaries`.
 
 ```js
 const result = validateHistoricalMonthlySummaries({

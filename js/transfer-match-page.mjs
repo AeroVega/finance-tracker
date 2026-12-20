@@ -113,7 +113,7 @@ export function mountTransferMatchPage({$, node, session, run, render, announce,
       const {pairs} = matches();
       $('transfer-link-all').disabled = !editable || !pairs.length || previewing;
       $('transfer-link-confirm').disabled = !editable || !pairs.length;
-      $('transfer-link-cancel').disabled = false;
+      $('transfer-link-cancel').disabled = !editable;
       for (const update of controls) update(editable);
     },
     clear() {

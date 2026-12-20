@@ -18,7 +18,8 @@ let motion = null;
 
 if (more && drawer && scrim && main && typeof drawer.show === 'function') {
   /** @returns {HTMLElement[]} */
-  const rows = () => /** @type {HTMLElement[]} */ ([...drawer.querySelectorAll('.drawer-row')]);
+  const rows = () => /** @type {HTMLElement[]} */ ([...drawer.querySelectorAll('.drawer-row')])
+    .filter(row => !row.hidden && (doc.body.dataset.start !== 'true' || row.id === 'drawer-recovery') && getComputedStyle(row).display !== 'none');
   // Copy the session and mode lines the controller already shows, so the drawer
   // says where you are without a second source of truth.
   const sync = () => {

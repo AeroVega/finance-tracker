@@ -75,7 +75,19 @@ export function describeStagedChanges(checkpoints, ledger) {
     const rules = added(before, after, 'ruleEvents');
     if (rules.length) { title ??= rules.length === 1 ? 'Changed a rule' : 'Changed rules'; details.push(...rules.map(event => ruleLine(event, before))); }
     const planning = added(before, after, 'planningEvents');
-    if (planning.length) { title ??= 'Changed budgets'; details.push(plural(planning.length, 'budget record')); }
+    if (planning.length) {
+      const types = new Set(planning.map(event => event.eventType));
+      if (types.size === 1 && types.has('insight-dismissal')) {
+        title ??= planning.length === 1 ? 'Updated an insight' : 'Updated insights';
+        details.push(plural(planning.length, 'insight record'));
+      } else if (types.size === 1 && types.has('projection-exclusion')) {
+        title ??= planning.length === 1 ? 'Updated a projection exclusion' : 'Updated projection exclusions';
+        details.push(plural(planning.length, 'projection exclusion'));
+      } else {
+        title ??= 'Changed budgets';
+        details.push(plural(planning.length, 'budget record'));
+      }
+    }
     const positions = added(before, after, 'positionEvents');
     if (positions.length) {
       title ??= positions.length === 1 ? POSITION_LABELS[positions[0].eventType] ?? 'Changed an account record' : 'Changed account records';

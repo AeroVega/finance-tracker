@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
 import {createWorkspacePersistenceController} from '../js/workspace-persistence-controller.mjs';
-import {createWorkspaceViewReader, getWorkspaceActivity} from '../js/canonical-workspace-model.mjs';
+import {createWorkspaceViewReader, getWorkspaceActivity, compareDecimal} from '../js/canonical-workspace-model.mjs';
 import {createSyntheticFinancialYear} from '../js/synthetic-financial-year.mjs';
 import {googleStartupMessage} from '../js/google-startup-diagnostics.mjs';
 import {recentReports} from '../js/error-reporting.mjs';
@@ -110,7 +110,7 @@ async function workspacePage({ledger = recipe.ledger, overrides = {}} = {}) {
         if (options.pageSize === 4) state.homeReads = (state.homeReads || 0) + 1;
         return reader.view(options);
       }};
-    },getWorkspaceActivity,getEffectiveActivities,exactSignedDecimal,isCalendarDate,buildFinancialPosition,buildAccountMonthCoverage,planCashBalanceBackfill,createSyntheticFinancialPosition,createSyntheticFinancialYear,googleStartupMessage,TypeError,...overrides},
+    },getWorkspaceActivity,compareDecimal,getEffectiveActivities,exactSignedDecimal,isCalendarDate,buildFinancialPosition,buildAccountMonthCoverage,planCashBalanceBackfill,createSyntheticFinancialPosition,createSyntheticFinancialYear,googleStartupMessage,TypeError,...overrides},
   {htmlPath:'index.html',scriptPath:'js/canonical-workspace.mjs',timers});
   browserNavigator = page.navigator;
   return {...page,state,get manifest(){return lifecycle.engine.verifiedManifest;},storage,get lifecycle(){return lifecycle;},modelSession:session,timeouts,flushSearch,

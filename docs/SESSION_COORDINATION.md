@@ -1,6 +1,6 @@
 # Single-active-session coordination
 
-**Status:** PR #21 implementation baseline; synthetic contract tests only. Not production storage authorization.
+**Status:** Implemented and merged (originally introduced in PR #21). Current verification and authorization live in [Current state](CURRENT_STATE.md).
 
 ## Operating rule
 

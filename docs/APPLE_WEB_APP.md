@@ -42,8 +42,7 @@ The script starts a local Node static server automatically unless `FINANCE_UI_UR
 ## Foundation evidence at 2198a61, November 11, 2026
 
 These results describe the initial foundation before the redesign. See
-[project status](PROJECT_STATUS.md) for current validation. Current generated
-icons use the redesigned page background, `#0b1116`.
+[project status](PROJECT_STATUS.md) for current validation. The current app theme uses page background `#060908` (matched in `manifest.webmanifest`, `index.html`, `assets/icons/finance-tracker.svg`, and `scripts/generate-app-icons.mjs`). Regenerate the committed PNGs with `scripts/generate-app-icons.mjs` when updating icon art.
 
 **Verified, Node 24.22.1:** the complete extended suite passed 1,999/1,999 tests,
 with no failures, skips or cancellations, in 335.845 seconds. Syntax checks,
@@ -65,7 +64,7 @@ all PNGs. Image inspection confirms opaque RGB PNGs at 180×180, 192×192 and
 
 **Unverified:** physical iPhone/iPad Safari and Home Screen cold launch,
 status/address-bar sampling, icon selection after reinstall, on-screen keyboard,
-pinch gestures, VoiceOver and iPad window controls. These require the target
+pinch gestures, and iPad window controls. VoiceOver is out of scope per the owner's 2026-11-26 decision in [Current state](CURRENT_STATE.md). These require the target
 devices. After a separately authorized deployment, check the source SHA,
 re-add the Home Screen app, then check portrait/landscape navigation, focused
 editors, enlarged text, selection, zoom and the last control with a staged draft.

@@ -15,63 +15,19 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 - Trusted app file/line/column plus a stamped commit locate source. Function names are omitted. Unminified static modules need no source maps; if bundling/minification is ever adopted, retain source maps before relying on those frames.
 - The literal-code audit reports computed/forwarded calls separately. Zero unknown literal codes is not proof that every dynamic path was exercised.
 
-## Registered codes (719)
+## Registered codes (338)
 
 ### backup / integrity
 
-`archive-canonical-profile-mismatch` · `archive-hash-mismatch` · `archive-identity-mismatch`
-`archive-object-hash-mismatch` · `backup-commit-readback-failed` · `backup-decryption-failed`
-`backup-manifest-readback-failed` · `backup-metadata-mismatch` · `backup-metadata-unavailable`
-`backup-object-not-visible` · `backup-object-readback-failed` · `backup-password-mismatch`
-`backup-password-required` · `backup-quarantined` · `backup-staged-changes`
-`backup-structure-invalid` · `catalog-changed` · `clean-v4-manifest-required` · `commit-hash-mismatch`
-`commit-identity-mismatch` · `concurrent-verification-read` · `copy-mismatch` · `copy-quarantined`
-`copy-readback-mismatch` · `copy-source-hash-mismatch` · `disconnected-history`
-`duplicate-archive-object` · `duplicate-object-identity` · `external-original-retention-not-supported`
-`fresh-destination-required` · `header-byte-limit` · `history-mismatch` · `invalid-backup-config`
-`invalid-backup-copy-id` · `invalid-backup-source` · `invalid-base64` · `invalid-bytes`
-`invalid-catalog-archive` · `invalid-chunk` · `invalid-commit-hash` · `invalid-copy-identity`
-`invalid-count` · `invalid-descriptor` · `invalid-frame-order` · `invalid-header` · `invalid-limits`
-`invalid-logical-path` · `invalid-manifest` · `invalid-object-bytes` · `invalid-object-id`
-`invalid-object-list` · `invalid-original-archive` · `invalid-portable-binding`
-`invalid-portable-commit` · `invalid-read-limit` · `invalid-restore-copy-id` · `invalid-revision`
-`invalid-root` · `invalid-sink` · `invalid-snapshot-reference` · `invalid-source`
-`invalid-source-check` · `invalid-staging-store` · `invalid-storage-binding`
-`invalid-verification-result` · `journal-identity-mismatch` · `lineage-verifier-unavailable`
-`manifest-byte-limit` · `missing-archive-object` · `noncanonical-header` · `not-restorable-backup`
-`object-byte-limit` · `object-hash-mismatch` · `physical-archive-locator` · `published-copy-mismatch`
-`restore-incomplete` · `restore-verification-mismatch` · `same-backup-destination`
-`snapshot-object-set-mismatch` · `source-changed` · `source-changed-during-backup`
-`source-commit-invalid` · `source-evidence-binding-mismatch` · `source-evidence-byte-limit`
-`source-evidence-bytes-changed` · `source-evidence-cycle` · `source-evidence-database-mismatch`
-`source-evidence-format` · `source-evidence-hash-mismatch` · `source-evidence-manifest-mismatch`
-`source-evidence-metadata-mismatch` · `source-evidence-missing-file` · `source-evidence-missing-object`
-`source-evidence-read-only` · `source-evidence-required` · `source-evidence-size-mismatch`
-`source-evidence-unreferenced-file` · `source-evidence-version-changed`
-`source-lock-and-sink-required` · `source-lock-required` · `source-object-hash-mismatch`
-`source-originals-changed` · `source-version-changed` · `staged-object-hash-mismatch`
-`staged-object-id-mismatch` · `staged-object-mismatch` · `storage-binding-mismatch`
-`structural-validation-failed` · `structural-validator-required` · `structural-verification-failed`
-`structural-verifier-required` · `target-lock-required` · `terminal-commitment-mismatch`
-`terminal-count-mismatch` · `trailing-bytes` · `truncated-stream` · `unfinished-history`
-`unguarded-copy-write` · `unsupported-archive` · `unsupported-root-profile`
-`unsupported-root-version` · `unsupported-stream-version` · `verification-closed`
-`verification-plan-unavailable` · `verified-backup-required` · `verified-retry-required`
+`archive-hash-mismatch` · `backup-decryption-failed` · `backup-password-mismatch`
+`backup-password-required` · `backup-staged-changes` · `history-mismatch` · `invalid-backup-source`
+`invalid-base64` · `invalid-bytes` · `invalid-count` · `restore-verification-mismatch`
+`source-changed` · `unsupported-archive` · `verified-backup-required` · `verified-retry-required`
 
 ### catalog / integrity
 
-`ambiguous-transactions` · `catalog-base-mismatch` · `catalog-manifest-required` · `catalog-root-limit`
-`catalog-segment-chain-mismatch` · `catalog-segment-cycle` · `catalog-segment-limit`
-`commit-history-cycle` · `commit-history-mismatch` · `duplicate-catalog-binding`
-`expired-write-receipt-scope` · `immutable-hash-mismatch` · `immutable-metadata-mismatch`
-`immutable-version-mismatch` · `invalid-catalog-root` · `invalid-catalog-segment`
-`invalid-history-cache-limit` · `invalid-logical-commit` · `invalid-metadata-batch`
-`invalid-publication-intent` · `invalid-transaction` · `invalid-write-receipt`
-`journal-commit-mismatch` · `manifest-commit-mismatch` · `manifest-readback-mismatch`
-`missing-history` · `missing-pending-journal` · `missing-staged-commit` · `missing-staged-object`
-`object-location-mismatch` · `pending-aborted-transaction` · `pending-manifest-mismatch`
-`read-only-copy` · `recovery-base-mismatch` · `staged-commit-mismatch` · `synthetic-catalog-required`
-`transaction-already-exists` · `transaction-unresolved`
+`immutable-metadata-mismatch` · `invalid-metadata-batch` · `invalid-transaction`
+`manifest-readback-mismatch` · `object-location-mismatch`
 
 ### csv / input
 
@@ -84,84 +40,36 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 
 ### diag / defect
 
-`broken-chain` · `canonical-identity-mismatch` · `canonical-index-missing` · `canonical-record-missing`
-`canonical-source-required` · `clipboard-unavailable` · `csv-unfinished-quote`
-`csv-unsupported-header` · `deletion-not-confirmed` · `deprecated-canonical-layout`
-`diagnostic-self-test` · `different-export-selected` · `duplicate-record-id` · `empty-folder-required`
-`empty-journal` · `event-after-terminal` · `event-hash-mismatch` · `fixture-unavailable`
-`fresh-genesis-required` · `history-order-change-refused` · `history-removal-refused`
-`history-rewrite-refused` · `import-evidence-rewrite-refused` · `interruption-recipe-unrecognized`
-`invalid-abort` · `invalid-backup-source-locator` · `invalid-canonical-fragments`
-`invalid-canonical-group` · `invalid-canonical-index` · `invalid-canonical-object`
-`invalid-commit-stage` · `invalid-deletion-state` · `invalid-event` · `invalid-event-type`
-`invalid-first-event` · `invalid-id` · `invalid-object-plan` · `invalid-object-stage`
-`invalid-payload` · `invalid-position-statement-coverage` · `invalid-previous-hash`
-`invalid-publication` · `invalid-publication-plan` · `invalid-record-id` · `invalid-retention-adapter`
-`invalid-retention-record` · `invalid-retention-state` · `invalid-source-hash`
-`invalid-synthetic-year-options` · `invalid-terminal-event` · `invalid-timestamp`
-`invalid-transition` · `ledger-identity-mismatch` · `ledger-metadata-rewrite-refused`
-`migration-chunk-format` · `migration-commit-mismatch` · `migration-empty-chunk`
-`migration-evidence-format` · `migration-evidence-hash` · `migration-latest-ledger-mismatch`
-`migration-length-mismatch` · `migration-payload-mismatch` · `migration-snapshot-missing`
-`migration-source-mismatch` · `migration-target-identity-required` · `missing-deletion-failure`
-`missing-import-id` · `missing-restored-locator` · `missing-source-locator` · `module-load-failed`
-`operation-and-release-unconfirmed` · `original-source-required` · `page-interrupted`
-`provider-delete-failed` · `release-required` · `release-stale-session`
-`retained-original-migration-not-supported` · `retained-originals-unsupported`
-`retention-clock-mismatch` · `retention-not-expired` · `retry-history-rewrite-refused`
-`session-claim-failed` · `source-evidence-rewrite-refused` · `source-graph-mismatch`
-`unexpected-error` · `unindexed-canonical-record` · `unknown` · `unknown-fixture`
-`unrecognized-seed-copy` · `unsupported-canonical-layout` · `unsupported-derived-projection`
-`unsupported-folder-format` · `unsupported-layout` · `unsupported-object` · `unsupported-value`
-`utf8-string-required`
+`clipboard-unavailable` · `diagnostic-self-test` · `empty-folder-required`
+`history-order-change-refused` · `history-removal-refused` · `history-rewrite-refused`
+`import-evidence-rewrite-refused` · `invalid-synthetic-year-options` · `ledger-identity-mismatch`
+`ledger-metadata-rewrite-refused` · `module-load-failed` · `retry-history-rewrite-refused`
+`source-evidence-rewrite-refused` · `unexpected-error` · `unknown` · `unsupported-canonical-layout`
+`unsupported-object` · `unsupported-value` · `utf8-string-required`
 
 ### diag / input
 
-`account-mapping-required` · `account-name-required` · `coverage-confirmation-required`
-`coverage-dates-required` · `coverage-order-invalid` · `currency-required`
-`distinct-account-required` · `evidence-required` · `match-target-required`
-`review-rationale-required`
+`account-mapping-required` · `coverage-confirmation-required` · `coverage-dates-required`
+`coverage-order-invalid` · `distinct-account-required`
 
 ### diag / state
 
 `authorization-cancelled` · `authorization-failed` · `authorization-popup-blocked`
-`existing-copy-required` · `folder-unavailable` · `picker-cancelled` · `preview-required`
-`selection-cancelled`
+`existing-copy-required` · `folder-unavailable` · `picker-cancelled`
 
 ### drive / defect
 
-`adapter-contract` · `adapter-precondition-failed` · `invalid-adapter-config` · `invalid-engine-config`
+`invalid-adapter-config` · `invalid-engine-config`
 
 ### drive / integrity
 
-`ambiguous-original-import-index` · `ambiguous-pending-original` · `authorization-changed`
-`body-mismatch` · `candidate-mismatch` · `commit-record-metadata-mismatch`
-`commit-verification-failed` · `content-hash-mismatch` · `content-mismatch` · `delete-not-accepted`
-`drive-network-error` · `drive-request-failed` · `drive-response-interrupted`
-`drive-response-too-large` · `drive-stream-unavailable` · `duplicate-original-locator`
-`existing-object` · `existing-original-imports` · `expired-original-content` · `http-error`
-`immutable-readback-mismatch` · `incomplete-folder-enumeration` · `incomplete-metadata-batch`
-`incomplete-search` · `incomplete-snapshot` · `intent-mismatch` · `invalid-content`
-`invalid-drive-response` · `invalid-filter` · `invalid-generated-id` · `invalid-immutable-query`
-`invalid-json-object` · `invalid-lineage` · `invalid-next-manifest` · `invalid-original-import`
-`invalid-original-import-index` · `invalid-original-omission` · `invalid-original-retention-intent`
-`invalid-recovery-identity` · `invalid-response-limits` · `invalid-role` · `invalid-sequence`
-`invalid-state` · `invalid-verifier` · `invalid-version` · `invalid-visibility-retry-config`
-`manifest-commit-pointer-mismatch` · `manifest-metadata-mismatch` · `manifest-version-mismatch`
-`metadata-limit` · `missing-commit-file-id` · `missing-file-id` · `missing-folder-name`
-`missing-original-retention` · `missing-token` · `mutation-in-flight` · `not-retained-original`
-`original-hash-mismatch` · `original-import-binding-mismatch` · `original-index-conflict`
-`original-index-unverified` · `pagination-loop` · `parent-mismatch` · `pending-base`
-`pending-incomplete` · `pending-mismatch` · `permission-denied` · `physical-id-in-use`
-`preparation-mismatch` · `race-folder-mismatch` · `readback-mismatch` · `receipt-mismatch`
-`recovery-base-changed` · `recovery-manifest-builder-required` · `recovery-manifest-mismatch`
-`recovery-needs-intervention` · `recovery-publication-unverified` · `retention-intent-conflict`
-`retention-intent-hash-mismatch` · `retry-not-conflict` · `snapshot-object-metadata-mismatch`
-`snapshot-object-verification-failed` · `source-evidence-verifier-required`
-`staged-object-metadata-mismatch` · `staged-object-verification-failed`
-`unfinished-verification-read` · `unsafe-name` · `unsafe-race-target` · `unsupported-binding`
-`unsupported-intent` · `unsupported-source-evidence` · `verification-metadata-changed`
-`verification-read-limit` · `verified-baseline-required` · `visibility-timeout`
+`content-hash-mismatch` · `drive-network-error` · `drive-request-failed` · `drive-response-interrupted`
+`drive-response-too-large` · `drive-stream-unavailable` · `http-error` · `immutable-readback-mismatch`
+`incomplete-folder-enumeration` · `incomplete-metadata-batch` · `incomplete-search` · `invalid-content`
+`invalid-drive-response` · `invalid-filter` · `invalid-generated-id` · `invalid-json-object`
+`invalid-response-limits` · `invalid-visibility-retry-config` · `manifest-metadata-mismatch`
+`manifest-version-mismatch` · `missing-token` · `mutation-in-flight` · `pagination-loop`
+`permission-denied` · `verification-metadata-changed` · `visibility-timeout`
 
 ### import / defect
 
@@ -215,14 +123,12 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 
 ### lifecycle / integrity
 
-`base-conflict` · `catalog-required` · `data-class-mismatch` · `invalid-compressed-data`
-`invalid-config` · `invalid-path` · `manifest-unavailable` · `object-integrity-failure`
-`object-metadata-mismatch` · `object-not-found` · `paged-required` · `private-folder-proof-failed`
-`recovery-required` · `synthetic-folder-required` · `verification-scope-closed`
+`base-conflict` · `data-class-mismatch` · `invalid-compressed-data` · `object-not-found`
+`private-folder-proof-failed` · `recovery-required` · `verification-scope-closed`
 
 ### lifecycle / state
 
-`data-class-not-released` · `storage-not-ready`
+`data-class-not-released`
 
 ### paged / defect
 
@@ -230,35 +136,12 @@ The [registry](../js/error-registry.mjs) owns fixed messages, surface-specific n
 
 ### paged / integrity
 
-`adapter-scope-mismatch` · `ambiguous-manifest` · `byte-limit` · `canonical-commit-mismatch`
-`canonical-derived-mismatch` · `canonical-genesis-mismatch` · `canonical-preparation-mismatch`
-`canonical-profile-mismatch` · `canonical-readback-mismatch` · `child-mismatch` · `count-mismatch`
-`cursor-mismatch` · `cycle` · `cyclic-value` · `duplicate-child` · `duplicate-entry`
-`duplicate-physical-locator` · `entry-limit` · `expected-count-mismatch` · `guard-scope`
-`hash-mismatch` · `index-mismatch` · `invalid-byte-proof` · `invalid-catalog-parent`
-`invalid-command` · `invalid-cursor` · `invalid-data-object-identity` · `invalid-entry`
-`invalid-guard` · `invalid-hash` · `invalid-height` · `invalid-identity` · `invalid-initialization`
-`invalid-input` · `invalid-journal` · `invalid-journal-locator` · `invalid-json` · `invalid-key`
-`invalid-kind` · `invalid-locator-addition` · `invalid-locator-catalog`
-`invalid-locator-catalog-input` · `invalid-locator-entry` · `invalid-locator-identity`
-`invalid-logical-snapshot` · `invalid-logical-snapshot-entry` · `invalid-manifest-metadata`
-`invalid-memory-write` · `invalid-node` · `invalid-number` · `invalid-order` · `invalid-page-limit`
-`invalid-parent` · `invalid-parent-catalog-hash` · `invalid-plan` · `invalid-preparation`
-`invalid-query` · `invalid-range` · `invalid-shape` · `invalid-store` · `invalid-unicode`
-`invalid-value` · `key-byte-limit` · `locator-catalog-generation-mismatch`
-`locator-catalog-identity-mismatch` · `locator-hash-mismatch` · `locator-not-found`
-`locator-replacement-forbidden` · `memory-write-hash-mismatch` · `metadata-mismatch`
-`migration-evidence-required` · `node-byte-limit` · `node-entry-limit` · `noncanonical-json`
-`nonempty-folder` · `operation-in-progress` · `paged-lifecycle-required` · `read-only-store`
-`replacement-forbidden` · `semantic-scope-open` · `unexpected-parent-catalog-hash`
-`unsupported-canonical-profile` · `unsupported-catalog` · `unsupported-commit` · `unsupported-manifest`
-`value-depth-limit` · `verification-plan-changed` · `verification-scope-open`
-`verified-base-required` · `version-mismatch` · `write-hash-mismatch` · `write-readback-mismatch`
+`ambiguous-manifest` · `byte-limit` · `canonical-preparation-mismatch` · `cyclic-value`
+`hash-mismatch` · `invalid-guard` · `invalid-hash` · `invalid-identity` · `invalid-initialization`
+`invalid-input` · `invalid-json` · `invalid-number` · `invalid-plan` · `invalid-shape`
+`invalid-unicode` · `metadata-mismatch` · `node-byte-limit` · `noncanonical-json`
+`operation-in-progress` · `unsupported-canonical-profile` · `verified-base-required`
 `write-unresolved`
-
-### paged / state
-
-`read-only` · `read-only-inspection`
 
 ### session / defect
 

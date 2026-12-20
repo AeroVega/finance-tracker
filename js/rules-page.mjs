@@ -151,15 +151,16 @@ export function mountRulesPage({$, node, document, window, session, run, action,
       drag.target = target;
     };
     const end = () => {
-      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', cancel);
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', cancel); document.removeEventListener('keydown', onEscape);
       const target = drag?.target; drag = null;
       delete li.dataset.dragging;
       for (const row of rows()) delete row.dataset.drop;
       if (target) return moveRule(rule, {[target.place]:target.row.dataset.ruleId});
     };
     const cancel = () => { if (drag) drag.target = null; end(); };
+    const onEscape = keyEvent => { if (keyEvent.key === 'Escape') { keyEvent.preventDefault(); cancel(); } };
     drag.cancel = cancel;
-    document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', cancel);
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', cancel); document.addEventListener('keydown', onEscape);
   }
   /** Open the editor on a saved rule, a prefilled draft, or nothing. */
   function openEditor(rule = null) {
@@ -264,6 +265,11 @@ export function mountRulesPage({$, node, document, window, session, run, action,
   for (const id of ['rule-amount', 'rule-amount-max']) $(id).addEventListener('input', () => { if (draft) updateMatches(); });
   $('rules-search').addEventListener('input', () => api.render());
   for (const id of ['rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).addEventListener('change', () => api.render());
+  $('rules-clear-filters')?.addEventListener('click', () => {
+    for (const id of ['rules-search', 'rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter']) $(id).value = '';
+    api.render();
+    $('rules-search').focus?.();
+  });
   $('rules-apply-all').addEventListener('click', () => { if (!$('rules-apply-all').disabled) openPreview(null); });
   $('rule-preview-cancel').addEventListener('click', () => { preview = null; render(); });
   action('rule-save', 'Adding the rule.', async () => {
@@ -296,6 +302,8 @@ export function mountRulesPage({$, node, document, window, session, run, action,
       $('rule-list').replaceChildren(...visible.map(rule => ruleItem(rule, rules)));
       $('rule-empty').hidden = rules.length > 0;
       $('rule-filters').hidden = rules.length === 0;
+      const filtersActive = ['rules-search', 'rules-category-filter', 'rules-type-filter', 'rules-account-filter', 'rules-status-filter'].some(id => $(id).value.trim());
+      if ($('rules-clear-filters')) $('rules-clear-filters').hidden = !filtersActive;
       $('rule-filter-empty').hidden = rules.length === 0 || visible.length > 0;
       const total = [...currentTargets().values()].reduce((sum, items) => sum + items.length, 0);
       $('rules-apply-all').textContent = total ? `Apply all rules (${total})` : 'Apply all rules';

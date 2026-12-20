@@ -31,7 +31,7 @@ function addDecimal(a, b) {
   return (n < 0n ? '-' : '') + (s ? digits.slice(0, -s) + '.' + digits.slice(-s) : digits);
 }
 const negateDecimal = value => value.startsWith('-') ? value.slice(1) : '-' + value;
-const compareDecimal = (a, b) => { const d = scaled(addDecimal(a, negateDecimal(b))); return d.n < 0n ? -1 : d.n > 0n ? 1 : 0; };
+export const compareDecimal = (a, b) => { const d = scaled(addDecimal(a, negateDecimal(b))); return d.n < 0n ? -1 : d.n > 0n ? 1 : 0; };
 
 function monthBounds(month) {
   if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !isCalendarDate(`${month}-01`)) fail('invalid-workspace-month');
@@ -226,7 +226,8 @@ function workspaceOptions({accountId = '', month = '', query = '', reviewOnly = 
 }
 const filterKey = ({query, reviewOnly, pendingOnly, types, categories, sort, grouping, dateFrom, dateTo, amount}) => JSON.stringify([query, reviewOnly, pendingOnly, types, categories, sort, grouping, dateFrom, dateTo, amount]);
 
-const searchableText = row => [row.sourceDescription, row.normalizedDescription, row.accountName, row.categoryId,
+const searchableText = (row, catalog) => [row.sourceDescription, row.normalizedDescription, row.accountName, row.categoryId,
+  row.categoryId ? catalog.label(row.categoryId) : null, row.categoryId ? catalog.path(row.categoryId) : null,
   row.activityKind, row.lifecycleStatus, row.sourceAction, row.securitySymbol, row.currency,
   row.effectiveDate, row.postedDate].filter(value => typeof value === 'string').join(' ').toLowerCase();
 
@@ -274,7 +275,7 @@ export function createWorkspaceViewReader(ledger, {monthlyIndex = null} = {}) {
     if (entry) scopes.delete(key);
     else {
       const scope = buildWorkspaceScope(snapshot, null, {accountId, month}, index, prepareScope(accountId));
-      entry = {scope, searchTexts:scope.rows.map(searchableText), filtered:null};
+      entry = {scope, searchTexts:scope.rows.map(row => searchableText(row, catalog)), filtered:null};
     }
     scopes.set(key, entry);
     if (scopes.size > 2) scopes.delete(scopes.keys().next().value);
@@ -437,7 +438,11 @@ function facetWorkspaceRows(scope, searchTexts, selection) {
     if (searching && !searching(row, i)) return;
     total++;
     types.set(row.typeGroup, (types.get(row.typeGroup) ?? 0) + 1);
-    categories.set(categoryKey(row), (categories.get(categoryKey(row)) ?? 0) + 1);
+    const key = categoryKey(row);
+    categories.set(key, (categories.get(key) ?? 0) + 1);
+    if (row.reportedCategoryId && row.reportedCategoryId !== key) {
+      categories.set(row.reportedCategoryId, (categories.get(row.reportedCategoryId) ?? 0) + 1);
+    }
     if (row.needsReview) review++;
     if (row.lifecycleStatus === 'pending') pending++;
   });
@@ -463,7 +468,8 @@ export function createWorkspaceView(ledger, options) {
   const effective = getEffectiveActivities(ledger);
   const selection = workspaceOptions(options);
   const scope = buildWorkspaceScope(ledger, effective, selection);
-  const searchTexts = scope.rows.map(searchableText), rows = filterWorkspaceRows(scope, searchTexts, selection);
+  const catalog = categoryCatalog(ledger);
+  const searchTexts = scope.rows.map(row => searchableText(row, catalog)), rows = filterWorkspaceRows(scope, searchTexts, selection);
   return selectWorkspaceRows(scope, {rows, groups:groupWorkspaceRows(scope, rows, selection), facets:facetWorkspaceRows(scope, searchTexts, selection)}, selection);
 }
 

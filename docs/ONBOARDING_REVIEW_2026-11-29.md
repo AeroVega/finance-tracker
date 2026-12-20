@@ -1,6 +1,6 @@
 # Onboarding review, 2026-11-29
 
-This page records what an experienced web developer sees when they join the project today, and what changed because of it. It is an explanation with opinions. [Next steps](NEXT_STEPS.md) owns the priority queue; this review's items are goal 6 there.
+This page records what an experienced web developer sees when they join the project today, and what changed because of it. It is an explanation with opinions. [Roadmap](ROADMAP.md) and [Next steps](NEXT_STEPS.md) own current priorities.
 
 **Checked against:** `main` at `842c2af`.
 **Method:** read the docs and code, then used the app in WebKit at 390 px and 320 px wide with the invented preview data, and imported `fixtures/wells-fargo.csv`. No live Drive folder, real data, or physical iPhone was used.

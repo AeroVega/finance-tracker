@@ -140,7 +140,7 @@ export function mountImportCoverageSelector({container,observedDates=[],sourceCo
     else if(b.dataset.action==="after-prior"){const previous=model.getState().confirmed;model.setDates({start:model.getState().suggestions.afterPrior});views.start=monthFor(model.getState().start);notifyInvalidation("date-edit",previous);render('[data-field="start"]');}
     else if(b.dataset.action==="confirm"){const r=model.confirm();if(r.status==="confirmed")onConfirm(r);render('[data-action=confirm]');}
   };
-  const change=e=>{const k=e.target.dataset?.field;if(k==="start"||k==="end"){const previous=model.getState().confirmed;model.setDates({[k]:e.target.value});if(isRealIsoDate(e.target.value))views[k]=monthFor(e.target.value);notifyInvalidation("date-edit",previous);render('[data-field="'+k+'"]');}};
+  const change=e=>{const k=e.target.dataset?.field;if(k==="start"||k==="end"){const previous=model.getState().confirmed,active=container.ownerDocument?.activeElement,nextFocus=active&&active!==e.target&&container.contains(active)?active.dataset?.field?"[data-field=\""+active.dataset.field+"\"]":null:'[data-field="'+k+'"]';model.setDates({[k]:e.target.value});if(isRealIsoDate(e.target.value))views[k]=monthFor(e.target.value);notifyInvalidation("date-edit",previous);render(nextFocus);}};
   const keydown=e=>{
     const b=e.target.closest?.(".ics-day[data-date]");if(!b||!container.contains(b))return;
     const weekday=(new Date(b.dataset.date+"T00:00:00Z").getUTCDay()+6)%7;
