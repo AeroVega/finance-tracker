@@ -313,6 +313,7 @@ if (main && typeof MutationObserver === 'function') {
   }).observe(main, {subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'aria-label']});
   window.addEventListener('hashchange', syncNavigationChrome);
   window.addEventListener('popstate', syncNavigationChrome);
+  $('review-only')?.addEventListener('change', syncNavigationChrome);
   watchStatus(); watchBusy(); watchSheet();
   welcomeEntrance();
 }

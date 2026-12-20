@@ -47,6 +47,7 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
     Number(Boolean(dateSearch())) + Number(Boolean(amountSearch()));
   function resetActivityFilters() {
     activityFilters.types.clear(); activityFilters.categories.clear();
+    $('transaction-search').value = '';
     for (const id of RANGE_INPUTS) $(id).value = '';
     $('review-only').checked = false; $('pending-only').checked = false; $('activity-sort').value = 'newest'; $('activity-grouping').value = 'month';
     listLimit = PAGE_ROWS; quickOpen = null; quickDrafts.clear();
@@ -120,7 +121,7 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
     const title = node('p', undefined, 'month-title');
     title.append(node('strong', group?.month ? monthLabel(group.month) : 'Date unknown'), node('span', plural(group?.count ?? 0, 'activity', 'activities'), 'month-count'));
     const totals = node('p', undefined, 'month-totals');
-    const zero = value => /^0+(\.0+)?$/.test(value);
+    const zero = value => /^-?0+(?:\.0+)?$/.test(value);
     if (!group || !group.totals.length) totals.append(node('span', 'No posted totals', 'month-note'));
     // Posted transfers count as neither money in nor out; say so rather than show $0.00 pairs.
     else if (group.totals.every(total => zero(total.income) && zero(total.spending))) totals.append(node('span', 'No income or spending', 'month-note'));
@@ -266,7 +267,9 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
       const key = type.value === 'transfer' ? account.value : '';
       if (candidateFor === key) return;
       candidateFor = key;
+      const prevCandidateId = candidate?.activityId ?? null;
       candidate = key ? transferCandidates(session.ledger, row.activityId, key)[0] ?? null : null;
+      if ((candidate?.activityId ?? null) !== prevCandidateId) link.checked = false;
       if (candidate) linkText.textContent = `Link with ${candidate.sourceDescription} on ${candidate.effectiveDate} (${money(candidate.amountText, candidate.currency)})`;
     };
     // Posting: confirm an unknown status as posted, on a date the source does not give.
@@ -294,7 +297,7 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
     const changesCategory = next => Boolean(next.newCategory) || Boolean(next.categoryId && next.categoryId !== row.categoryId);
     const suggested = () => {
       const parts = [], next = choice();
-      if (type.value !== row.activityKind) parts.push(`classified as ${typeName(type.value)} (was ${typeName(row.activityKind)})`);
+      if (type.value && type.value !== row.activityKind) parts.push(`classified as ${typeName(type.value)} (was ${typeName(row.activityKind)})`);
       if (changesCategory(next)) parts.push(`category set to ${next.newCategory ? 'new category ' + next.text : next.text} (was ${categoryName(row.categoryId)})`);
       if (type.value === 'transfer' && account.value && account.value !== (row.transferAccountId ?? '')) parts.push(`${moneyOut(row) ? 'to' : 'from'} ${accountName(account.value)}`);
       if (linking()) parts.push(`linked with ${candidate.sourceDescription} on ${candidate.effectiveDate}`);
@@ -322,6 +325,7 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
         : needsCategory ? 'A refund without a linked purchase needs a category.' : category.value === NEW_CATEGORY && !next.newCategory ? 'Enter a category name.'
         : type.value === 'transfer' && !account.value ? 'Choose the account on the other side of this transfer.'
         : unknownPosting && posted.checked && !isCalendarDate(postedDate.value) ? 'Enter the posting date.'
+        : !type.value ? 'Open the full view to classify this amount.'
         : !suggested() ? 'Choose a different type or category.'
         : !note.value.trim() ? 'Add a short note for the history.' : '';
       stage.disabled = Boolean(blocked);
@@ -345,8 +349,8 @@ export function mountActivityList({$, node, document, window, setTimeout, clearT
           newCategory:next.newCategory, transferAccountId:type.value === 'transfer' ? account.value || null : null,
           linkActivityId:linking() ? candidate.activityId : null, postedDate:confirming() ? postedDate.value : null, rationale:note.value});
         quickDrafts.delete(row.activityId); quickOpen = null;
+        if (rule.checked) { quickFocus = null; startRuleFrom(row.activityId); return; }
         quickFocus = following ?? 'filter-count';
-        if (rule.checked) { startRuleFrom(row.activityId); return; }
         render();
         announce('Decision applied. Save changes to keep it.', 'success');
       }, null, 'stage-correction');

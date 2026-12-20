@@ -7,7 +7,6 @@ const filters = document.getElementById('activity-filters');
 const elements = /** @type {Array<[Element | null, string]>} */ ([
   [document.querySelector('.primary-nav'), '--navigation-height'],
   [document.getElementById('draft-bar'), '--draft-height'],
-  [document.querySelector('.sidebar'), '--workspace-header-height'],
   // Month headers stick below the sticky Activity filters.
   [filters, '--filters-height']
 ]).filter(/** @returns {pair is [Element, string]} */ pair => Boolean(pair[0]));

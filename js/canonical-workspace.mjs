@@ -3,7 +3,7 @@ import { fail } from './app-error.mjs';
 import {successfulActionSummary} from './success-metrics.mjs';
 import { createWorkspacePages } from './workspace-pages.mjs';
 import { createWorkspacePersistenceController } from './workspace-persistence-controller.mjs';
-import { createWorkspaceViewReader } from './canonical-workspace-model.mjs';
+import { createWorkspaceViewReader, compareDecimal } from './canonical-workspace-model.mjs';
 import { categoryCatalog } from './category-catalog.mjs';
 import { mountRulesPage } from './rules-page.mjs';
 import { mountActivityList } from './activity-list-page.mjs';
@@ -39,6 +39,7 @@ let insightsPage = null, qualityPage = null, insightsKey = null;
 let draftChangesOpen = false, draftChangesFor = null;
 let sourceReviewPage = 0, sourceReviewScope = null;
 const sourceReviewUpdates = [];
+const sourceReviewDrafts = new Map();
 // Accounts selection state. Declared before the router because a #holdings link can
 // arrive during router construction, before anything is open.
 let selectedAccountId = null, selectedCoverageMonth = null, coverageHistory = null, positionReport = null, positionGeneration = 0, paneKey = null;
@@ -345,7 +346,7 @@ function refresh() {
   refreshDiagnosticHistory();
   const lifecycle = persistence.lifecycle;
   const needsRecovery = ['recovery-required', 'stale-session'].includes(lifecycle?.state);
-  if (needsRecovery) $('recovery-tools').open = true;
+  // Highlight the recovery link in the save bar when a save or session needs recovery.
   pages.setLoaded(Boolean(session.ledger));
   const ready = session.ready(), editable = !busy && session.canEdit(), privateClass = isPrivate();
   for (const update of sourceReviewUpdates) update();
@@ -559,11 +560,11 @@ function clearLoadedWorkspace() {
   view = null; viewLedger = null; viewReader = null; homeView = null; positionRender = null;
   renderedPositionDate = null;
   homeButtons.clear();
-  sourceReviewUpdates.length = 0; sourceReviewPage = 0; sourceReviewScope = null;
+  sourceReviewUpdates.length = 0; sourceReviewDrafts.clear(); sourceReviewPage = 0; sourceReviewScope = null;
   positionButtons.length = 0;
   for (const id of ['summary-cards','recent-activities','transaction-rows','review-queue','position-totals','position-accounts','holdings-accounts','detail-source','detail-history','component-rows','holdings-rows','balance-backfill-preview',
     'account-filter','month-filter','transfer-counterparty','balance-account','reconcile-account','reconcile-opening','reconcile-closing','backfill-anchor','closure-anchor','holdings-account']) $(id).replaceChildren();
-  for (const id of ['summary-scope','qualification','attention-count','transaction-count','filter-count','page-status','overview-review-title','review-summary','scope-period-title','scope-position-title','position-scope','position-warning','detail-title','detail-description','detail-amount','transfer-link-status', ...Object.values(formStatuses)]) $(id).textContent = '';
+  for (const id of ['summary-scope','qualification','coverage-summary','attention-count','transaction-count','filter-count','page-status','overview-review-title','review-summary','scope-period-title','scope-position-title','position-scope','position-warning','detail-title','detail-description','detail-amount','transfer-link-status', ...Object.values(formStatuses)]) $(id).textContent = '';
   for (const id of ['transaction-search','account-filter','month-filter','backup-password','backup-password-confirm','restore-password','backup-file','position-date']) $(id).value = '';
   $('sub-history').hidden = true;
   $('transfer-match-open').hidden = true; $('transfer-match-count').textContent = '';
@@ -645,7 +646,7 @@ function render({ reset = false } = {}) {
   safely(() => renderSourceReviews(), 'render-source-reviews');
   // Source rows waiting for match/keep/reject belong with the Needs review list.
   $('review-section').hidden = !$('review-only').checked || (view.review.sourceCount === 0 && reviewCount > 0);
-  if (!reviewCount) {
+  if (!reviewCount && !$('review-queue').children.length) {
     const empty = node('article', undefined, 'review-empty');
     const link = node('a', 'Check balances against your bank →', 'inline-action'); link.href = '#position';
     empty.append(node('h3', 'No decisions waiting'), node('p', 'Nothing is unresolved in this account and period. A balance check shows whether any transaction is missing.'), link);
@@ -686,7 +687,7 @@ function accountHistory(asOf) {
   return coverageHistory;
 }
 function renderPosition() {
-  if (!workspaceScope.positionDate) workspaceScope.positionDate = new Date().toISOString().slice(0, 10);
+  if (!workspaceScope.positionDate) workspaceScope.positionDate = currentDate();
   const scopeKey = [workspaceScope.positionDate, view.scope.accountId, view.scope.month].join('|');
   if (positionRender?.ledger === session.ledger && positionRender.scopeKey === scopeKey) return;
   positionRender = {ledger:session.ledger, scopeKey};
@@ -774,12 +775,13 @@ function selectStagedAccount(accountId) {
 }
 function selectAccount(accountId, {navigate = false} = {}) {
   if (accountId !== selectedAccountId) {
-    if (editors.unfinishedAccountEvidence() && !window.confirm('Switch account and clear the unfinished evidence form? Unsaved changes stay unchanged.')) return;
+    if (editors.unfinishedAccountEvidence() && !window.confirm('Switch account and clear the unfinished evidence form? Unsaved changes stay unchanged.')) return false;
     editors.clearAccountEvidence();
     selectedAccountId = accountId; selectedCoverageMonth = null;
     renderAccountPane();
   }
   if (navigate && narrowAccounts()) pages.openAccount();
+  return true;
 }
 function renderAccountPane() {
   const account = positionReport?.accounts.find(item => item.accountId === selectedAccountId);
@@ -807,7 +809,7 @@ function renderAccountPane() {
   selectedCoverageMonth = cells.some(cell => cell.month === selectedCoverageMonth) ? selectedCoverageMonth : mostUrgentMonth(cells);
   const known = observations.filter(item => item.amountText !== null);
   $('observations-range').textContent = !observations.length ? 'None in 12 months'
-    : `${plural(observations.length, 'date')}${known.length > 1 ? ` · ${money(known.reduce((a, b) => Number(a.amountText) <= Number(b.amountText) ? a : b).amountText, account.currency)} to ${money(known.reduce((a, b) => Number(a.amountText) >= Number(b.amountText) ? a : b).amountText, account.currency)}` : ''}`;
+    : `${plural(observations.length, 'date')}${known.length > 1 ? ` · ${money(known.reduce((a, b) => compareDecimal(a.amountText, b.amountText) <= 0 ? a : b).amountText, account.currency)} to ${money(known.reduce((a, b) => compareDecimal(a.amountText, b.amountText) >= 0 ? a : b).amountText, account.currency)}` : ''}`;
   observationPlot($('account-observations'), observations, {node, months:history.months, money, currency:account.currency, selected:selectedCoverageMonth});
   stripLabels($('observation-months'), history.months, node);
   coverageStrip($('account-coverage'), cells, {node, selected:selectedCoverageMonth, onSelect:month => selectCoverageMonth(month)});
@@ -824,9 +826,11 @@ function renderAccountPane() {
   const investment = INVESTMENT.includes(account.accountType);
   $('account-holdings').hidden = !investment; $('holdings-editor').hidden = !investment;
   if (investment) renderAccountHoldings(account);
-  // Editors act on the selected account.
-  editors.chooseAccount('balance-account', account.accountId);
-  if (investment) editors.chooseAccount('holdings-account', account.accountId);
+  // Editors act on the selected account unless an unfinished form is already open for another account.
+  if (!editors.unfinishedAccountEvidence()) {
+    editors.chooseAccount('balance-account', account.accountId);
+    if (investment) editors.chooseAccount('holdings-account', account.accountId);
+  }
   const zeros = balanceEvents(session.ledger, account.accountId).filter(event => /^0(?:\.0+)?$/.test(event.amountText));
   addOptions($('closure-anchor'), zeros.map(event => [event.eventId, `${event.effectiveDate} · ${event.amountText} · ${event.source.reference}`]), $('closure-anchor').value, zeros.length ? 'Choose zero-balance evidence' : 'No zero balance recorded');
   const records = (session.ledger.positionEvents || []).filter(event => event.accountId === account.accountId);
@@ -906,10 +910,13 @@ function openBalanceEditor(date) {
 }
 // Reconciliation and review stay in Activity; this sets that page's month and account.
 function openMonthInActivity(accountId, month, destination) {
+  const priorMonth = view?.scope.month || '';
   if (!Array.from($('month-filter').children).some(option => option.value === month)) {
     const option = node('option', monthLabel(month)); option.value = month; $('month-filter').append(option);
   }
   $('month-filter').value = month;
+  if (!editors.changeScope('month-filter', priorMonth)) return;
+  workspaceScope.month = month;
   if (destination === 'reconciliation') editors.chooseAccount('reconcile-account', accountId);
   // Review keeps the owner's account scope: it sets the period and the Needs review
   // filter only, so returning to Accounts shows the same accounts as before.
@@ -1002,8 +1009,13 @@ function renderSourceReviews() {
     item.append(node('h3', candidate.sourceDescription || 'Source observation', 'review-title'),
       node('p', `Row ${observation.rowOrdinal} · ${candidate.effectiveDate || 'Unknown date'} · ${label(observation.reasonCode)} · ${observation.resolved ? 'Resolved' : 'Needs review'}`, 'review-meta'),
       evidenceDetails('Inspect retained source evidence', () => ({sourceFields: observation.sourceFields, candidate})));
+    const draft = sourceReviewDrafts.get(observation.observationId) ?? {rationale:'', currency:'', targetId:''};
+    const saveDraft = () => {
+      if (draft.rationale || draft.currency || draft.targetId) sourceReviewDrafts.set(observation.observationId, draft);
+      else sourceReviewDrafts.delete(observation.observationId);
+    };
     const rationaleLabel = node('label', 'Reason for this decision');
-    const rationale = node('textarea'); rationaleLabel.append(rationale); item.append(rationaleLabel);
+    const rationale = node('textarea'); rationale.value = draft.rationale; rationaleLabel.append(rationale); item.append(rationaleLabel);
     const help = node('p', '', 'field-help'); item.append(help);
     const actions = node('div', undefined, 'storage-actions');
     const controls = [];
@@ -1014,7 +1026,7 @@ function renderSourceReviews() {
       button.addEventListener('click', () => {
         if (button.disabled) return;
         return run('Applying the decision.', () => {
-          callback(rationale.value.trim()); render(); refresh();
+          callback(rationale.value.trim()); sourceReviewDrafts.delete(observation.observationId); render(); refresh();
           announce('Decision applied. Save changes to keep it.', 'success');
         });
       });
@@ -1028,27 +1040,27 @@ function renderSourceReviews() {
     } else {
       const valid = candidate.valid !== false && isCalendarDate(candidate.effectiveDate);
       const missingCurrency = candidate.errorCode === 'missing-currency' && ['missing-currency','review-decision-reversed'].includes(observation.reasonCode);
-      const currency = node('input'); currency.type = 'text'; currency.maxLength = 3;
+      const currency = node('input'); currency.type = 'text'; currency.maxLength = 3; currency.value = draft.currency;
       if (missingCurrency) {
         const currencyLabel = node('label', 'Confirmed currency from source evidence (three-letter code)');
         currencyLabel.append(currency); item.append(currencyLabel);
-        currency.addEventListener('input', () => controls.forEach(update => update()));
+        currency.addEventListener('input', () => { draft.currency = currency.value; saveDraft(); controls.forEach(update => update()); });
         sourceReviewUpdates.push(() => {currency.disabled = busy || !session.canEdit();});
       }
       const targetLabel = node('label', 'Existing activity to match (same account and currency)');
       const target = node('select'); addOptions(target, effective.filter(a => a.active && a.accountId === observation.accountId && a.currency === candidate.currency)
-        .map(a => [a.activityId, `${a.effectiveDate || 'Unknown date'} · ${a.sourceDescription} · ${exactSignedDecimal(a) ?? 'Unknown amount'}`]), '', 'Choose a matching activity');
+        .map(a => [a.activityId, `${a.effectiveDate || 'Unknown date'} · ${a.sourceDescription} · ${exactSignedDecimal(a) ?? 'Unknown amount'}`]), draft.targetId, 'Choose a matching activity');
       targetLabel.append(target); item.append(targetLabel);
       act('Keep as a separate activity', reason => session.reviewSource({observationId: observation.observationId, action:'keep-separate', rationale:reason, currency:missingCurrency ? currency.value.trim() : null}), () => valid || (missingCurrency && /^[A-Z]{3}$/.test(currency.value.trim()) && isCalendarDate(candidate.effectiveDate)));
       act('Match selected activity', reason => session.reviewSource({observationId:observation.observationId, action:'match', activityId:target.value, rationale:reason}), () => valid && Boolean(target.value));
       act('Reject source row', reason => session.reviewSource({observationId:observation.observationId, action:'reject', rationale:reason}));
-      target.addEventListener('change', () => controls.forEach(update => update()));
+      target.addEventListener('change', () => { draft.targetId = target.value; saveDraft(); controls.forEach(update => update()); });
       sourceReviewUpdates.push(() => {target.disabled = busy || !session.canEdit();});
       help.textContent = missingCurrency ? 'Inspect source evidence, enter its explicit currency and a reason before keeping this row. No currency is inferred.' : valid ? 'Enter a reason. Matching also requires a target; incompatible amounts are rejected without changing the draft.' : 'Malformed rows cannot be accepted or matched. Inspect the retained evidence, then explicitly reject the row with a reason or import a corrected export.';
     }
     const decisionHelp = help.textContent;
     sourceReviewUpdates.push(() => { help.textContent = busy ? 'Wait for the current operation to finish.' : !session.canEdit() ? 'Reopen or recover an editable session before making a decision. ' + decisionHelp : decisionHelp; });
-    rationale.addEventListener('input', () => controls.forEach(update => update()));
+    rationale.addEventListener('input', () => { draft.rationale = rationale.value; saveDraft(); controls.forEach(update => update()); });
     sourceReviewUpdates.push(() => {rationale.disabled = busy || !session.canEdit();});
     item.append(actions); $('review-queue').append(item);
   }
@@ -1132,7 +1144,7 @@ action('stage-backup','Checking the local backup. No folder is selected or writt
 action('restore-backup','Restoring the validated preview to a new empty folder and verifying it. Keep this tab open.',async()=>{
   if (!detail.confirmDiscard()) return;
   await persistence.restoreBackupToNewCopy();render({reset:true});
-  announce('Backup restored to a new synthetic copy and independently verified. The original folder was not changed.','success');return true;
+  announce(`Backup restored to a new ${isPrivate() ? 'private' : 'synthetic'} copy and independently verified. The original folder was not changed.`, 'success'); return true;
 });
 action('verify-save-outcome','Checking what reached Drive. Your draft stays in this tab.',async()=>{
   await persistence.resolveUncertainSave();render();
@@ -1179,8 +1191,7 @@ $('draft-status-link').addEventListener('click', event => {
     event.preventDefault?.(); draftChangesOpen = !draftChangesOpen; draftChangesFor = null; refreshDraftChanges(); return;
   }
   if (!['unverified', 'recovery'].includes($('draft-bar').dataset.state)) return;
-  event.preventDefault?.(); pages.go('storage'); $('recovery-tools').open = true;
-  $('recovery-tools').scrollIntoView?.({block:'start'});
+  event.preventDefault?.(); pages.go('recovery');
   if (!$('verify-save-outcome').disabled) $('verify-save-outcome').focus();
 });
 action('release-ledger', 'Closing this folder in this tab.', async () => {
@@ -1191,7 +1202,7 @@ action('recover-ledger', 'Recovering the interrupted transaction. Your local dra
   await persistence.recover(); announce('Recovery finished. Reopen saved records to verify what was saved before making another change.');
 });
 action('recover-stale', 'Checking stale-session recovery.', async () => {
-  if (!window.confirm('Confirm every prior tab and device using this synthetic folder has stopped. Recover this stale session?')) { announce('Recovery cancelled. The stopped session has not been recovered.'); return; }
+  if (!window.confirm(`Confirm every prior tab and device using this ${isPrivate() ? 'private' : 'synthetic'} folder has stopped. Recover this stale session?`)) { announce('Recovery cancelled. The stopped session has not been recovered.'); return; }
   await persistence.recover({ stale: true }); announce('Session recovered. Reopen saved records before editing.');
 });
 async function undoLastChange() {
@@ -1202,7 +1213,7 @@ async function undoLastChange() {
 action('undo-last-change', 'Undoing the last change. No Drive write.', undoLastChange);
 action('draft-undo', 'Undoing the last change. No Drive write.', undoLastChange);
 action('revert-all-changes', 'Discarding all unsaved changes. No Drive write.', async () => {
-  if (!window.confirm('Discard all unsaved changes and return to the last verified saved year or original preview? Saved records will not change.')) {
+  if (!window.confirm('Discard all unsaved changes and return to the last verified saved copy or original preview? Saved records will not change.')) {
     announce('Cancelled. Your unsaved changes are unchanged.'); return;
   }
   session.revertAllStagedChanges(); render();
@@ -1237,7 +1248,7 @@ providerImportWorkflow = mountProviderImportWorkflow({
 historicalSummaryWorkflow = mountHistoricalMonthlySummaryWorkflow({
   root: $('historical-summary-workflow'),
   getLedger: () => session.ledger,
-  isActive: () => pages.current === 'storage',
+  isActive: () => pages.current === 'workbook',
   getUnavailableReason: () => {
     if (busy || session.busy) return 'Wait for the current workspace or storage action to finish.';
     if (!session.ledger) return 'Open your saved data before adding history.';
@@ -1270,18 +1281,23 @@ planningPage = mountPlanning({document, root: $('planning-root'), homeRoot: $('h
   stage: (commands, message) => { session.recordPlanning(commands); render(); refresh(); announce(message, 'success'); },
   onChooseMonth: month => choosePeriod(month),
   // A projection gap opens that account's month in Accounts, where its next steps are.
-  onOpenAccount: (accountId, month) => {
-    pages.go('position');
-    if (!positionReport?.accounts.some(account => account.accountId === accountId)) return;
-    selectAccount(accountId, {navigate:true});
-    selectedCoverageMonth = month; paneKey = null; renderAccountPane();
-  }});
+  onOpenAccount: (accountId, month) => openAccountIssue(accountId, month)});
 // Opens one account in Accounts, at a month when the issue names one.
-function openAccountIssue(accountId, month) {
+function openAccountIssue(accountId, month, {openBalanceEditor = false} = {}) {
   pages.go('position');
-  if (!positionReport?.accounts.some(account => account.accountId === accountId)) return;
-  selectAccount(accountId, {navigate:true});
+  if (!positionReport?.accounts.some(account => account.accountId === accountId)) {
+    if (!session.ledger?.accounts.some(account => account.accountId === accountId)) return;
+    workspaceScope.accountId = '';
+    render();
+  }
+  if (!selectAccount(accountId, {navigate:true})) return;
   if (month) { selectedCoverageMonth = month; paneKey = null; renderAccountPane(); }
+  if (openBalanceEditor) {
+    $('balance-editor').open = true;
+    editors.chooseAccount('balance-account', accountId);
+    refresh();
+    $('balance-amount').focus?.();
+  }
 }
 function stageInsight(finding, dismissed) {
   if (busy || !session.canEdit()) return;
@@ -1301,12 +1317,11 @@ insightsPage = mountInsightsPage({$, node, money, monthLabel, dateLabel,
     render(); pages.go('transactions');
   },
   onOpenActivity: activityId => detail.inspect(activityId),
-  onOpenMonth: month => { workspaceScope.accountId = ''; choosePeriod(month, 'transactions'); },
+  onOpenMonth: month => { if (!choosePeriod(month, 'transactions')) return; workspaceScope.accountId = ''; render(); },
   onOpenPlanning: () => pages.go('planning')});
 qualityPage = mountDataQuality({$, node, money, monthLabel, dateLabel,
   onOpenAccount: openAccountIssue,
   onImport: () => pages.go('import')});
-refresh();
 // Prepare only invented data ahead of the click so OAuth starts within the
 // user's create-button gesture, without awaiting fixture generation first.
 createSyntheticFinancialYear().then(recipe => { freshYearLedger = recipe.ledger; refresh(); }).catch(error => {

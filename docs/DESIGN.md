@@ -130,13 +130,13 @@ Defined once on `.canonical-workspace` in `canonical-workspace.css`; `styles.css
 
 ## Colors
 
-- **Surfaces:** page `#0b1116` (matches the manifest and icons), surface `#121a21`, raised `#18232c`, hairline `#22303b`, control border `#344654`.
-- **Ink:** text `#e9eff2`, secondary `#b7c4ce`, tertiary `#93a3b0`. All are at least 4.5:1 on the surface color.
-- **Accent:** mint `#8fdccb` with ink `#06261f`. It marks the primary action, focus and the current place, never decoration.
-- **Status:** warning `#f0c56f`, danger `#f4a3b0`, success `#85dcb6`. Each is always paired with words.
+- **Surfaces:** page `#060908` (matches the manifest and icons), surface `#0e1412`, raised `#16211d`, hairline `rgb(255 255 255 / .085)`, control border `rgb(255 255 255 / .15)`.
+- **Ink:** text `#f0f5f2`, secondary `#b5c3bb`, tertiary `#8b9d93`. All are at least 4.5:1 on the surface color.
+- **Accent:** emerald `#4be3ac` with ink `#042117`. It marks the primary action, focus and the current place, never decoration.
+- **Status:** warning `#f5c865`, danger `#fb8b99`, success `#4be3ac`. Each is always paired with words.
 - **Chart series:** in `#28a28d`, out `#9079e4`. Validated with the dataviz palette checker for lightness, chroma, colorblind separation and contrast on the page and surface colors.
 - **Home's spending donut:** `#338ced`, `#e76624`, `#00a888`, `#d28e05`, `#e24d8b`, `#9887ef` in that slot order, plus `#6b7d8a` for every other category. The six pass the dataviz checker as adjacent pairs on the surface color; any two may meet in a donut, so slices keep 2px gaps and the legend carries every name.
-- **Category colors** (swatches beside category names, see [Categories](CATEGORIES.md#colors)): blue `#3b82d6`, cyan `#1f8aa8`, teal `#13917a`, green `#4c8f2f`, gold `#a87a08`, orange `#d4601f`, brown `#9a6b4a`, red `#d1495b`, pink `#cf4b86`, magenta `#b052c2`, violet `#8a6ee0`, slate `#6b7d8a`. Each has at least 3.8:1 contrast on the page `#0b1116` and surface `#121a21`, and at least 3.8:1 on white, above the 3:1 that non-text marks need. Neighbors in hue can look alike, so a swatch never carries meaning without the name beside it. In forced-colors mode the swatch keeps its color inside a system-color border.
+- **Category colors** (swatches beside category names, see [Categories](CATEGORIES.md#colors)): blue `#3b82d6`, cyan `#1f8aa8`, teal `#13917a`, green `#4c8f2f`, gold `#a87a08`, orange `#d4601f`, brown `#9a6b4a`, red `#d1495b`, pink `#cf4b86`, magenta `#b052c2`, violet `#8a6ee0`, slate `#6b7d8a`. Neighbors in hue can look alike, so a swatch never carries meaning without the name beside it. In forced-colors mode the swatch keeps its color inside a system-color border.
 
 ## Typography
 

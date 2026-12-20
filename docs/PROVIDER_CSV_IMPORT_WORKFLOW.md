@@ -1,6 +1,6 @@
 # Supported provider CSV import workflow
 
-**Status:** Implemented on `feature/supported-csv-import-workflow`; automated review, CI and owner acceptance are pending. Synthetic fixtures only. This does not authorize real financial exports or production financial persistence.
+**Status:** Implemented and merged. Current verification and real-data authorization live in [Current state](CURRENT_STATE.md). Tests and public fixtures remain synthetic only.
 
 ## Application path
 

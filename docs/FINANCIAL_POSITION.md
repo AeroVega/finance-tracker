@@ -1,6 +1,6 @@
 # Financial position and reconciled coverage
 
-**Status:** Synthetic-only implementation under the owner's November 10, 2026 approval of the financial-position plan. Real-data authorization is recorded only in [Current state](CURRENT_STATE.md#owner-decision-go-for-real-financial-data). Merge, deployment and live Drive tests require separate authorization.
+**Status:** Implemented and merged. Real-data authorization and current verification live in [Current state](CURRENT_STATE.md#owner-decision-go-for-real-financial-data). Original plan was approved November 10, 2026 as synthetic-only.
 
 ## Scope and sources
 

@@ -18,7 +18,8 @@ let motion = null;
 
 if (more && drawer && scrim && main && typeof drawer.show === 'function') {
   /** @returns {HTMLElement[]} */
-  const rows = () => /** @type {HTMLElement[]} */ ([...drawer.querySelectorAll('.drawer-row')]);
+  const rows = () => /** @type {HTMLElement[]} */ ([...drawer.querySelectorAll('.drawer-row')])
+    .filter(row => !row.hidden && (doc.body.dataset.start !== 'true' || row.id === 'drawer-recovery') && getComputedStyle(row).display !== 'none');
   // Copy the session and mode lines the controller already shows, so the drawer
   // says where you are without a second source of truth.
   const sync = () => {
@@ -27,7 +28,7 @@ if (more && drawer && scrim && main && typeof drawer.show === 'function') {
     if (mode) { mode.textContent = pill?.textContent ?? ''; mode.dataset.mode = pill?.dataset.mode ?? ''; mode.dataset.dataClass = pill?.dataset.dataClass ?? ''; }
     const page = location.hash.slice(1) || 'overview';
     for (const row of rows()) {
-      const current = row.getAttribute('href') === '#' + page && !row.dataset.open;
+      const current = row.getAttribute('href') === '#' + page;
       if (current) row.setAttribute('aria-current', 'page'); else row.removeAttribute('aria-current');
     }
   };
@@ -88,18 +89,6 @@ if (more && drawer && scrim && main && typeof drawer.show === 'function') {
   };
   const isOpen = () => drawer.open && drawer.dataset.motion !== 'closing';
 
-  // After a row navigates, open its section of the More page and bring it into view.
-  const arrive = row => {
-    const target = $(row.dataset.open || row.dataset.target || '');
-    if (!target) return;
-    requestAnimationFrame(() => {
-      const summary = target.tagName === 'DETAILS' ? /** @type {HTMLElement | null} */ (target.querySelector(':scope > summary')) : null;
-      if (summary && !(/** @type {HTMLDetailsElement} */ (target)).open) summary.click();
-      target.scrollIntoView({block: 'start'});
-      summary?.focus({preventScroll: true});
-    });
-  };
-
   more.setAttribute('aria-haspopup', 'dialog');
   more.setAttribute('aria-controls', 'more-drawer');
   more.setAttribute('aria-expanded', 'false');
@@ -117,7 +106,6 @@ if (more && drawer && scrim && main && typeof drawer.show === 'function') {
     const row = event.target instanceof Element ? /** @type {HTMLElement | null} */ (event.target.closest('.drawer-row')) : null;
     if (!row) return;
     close({returnFocus: false});
-    arrive(row);
   });
   scrim.addEventListener('click', () => close());
   doc.addEventListener('keydown', event => {

@@ -9,7 +9,7 @@ import {createSyntheticFinancialYear} from '../js/synthetic-financial-year.mjs';
 import {parseRecognizedProviderCsv} from '../js/provider-csv.mjs';
 import {prepareCanonicalImport,getEffectiveActivities,applyReviewDecision,reverseReviewDecision} from '../js/canonical-import.mjs';
 import {createWorkspacePages} from '../js/workspace-pages.mjs';
-import {createWorkspaceViewReader,getWorkspaceActivity} from '../js/canonical-workspace-model.mjs';
+import {createWorkspaceViewReader,getWorkspaceActivity,compareDecimal} from '../js/canonical-workspace-model.mjs';
 import {createSyntheticFinancialPosition} from '../js/synthetic-financial-position.mjs';
 import {planCashBalanceBackfill} from '../js/financial-position.mjs';
 import {exactSignedDecimal,isCalendarDate} from '../js/import-reconciliation.mjs';
@@ -37,7 +37,7 @@ async function harness(count=12, transform=ledger=>ledger) {
     createWorkspacePersistenceController:options=>createWorkspacePersistenceController({...options,
       createStorage:()=>new Storage(),createSession:sessionOptions=>new Session(sessionOptions)
     }),
-    createWorkspacePages,createWorkspaceViewReader,getWorkspaceActivity,getEffectiveActivities,exactSignedDecimal,isCalendarDate,planCashBalanceBackfill,createSyntheticFinancialPosition,createSyntheticFinancialYear},{htmlPath:'index.html',scriptPath:'js/canonical-workspace.mjs'});
+    createWorkspacePages,createWorkspaceViewReader,getWorkspaceActivity,compareDecimal,getEffectiveActivities,exactSignedDecimal,isCalendarDate,planCashBalanceBackfill,createSyntheticFinancialPosition,createSyntheticFinancialYear},{htmlPath:'index.html',scriptPath:'js/canonical-workspace.mjs'});
   await page.click('open-ledger');
   // Source review here covers the whole saved period, not the current month.
   await page.choose('month-filter','');

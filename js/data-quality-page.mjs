@@ -31,7 +31,7 @@ export function mountDataQuality({$, node, money, monthLabel, dateLabel, onOpenA
     if (issue.fix === 'import') { button.textContent = 'Import a CSV'; button.addEventListener('click', () => onImport(issue.accountId)); }
     else {
       button.textContent = issue.fix === 'balance' ? `Enter a balance for ${issue.accountName}` : `Open ${issue.accountName}`;
-      button.addEventListener('click', () => onOpenAccount(issue.accountId, issue.month ?? null));
+      button.addEventListener('click', () => onOpenAccount(issue.accountId, issue.month ?? null, {openBalanceEditor: issue.fix === 'balance'}));
     }
     return button;
   }

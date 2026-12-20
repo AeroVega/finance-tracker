@@ -15,7 +15,7 @@
 .migration-map-months { display: grid; grid-template-columns: repeat(12, 30px); gap: 4px; margin: 0; padding: 0; list-style: none; }
 .migration-map-month { position: relative; display: grid; place-items: center; height: 30px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: var(--fs-xs); font-weight: 600; }
 .migration-map-month[data-state="out"] { border-color: transparent; color: transparent; }
-.migration-map-month[data-state="saved"] { border-color: var(--success); background: rgb(133 220 182 / .16); color: var(--success); }
+.migration-map-month[data-state="saved"] { border-color: var(--success); background: var(--accent-soft); color: var(--success); }
 .migration-map-month:is([data-state="staged"], [data-state="saved-edited"], [data-state="staged-edited"]) { border-color: var(--warning); background: var(--warning-soft); color: var(--warning); }
 .migration-map-month[data-state="draft"] { border-style: dashed; border-color: var(--text-2); color: var(--text-2); }
 .migration-map-month:is([data-state="other"], [data-state="other-edited"]) { background: var(--surface-2); color: var(--muted); }
@@ -25,7 +25,7 @@
 .migration-legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s5); margin: var(--s2) 0 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--fs-xs); }
 .migration-legend li { display: inline-flex; align-items: center; gap: var(--s2); }
 .migration-swatch { width: 12px; height: 12px; border: 1px solid var(--line); border-radius: 3px; }
-.migration-swatch[data-state="saved"] { border-color: var(--success); background: rgb(133 220 182 / .16); }
+.migration-swatch[data-state="saved"] { border-color: var(--success); background: var(--accent-soft); }
 .migration-swatch[data-state="staged"] { border-color: var(--warning); background: var(--warning-soft); }
 .migration-swatch[data-state="draft"] { border-style: dashed; border-color: var(--text-2); }
 .migration-tick { width: 14px; height: 2px; border-radius: 1px; background: var(--success); }

@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-      - feat/durable-drive-transaction-engine
   workflow_dispatch:
 
 permissions:

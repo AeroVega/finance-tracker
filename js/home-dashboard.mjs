@@ -345,6 +345,7 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
       button.dataset.month = column.key;
       button.dataset.source = empty ? 'no-data' : unit === 'year' ? (column.dataMonths < column.months ? 'partial' : 'full') : tag.toLowerCase().replaceAll(' ', '-');
       button.setAttribute('aria-pressed', String(column.key === chosenColumn));
+      button.tabIndex = column.key === chosenColumn ? 0 : -1;
       button.setAttribute('aria-label', describeColumn(column, unit));
       const bars = node('span', undefined, 'trend-bars'); bars.setAttribute('aria-hidden', 'true');
       if (empty) bars.append(node('span', 'No data', 'trend-gap'));
@@ -360,7 +361,13 @@ export function mountHomeDashboard({document, $, node, money, monthLabel, shortM
       button.append(bars, caption);
       const selectColumn = () => {
         chosenColumn = column.key;
-        for (const item of months.children) item.children[0]?.setAttribute('aria-pressed', String(item.children[0].dataset.month === chosenColumn));
+        for (const item of months.children) {
+          const col = item.children[0];
+          if (!col) continue;
+          const active = col.dataset.month === chosenColumn;
+          col.setAttribute('aria-pressed', String(active));
+          col.tabIndex = active ? 0 : -1;
+        }
         drawTrendReadout();
       };
       button.addEventListener('click', selectColumn);

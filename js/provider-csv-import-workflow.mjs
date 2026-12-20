@@ -39,6 +39,7 @@ const safeError = error => ({
   'reconnect-required': 'The active ledger changed. Discard this file and select it again to review against the current ledger.',
   'reopen-before-editing': 'The workspace session is no longer writable. Reopen or recover the saved ledger before importing.',
   'operation-in-progress': 'Wait for the current storage operation to finish before importing.',
+  'byte-limit': 'The selected file is too large to import here. Export a smaller date range and try again.',
   'invalid-parsed-import': 'The canonical import proposal could not be validated. Nothing changed.'
 }[error?.code ?? error?.message] || 'The import could not be prepared. Nothing changed.');
 
@@ -392,7 +393,7 @@ export function mountProviderImportWorkflow({ root, getLedger, stageImport, canS
       summary.textContent = 'Imported: ' + result.summary.created + ' created, ' + result.summary.matched + ' matched, ' +
         result.summary.review + ' for review, ' + result.summary.rejected + ' rejected, ' + result.summary.ignored + ' ignored. Choose Save to keep them.';
       previewSummary.textContent = 'Imported: ' + result.summary.created + ' new, ' + result.summary.matched + ' matched, ' + result.summary.review + ' for review, ' + result.summary.rejected + ' rejected, ' + result.summary.ignored + ' ignored.';
-      discrepancy.textContent = 'No file upload or Drive write occurred. Existing review decisions remain in the Review page.';
+      discrepancy.textContent = 'No file upload or Drive write occurred. Existing review decisions remain in Activity under Needs review.';
       stage.disabled = true;
       try { onStaged(); } catch {
         discrepancy.textContent = 'The import was applied, but the workspace view could not refresh. The draft remains in memory. Do not reload before saving or explicitly discarding it.';

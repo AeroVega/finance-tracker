@@ -109,7 +109,7 @@ export const workspaceDraftMethods = {
     // Linking the other side: it becomes a transfer too, then the outgoing side links to the incoming one.
     if (activityKind === 'transfer' && linkActivityId) {
       const other = getEffectiveActivities(this.ledger).find(activity => activity.activityId === linkActivityId && activity.active) ?? fail('unknown-activity');
-      if (other.activityKind !== 'transfer') commands.push({ activityId: linkActivityId, type: 'classification', activityKind: 'transfer', categoryId: other.categoryId ?? null, commandId: crypto.randomUUID(), evidence: { ...evidence } });
+      if (other.activityKind !== 'transfer') commands.push({ activityId: linkActivityId, type: 'classification', activityKind: 'transfer', categoryId: null, commandId: crypto.randomUUID(), evidence: { ...evidence } });
       const outgoing = String(exactSignedDecimal(current)).startsWith('-') ? activityId : linkActivityId;
       commands.push({ activityId: outgoing, type: 'transfer-link', counterpartyActivityId: outgoing === activityId ? linkActivityId : activityId, commandId: crypto.randomUUID(), evidence: { ...evidence } });
     }

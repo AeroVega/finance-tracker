@@ -118,7 +118,7 @@
               </details>
             </section>
           </div>
-          <p class="welcome-alt"><a href="#storage" id="start-settings">App settings</a> <span>Diagnostics and build details.</span></p>
+          <p class="welcome-alt"><a href="#recovery" id="start-settings">App settings</a> <span>Diagnostics and build details.</span></p>
         </div>
 
         <div id="overview-loaded" class="home" hidden>
@@ -191,7 +191,6 @@
                 <a href="#review"><span>Review what needs a decision</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
                 <a href="#quality" id="home-quality-link"><span id="home-quality-link-text">Data quality</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
                 <a href="#position"><span>Check balances against your bank</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
-                <a href="#position"><span>Accounts and balances</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
                 <a href="#migration" id="home-migration-link" hidden><span>Migrate your old workbook</span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
               </div>
             </section>
@@ -245,7 +244,7 @@
         <section class="provider-import-panel" aria-label="CSV import">
           <div id="provider-import-workflow"></div>
         </section>
-        <p class="page-note">Importing never creates accounts or saves by itself. After importing, check <a href="#review">Needs review</a> in Activity for flagged rows, then choose Save.</p>
+        <p class="page-note">Importing never creates accounts or saves by itself. After importing, check <a href="#review">Needs review</a> in Activity for flagged rows, then choose Save changes.</p>
       </section>
 
       <section class="workspace-page" id="transactions" hidden aria-labelledby="transactions-heading">
@@ -323,7 +322,7 @@
             <p id="reconcile-anchor-help">Select an account and activity month to choose balance evidence.</p>
             <label for="reconcile-opening">Opening balance evidence<select id="reconcile-opening" aria-describedby="reconcile-anchor-help" disabled></select></label>
             <label for="reconcile-closing">Closing balance evidence<select id="reconcile-closing" aria-describedby="reconcile-anchor-help" disabled></select></label>
-            <label for="reconcile-source">Reconciliation evidence reference<input type="text" id="reconcile-source" maxlength="300" disabled></label>
+            <label for="reconcile-source">Reconciliation evidence reference<input type="text" id="reconcile-source" maxlength="300" autocomplete="off" disabled></label>
             <div id="statement-components-panel" class="position-editor-rows" hidden>
               <p id="statement-coverage-period">Select an activity month above.</p>
               <label class="checkbox-field" for="statement-full-month"><input id="statement-full-month" type="checkbox" disabled><span>I have a complete statement covering this entire selected month for this account.</span></label>
@@ -331,7 +330,7 @@
               <div id="component-rows"></div>
               <button id="add-component" type="button" class="secondary-button" disabled>Add statement component</button>
             </div>
-            <button id="stage-reconciliation" type="button" class="secondary-button" disabled>Record statement check</button>
+            <button id="stage-reconciliation" type="submit" class="secondary-button" disabled>Record statement check</button>
             <p id="reconciliation-form-status" class="status-message" tabindex="-1"></p>
           </form>
       </section>
@@ -344,7 +343,7 @@
           <label for="category-add-name">Name<input id="category-add-name" type="text" autocomplete="off" maxlength="60" disabled></label>
           <label for="category-add-direction">List<select id="category-add-direction" disabled><option value="spending">Spending</option><option value="income">Income</option></select></label>
           <label for="category-add-parent">Inside<select id="category-add-parent" disabled></select></label>
-          <button id="category-add" class="primary-button" type="button" disabled>Add category</button>
+          <button id="category-add" class="primary-button" type="submit" disabled>Add category</button>
           <p id="category-form-status" class="status-message" tabindex="-1"></p>
         </form>
         <div class="category-find"><label for="category-search">Search categories<input id="category-search" type="search" autocomplete="off" placeholder="Name, list, color, or rule text"></label><p id="category-search-count" class="field-help" role="status" aria-live="polite"></p></div>
@@ -365,6 +364,7 @@
           <label for="rules-type-filter">Type<select id="rules-type-filter"><option value="">All types</option></select></label>
           <label for="rules-account-filter">Account<select id="rules-account-filter"><option value="">All accounts</option></select></label>
           <label for="rules-status-filter">Status<select id="rules-status-filter"><option value="">All statuses</option></select></label>
+          <button id="rules-clear-filters" class="text-button" type="button" hidden>Clear filters</button>
         </div>
         <p id="rule-form-status" class="status-message" tabindex="-1"></p>
         <form id="rule-editor" class="rule-editor" novalidate hidden>
@@ -376,7 +376,7 @@
           <fieldset class="rule-amount"><legend>Amount</legend><label for="rule-amount-comparison">Compare<select id="rule-amount-comparison"><option value="">Any amount</option><option value="exactly">Exactly</option><option value="more-than">More than</option><option value="less-than">Less than</option><option value="between">Between</option></select></label><label id="rule-amount-field" for="rule-amount" hidden><span id="rule-amount-label">Amount</span><input id="rule-amount" type="text" inputmode="decimal" autocomplete="off" placeholder="25.00"></label><label id="rule-amount-max-field" for="rule-amount-max" hidden>To<input id="rule-amount-max" type="text" inputmode="decimal" autocomplete="off" placeholder="100.00"></label><label id="rule-amount-currency-field" for="rule-amount-currency" hidden>Currency<select id="rule-amount-currency"></select></label><span class="field-help">The size of the amount, money in or out. Between includes both amounts. Only transactions in this currency match; nothing is converted.</span></fieldset>
           <label id="rule-category-field" for="rule-category">Category<select id="rule-category"></select></label>
           <p id="rule-editor-matches" class="field-help" aria-live="polite"></p>
-          <div class="category-actions"><button id="rule-save" class="primary-button" type="button" disabled>Save rule</button><button id="rule-cancel" class="text-button" type="button">Cancel</button></div>
+          <div class="category-actions"><button id="rule-save" class="primary-button" type="submit" disabled>Save rule</button><button id="rule-cancel" class="text-button" type="button">Cancel</button></div>
         </form>
         <section id="rule-preview" class="rule-preview" hidden aria-labelledby="rule-preview-title">
           <h3 id="rule-preview-title" tabindex="-1"></h3>
@@ -439,10 +439,10 @@
             <label id="posting-status-field" for="posting-status" hidden>Confirmed posting status<select id="posting-status" aria-describedby="posting-status-help"><option value="unknown">Unknown</option><option value="pending">Pending</option><option value="posted">Posted</option></select><span id="posting-status-help" class="field-help">Confirm from evidence, not just to clear the review list. Posted activities can enter totals; pending and unknown activities stay excluded.</span></label>
             <label id="posting-date-field" for="posting-date" hidden>Confirmed posting date<input id="posting-date" type="date" aria-describedby="posting-date-help"><span id="posting-date-help" class="field-help">Required for Posted. Original source dates stay unchanged. Refunds use this posting date.</span></label>
             <label for="correction-rationale">Why are you changing it?<textarea id="correction-rationale" rows="3" placeholder="A short explanation for the audit history" aria-describedby="rationale-help" required></textarea><span id="rationale-help" class="field-help">Filled in from your change. Edit it to add your own reason.</span></label>
-            <button id="stage-correction" class="primary-button" type="button" disabled>Apply correction</button>
-            <p class="field-help correction-note">Nothing is saved until you choose Save. Your changes stay in this tab until then.</p>
+            <button id="stage-correction" class="primary-button" type="submit" disabled>Apply correction</button>
+            <p class="field-help correction-note">Nothing is saved until you choose Save changes. Your changes stay in this tab until then.</p>
           </form>
-          <div class="detail-evidence"><section aria-labelledby="source-heading"><h3 id="source-heading">Original source</h3><div id="detail-source" class="detail-source"></div></section><section aria-labelledby="history-heading"><h3 id="history-heading">Correction history</h3><div id="detail-history" class="detail-history"></div></section><section id="transfer-link-panel" aria-labelledby="transfer-link-heading" hidden><h3 id="transfer-link-heading">Transfer path</h3><p id="transfer-link-status" class="field-help">Link the outgoing and incoming sides of the same transfer.</p><label for="transfer-counterparty">Matching incoming activity<select id="transfer-counterparty"></select></label><label for="transfer-link-rationale">Why are these the same transfer?<input id="transfer-link-rationale" type="text" maxlength="300" placeholder="e.g. Matching bank transfer reference"></label><button id="link-transfer" class="secondary-button" type="button" disabled>Link transfer activities</button></section></div>
+          <div class="detail-evidence"><section aria-labelledby="source-heading"><h3 id="source-heading">Original source</h3><div id="detail-source" class="detail-source"></div></section><section aria-labelledby="history-heading"><h3 id="history-heading">Correction history</h3><div id="detail-history" class="detail-history"></div></section><section id="transfer-link-panel" aria-labelledby="transfer-link-heading" hidden><h3 id="transfer-link-heading">Transfer path</h3><p id="transfer-link-status" class="field-help">Link the outgoing and incoming sides of the same transfer.</p><label for="transfer-counterparty">Matching incoming activity<select id="transfer-counterparty"></select></label><label for="transfer-link-rationale">Why are these the same transfer?<input id="transfer-link-rationale" type="text" maxlength="300" autocomplete="off" placeholder="e.g. Matching bank transfer reference"></label><button id="link-transfer" class="secondary-button" type="button" disabled>Link transfer activities</button></section></div>
         </div>
       </section>
 
@@ -462,11 +462,11 @@
             <details id="add-account" class="disclosure manage-accounts"><summary>Add an account</summary>
               <form id="account-form" class="position-form">
                 <p>Do not enter account numbers. This adds an account without connecting to an institution. Invented account names only in synthetic copies.</p>
-                <label for="new-account-name">Display name<input id="new-account-name" type="text" maxlength="200" disabled></label>
+                <label for="new-account-name">Display name<input id="new-account-name" type="text" maxlength="200" autocomplete="off" disabled></label>
                 <label for="new-account-institution">Institution<select id="new-account-institution" disabled><option value="wells-fargo">Wells Fargo</option><option value="sofi">SoFi</option><option value="fidelity">Fidelity</option></select></label>
                 <label for="new-account-type">Account type<select id="new-account-type" disabled><option value="checking">Checking</option><option value="savings">Savings</option><option value="credit-card">Credit card</option><option value="brokerage">Personal investments</option><option value="retirement">Retirement</option><option value="mortgage">Mortgage</option><option value="auto-loan">Auto loan</option><option value="other">Other / unknown scope</option></select></label>
-                <label for="new-account-currency">Three-letter currency<input id="new-account-currency" type="text" maxlength="3" placeholder="USD" disabled></label>
-                <button id="stage-account" type="button" class="secondary-button" disabled>Add account</button>
+                <label for="new-account-currency">Three-letter currency<input id="new-account-currency" type="text" maxlength="3" autocomplete="off" placeholder="USD" disabled></label>
+                <button id="stage-account" type="submit" class="secondary-button" disabled>Add account</button>
                 <p id="account-form-status" class="status-message" tabindex="-1"></p>
               </form>
             </details>
@@ -492,10 +492,10 @@
                 <p id="position-help">Use the balance on a statement, or the current balance in your bank’s app. For a credit card or loan, enter the amount you owe. Two different balances on one date ask you to choose one.</p>
                 <label for="balance-account" class="editor-account">Account<select id="balance-account" disabled></select></label>
                 <label for="balance-date">Date<input id="balance-date" type="date" disabled></label>
-                <label for="balance-amount">Balance<input type="text" id="balance-amount" inputmode="decimal" placeholder="100.00" disabled></label>
+                <label for="balance-amount">Balance<input type="text" id="balance-amount" inputmode="decimal" autocomplete="off" placeholder="100.00" disabled></label>
                 <label for="balance-basis">Where it’s from<select id="balance-basis" disabled><option value="statement">A statement</option><option value="manual">The bank’s app or website</option></select></label>
-                <label for="balance-source">Note (optional)<input type="text" id="balance-source" maxlength="300" disabled></label>
-                <button id="stage-balance" type="button" class="primary-button" disabled>Add balance</button>
+                <label for="balance-source">Note (optional)<input type="text" id="balance-source" maxlength="300" autocomplete="off" disabled></label>
+                <button id="stage-balance" type="submit" class="primary-button" disabled>Add balance</button>
                 <p id="position-form-status" class="status-message" tabindex="-1"></p>
               </form>
             </details>
@@ -530,10 +530,10 @@
                   <label for="holdings-account" class="editor-account">Investment account<select id="holdings-account" disabled></select></label>
                   <label for="holdings-date">Holdings effective date<input id="holdings-date" type="date" disabled></label>
                   <label for="holdings-scope">Statement scope<select id="holdings-scope" disabled><option value="partial">Partial holdings</option><option value="complete">Complete holdings</option></select></label>
-                  <label for="holdings-source">Statement evidence reference<input id="holdings-source" type="text" maxlength="300" disabled></label>
+                  <label for="holdings-source">Statement evidence reference<input id="holdings-source" type="text" maxlength="300" autocomplete="off" disabled></label>
                   <div id="holdings-rows" class="position-editor-rows"></div>
                   <button id="add-holding" type="button" class="secondary-button" disabled>Add holding row</button>
-                  <button id="stage-holdings" type="button" class="secondary-button" disabled>Add holdings</button>
+                  <button id="stage-holdings" type="submit" class="secondary-button" disabled>Add holdings</button>
                   <p id="holdings-form-status" class="status-message" tabindex="-1"></p>
                 </form>
               </details>
@@ -541,8 +541,8 @@
                 <form id="closure-form" class="position-form">
                   <p>A closure needs a selected zero balance on the closure date. The account and its history are kept. Later contradictory evidence prevents a complete closure claim.</p>
                   <label for="closure-anchor">Zero-balance evidence<select id="closure-anchor" disabled></select></label>
-                  <label for="closure-source">Closure evidence reference<input type="text" id="closure-source" maxlength="300" disabled></label>
-                  <button id="stage-closure" type="button" class="secondary-button" disabled>Record closure</button>
+                  <label for="closure-source">Closure evidence reference<input type="text" id="closure-source" maxlength="300" autocomplete="off" disabled></label>
+                  <button id="stage-closure" type="submit" class="secondary-button" disabled>Record closure</button>
                   <p id="closure-form-status" class="status-message" tabindex="-1"></p>
                 </form>
               </details>
@@ -561,10 +561,8 @@
       </section>
 
       <section class="workspace-page more" id="storage" hidden aria-labelledby="page-title">
-        <a href="#import" class="primary-button more-import"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg><span>Import a CSV<small>Wells Fargo, SoFi or Fidelity export</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
-
         <section class="more-section" aria-labelledby="session-heading">
-          <h2 id="session-heading">This workspace</h2>
+          <h2 id="session-heading">Session</h2>
           <p id="save-state" class="save-state" aria-live="polite">No ledger open</p>
           <p class="field-help">Nothing saves automatically. Keep this tab open until a save is verified; switching pages keeps your draft.</p>
           <div class="action-list">
@@ -582,7 +580,7 @@
             <p>Migration makes a separate copy. The original saved records remain unchanged, and the folder stays available.</p>
             <ol>
               <li>Save all changes in the original folder. Resolve any save or recovery warning first.</li>
-              <li>Open <strong>Backup</strong>. Download an encrypted backup and keep its password and file safe.</li>
+              <li>Open <strong>Backup</strong> from <strong>More</strong>. Download an encrypted backup and keep its password and file safe.</li>
               <li>Choose <strong>Close this folder</strong>. This ends the tab's session. The saved records remain unchanged.</li>
               <li>On Home, choose <strong>Restore from a backup</strong>. Select the backup file, enter its password, and check the preview.</li>
               <li>Choose <strong>Restore backup to new empty folder</strong>. Select a newly created empty folder with the same data class as the source.</li>
@@ -591,58 +589,58 @@
             <p>The app compares the restored ledger and report data with the backup. It does not change the source's saved records or delete the folder.</p>
           </div>
         </details>
+      </section>
 
-        <details class="disclosure more-section historical-summary-panel" id="workbook-history"><summary>Workbook history</summary>
-          <a class="row-link" href="#migration"><span>History migration<small>Type the old workbook’s monthly history in, one year at a time</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
-          <div id="historical-summary-workflow"></div>
-        </details>
-
-        <details class="disclosure more-section" id="backup-tools"><summary>Backup</summary>
-          <div class="disclosure-body backup-panel">
-            <p class="field-help">Download the last verified saved copy, not old revisions. Backup controls never upload a file. Keep backups somewhere safe.</p>
-            <p id="backup-draft-warning" class="notice" hidden>Unsaved changes are not in the saved copy. Save first, or explicitly leave them out of this backup. Your draft stays in this tab.</p>
-            <label class="checkbox-field" for="backup-encrypt"><input id="backup-encrypt" type="checkbox"><span>Encrypt backup with a password</span></label>
-            <label for="backup-password">Backup password<input id="backup-password" type="password" autocomplete="new-password" spellcheck="false" disabled aria-describedby="backup-password-help"></label>
-            <label for="backup-password-confirm">Confirm backup password<input id="backup-password-confirm" type="password" autocomplete="new-password" spellcheck="false" disabled aria-describedby="backup-password-help"></label>
-            <p id="backup-password-help" class="field-help">Without encryption, the file contains readable financial data. A lost password cannot be recovered. Passwords are not saved; enter one for each export.</p>
-            <div class="action-list">
-              <div class="action-option"><button id="export-backup" class="secondary-button" type="button" disabled aria-describedby="export-backup-help">Download verified backup</button><p id="export-backup-help" class="action-help">Unavailable until the workspace is ready.</p></div>
-              <div class="action-option"><button id="backup-save-first" class="secondary-button" type="button" disabled aria-describedby="backup-save-first-help">Save changes, then download</button><p id="backup-save-first-help" class="action-help">Unavailable until the workspace is ready.</p></div>
-              <div class="action-option"><button id="backup-saved-only" class="secondary-button" type="button" disabled aria-describedby="backup-saved-only-help">Back up saved copy only</button><p id="backup-saved-only-help" class="action-help">Unavailable until the workspace is ready.</p></div>
-            </div>
+      <section class="workspace-page more" id="backup" hidden aria-labelledby="page-title">
+        <div class="more-section backup-panel">
+          <p class="field-help">Download the last verified saved copy, not old revisions. Backup controls never upload a file. Keep backups somewhere safe.</p>
+          <p id="backup-draft-warning" class="notice" hidden>Unsaved changes are not in the saved copy. Save first, or explicitly leave them out of this backup. Your draft stays in this tab.</p>
+          <label class="checkbox-field" for="backup-encrypt"><input id="backup-encrypt" type="checkbox"><span>Encrypt backup with a password</span></label>
+          <label for="backup-password">Backup password<input id="backup-password" type="password" autocomplete="new-password" spellcheck="false" disabled aria-describedby="backup-password-help"></label>
+          <label for="backup-password-confirm">Confirm backup password<input id="backup-password-confirm" type="password" autocomplete="new-password" spellcheck="false" disabled aria-describedby="backup-password-help"></label>
+          <p id="backup-password-help" class="field-help">Without encryption, the file contains readable financial data. A lost password cannot be recovered. Passwords are not saved; enter one for each export.</p>
+          <div class="action-list">
+            <div class="action-option"><button id="export-backup" class="secondary-button" type="button" disabled aria-describedby="export-backup-help">Download verified backup</button><p id="export-backup-help" class="action-help">Unavailable until the workspace is ready.</p></div>
+            <div class="action-option"><button id="backup-save-first" class="secondary-button" type="button" disabled aria-describedby="backup-save-first-help">Save changes, then download</button><p id="backup-save-first-help" class="action-help">Unavailable until the workspace is ready.</p></div>
+            <div class="action-option"><button id="backup-saved-only" class="secondary-button" type="button" disabled aria-describedby="backup-saved-only-help">Back up saved copy only</button><p id="backup-saved-only-help" class="action-help">Unavailable until the workspace is ready.</p></div>
           </div>
-        </details>
+        </div>
+      </section>
 
-        <details id="recovery-tools" class="disclosure more-section"><summary>Recovery and diagnostics<span id="recent-problems-count"></span></summary>
-          <div class="disclosure-body">
-            <p class="recovery-intro field-help">Open saved data can recover a conclusively expired session. Use these only when a save or session needs recovery.</p>
-            <p class="recovery-idle field-help">Nothing needs recovery right now. A recovery action appears here when a save or session needs one.</p>
-            <div class="action-list recovery-actions">
-              <div class="action-option"><button id="verify-save-outcome" class="secondary-button" type="button" disabled aria-describedby="verify-save-outcome-help">Verify save outcome</button><p id="verify-save-outcome-help" class="action-help">Unavailable until the workspace is ready.</p></div>
-              <div class="action-option"><button id="retry-save" class="secondary-button" type="button" disabled aria-describedby="retry-save-help">Retry verified unsaved draft</button><p id="retry-save-help" class="action-help">Unavailable until the workspace is ready.</p></div>
-              <div class="action-option"><button id="recover-ledger" class="secondary-button" type="button" disabled aria-describedby="recover-ledger-help">Recover interrupted operation</button><p id="recover-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
-              <div class="action-option"><button id="recover-stale" class="secondary-button" type="button" disabled aria-describedby="recover-stale-help">Confirm stopped session and recover</button><p id="recover-stale-help" class="action-help">Unavailable until the workspace is ready.</p></div>
-            </div>
-            <p class="field-help">Use one device or tab at a time. Opening the folder on another tab or device moves it there, and the tab that had it stops saving. Session coordination is best-effort.</p>
-            <section class="diagnostic-history" aria-labelledby="recent-problems-heading">
-              <h3 id="recent-problems-heading">Recent problems</h3>
-              <p class="field-help">Reports stay in this tab only. Nothing is sent automatically.</p>
-              <ol id="recent-problems"></ol>
-              <button id="diagnostic-self-test" type="button" class="text-button">Test error reporting</button>
-              <p id="diagnostic-test-status" role="status"></p>
-            </section>
-            <details class="disclosure technical-details"><summary>Storage details</summary>
-              <h3>Storage format</h3>
-              <p id="storage-format" class="field-help">No saved copy loaded. New folders use lean ledger v1.</p>
-              <p class="field-help">New folders use lean ledger v1. Existing full-snapshot v1 folders remain supported and keep their format until you migrate them. Older unsupported formats are never converted.</p>
-              <p class="field-help">A full-snapshot v1 snapshot is limited to 8 MiB and Open and recovery audit retained history. Lean ledger v1 stores up to 5,000,000 bytes and Open and recovery audit the newest transition. Both formats verify saves and require recovery after an interrupted write. Keep this tab open during writes.</p>
-              <h3>Last successful storage action</h3>
-              <p class="field-help">Counts and timing only, kept in this tab until cleared or reloaded. Request totals cover the storage lifecycle only, excluding the folder picker and connection preflight. Totals are unavailable if the connection was created or replaced during the action. Manifest PATCH attempts exclude session heartbeats. Purpose counts include retries and listing pages, not unique objects. Header durations overlap and exclude body reading; their sum is not action time. HTTP 404 counts do not imply expected absences.</p>
-              <pre id="success-metrics">No successful action recorded in this tab.</pre>
-              <button id="clear-success-metrics" type="button" class="text-button">Clear timing summary</button>
-            </details>
+      <section class="workspace-page more historical-summary-panel" id="workbook" hidden aria-labelledby="page-title">
+        <a class="row-link" href="#migration"><span>History migration<small>Type the old workbook’s monthly history in, one year at a time</small></span><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a>
+        <div id="historical-summary-workflow"></div>
+      </section>
+
+      <section class="workspace-page more" id="recovery" hidden aria-labelledby="page-title">
+        <div class="more-section recovery-panel">
+          <p class="recovery-intro field-help">Open saved data can recover a conclusively expired session. Use these only when a save or session needs recovery.</p>
+          <p class="recovery-idle field-help">Nothing needs recovery right now. A recovery action appears here when a save or session needs one.</p>
+          <div class="action-list recovery-actions">
+            <div class="action-option"><button id="verify-save-outcome" class="secondary-button" type="button" disabled aria-describedby="verify-save-outcome-help">Verify save outcome</button><p id="verify-save-outcome-help" class="action-help">Unavailable until the workspace is ready.</p></div>
+            <div class="action-option"><button id="retry-save" class="secondary-button" type="button" disabled aria-describedby="retry-save-help">Retry verified unsaved draft</button><p id="retry-save-help" class="action-help">Unavailable until the workspace is ready.</p></div>
+            <div class="action-option"><button id="recover-ledger" class="secondary-button" type="button" disabled aria-describedby="recover-ledger-help">Recover interrupted operation</button><p id="recover-ledger-help" class="action-help">Unavailable until the workspace is ready.</p></div>
+            <div class="action-option"><button id="recover-stale" class="secondary-button" type="button" disabled aria-describedby="recover-stale-help">Confirm stopped session and recover</button><p id="recover-stale-help" class="action-help">Unavailable until the workspace is ready.</p></div>
           </div>
-        </details>
+          <p class="field-help">Use one device or tab at a time. Opening the folder on another tab or device moves it there, and the tab that had it stops saving. Session coordination is best-effort.</p>
+          <section class="diagnostic-history" aria-labelledby="recent-problems-heading">
+            <h2 id="recent-problems-heading">Recent problems<span id="recent-problems-count"></span></h2>
+            <p class="field-help">Reports stay in this tab only. Nothing is sent automatically.</p>
+            <ol id="recent-problems"></ol>
+            <button id="diagnostic-self-test" type="button" class="text-button">Test error reporting</button>
+            <p id="diagnostic-test-status" role="status"></p>
+          </section>
+          <details class="disclosure technical-details"><summary>Storage details</summary>
+            <h3>Storage format</h3>
+            <p id="storage-format" class="field-help">No saved copy loaded. New folders use lean ledger v1.</p>
+            <p class="field-help">New folders use lean ledger v1. Existing full-snapshot v1 folders remain supported and keep their format until you migrate them. Older unsupported formats are never converted.</p>
+            <p class="field-help">A full-snapshot v1 snapshot is limited to 8 MiB and Open and recovery audit retained history. Lean ledger v1 stores up to 5,000,000 bytes and Open and recovery audit the newest transition. Both formats verify saves and require recovery after an interrupted write. Keep this tab open during writes.</p>
+            <h3>Last successful storage action</h3>
+            <p class="field-help">Counts and timing only, kept in this tab until cleared or reloaded. Request totals cover the storage lifecycle only, excluding the folder picker and connection preflight. Totals are unavailable if the connection was created or replaced during the action. Manifest PATCH attempts exclude session heartbeats. Purpose counts include retries and listing pages, not unique objects. Header durations overlap and exclude body reading; their sum is not action time. HTTP 404 counts do not imply expected absences.</p>
+            <pre id="success-metrics">No successful action recorded in this tab.</pre>
+            <button id="clear-success-metrics" type="button" class="text-button">Clear timing summary</button>
+          </details>
+        </div>
 
         <footer class="more-footer"><p id="release-classes">Synthetic workspace · Production financial storage disabled</p><p>Source commit <code id="build-sha">development (not deployed)</code></p></footer>
       </section>
@@ -666,13 +664,13 @@
     <nav class="drawer-nav" aria-label="More">
       <div class="drawer-group">
         <a class="drawer-row" href="#import" id="drawer-import"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4v10m0 0-4-4m4 4 4-4M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15"/></svg><span>Import a CSV<small>Wells Fargo, SoFi or Fidelity export</small></span></a>
-        <a class="drawer-row" href="#storage" id="drawer-workspace" data-target="session-heading"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg><span>This workspace<small>Save, undo or reopen</small></span></a>
+        <a class="drawer-row" href="#storage" id="drawer-workspace"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><ellipse cx="12" cy="6.5" rx="7" ry="2.5"/><path d="M5 6.5v11c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-11M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></svg><span>This workspace<small>Save, undo or reopen</small></span></a>
         <a class="drawer-row" href="#migration" id="drawer-migration"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3.5v3M15 3.5v3M8.5 14h2M13.5 14h2M8.5 17h2"/></svg><span>History migration<small>Type the old workbook in, one year at a time</small></span></a>
       </div>
       <div class="drawer-group">
-        <a class="drawer-row" href="#storage" id="drawer-backup" data-open="backup-tools"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5 5 6.5v5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9v-5z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg><span>Backup<small>Download a verified copy</small></span></a>
-        <a class="drawer-row" href="#storage" id="drawer-workbook" data-open="workbook-history"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 15h16M10 9.5V20"/></svg><span>Workbook history<small>Monthly summaries from the old workbook</small></span></a>
-        <a class="drawer-row" href="#storage" id="drawer-recovery" data-open="recovery-tools"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="m6 6 3.5 3.5M14.5 14.5 18 18M18 6l-3.5 3.5M9.5 14.5 6 18"/></svg><span>Recovery and diagnostics<small>Interrupted saves and problem reports</small></span></a>
+        <a class="drawer-row" href="#backup" id="drawer-backup"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5 5 6.5v5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9v-5z"/><path d="m9 12 2.2 2.2L15.5 10"/></svg><span>Backup<small>Download a verified copy</small></span></a>
+        <a class="drawer-row" href="#workbook" id="drawer-workbook"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M4 15h16M10 9.5V20"/></svg><span>Workbook history<small>Monthly summaries from the old workbook</small></span></a>
+        <a class="drawer-row" href="#recovery" id="drawer-recovery"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="m6 6 3.5 3.5M14.5 14.5 18 18M18 6l-3.5 3.5M9.5 14.5 6 18"/></svg><span>Recovery and diagnostics<small>Interrupted saves and problem reports</small></span></a>
       </div>
     </nav>
     <p id="drawer-mode" class="drawer-mode"></p>

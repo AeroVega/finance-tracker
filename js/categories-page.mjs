@@ -15,7 +15,7 @@ const LIST_NAMES = {spending:'Spending', income:'Income'};
 
 export function mountCategoriesPage({$, node, document, session, run, action, render, refresh, announce, addOptions, catalog, plural,
   fillParentSelect, undoOrSave, currentMonth, getEffectiveActivities}) {
-  let editing = null, counts = {ledger:null, counts:new Map()}, ruleTexts = {ledger:null, texts:new Map()}, focusToggle = null;
+  let editing = null, editDraft = null, counts = {ledger:null, counts:new Map()}, ruleTexts = {ledger:null, texts:new Map()}, focusToggle = null;
   // Parents whose subcategories are hidden. Viewer state only: never saved, cleared when the ledger closes.
   const collapsed = new Set();
   const controls = [];
@@ -67,7 +67,7 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
     if (match) text.append(node('small', `Rule text: "${match}"`, 'category-match'));
     if (children && !searching) text.append(node('small', 'Delete its subcategories first.', 'field-help'));
     const edit = button('Edit', `Edit ${item.path}`), remove = button('Delete', `Delete ${item.path}`, 'text-button danger-text');
-    edit.addEventListener('click', () => { if (edit.disabled) return; editing = item.id; render(); document.getElementById('category-edit-name')?.focus(); });
+    edit.addEventListener('click', () => { if (edit.disabled) return; editing = item.id; editDraft = null; render(); document.getElementById('category-edit-name')?.focus(); });
     // Deleting is undoable, so it asks nothing; Undo in the save bar reverses it.
     remove.addEventListener('click', () => {
       if (remove.disabled) return;
@@ -101,19 +101,20 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
     li.className += ' editing';
     const hasChildren = catalog().childrenOf(item.id).length > 0;
     const field = (text, control) => { const wrap = node('label', text); wrap.append(control); return wrap; };
-    const name = node('input'); name.id = 'category-edit-name'; name.type = 'text'; name.maxLength = 60; name.value = item.label; name.setAttribute('autocomplete', 'off');
+    const draft = editDraft?.id === item.id ? editDraft : (editDraft = {id:item.id, name:item.label, direction:item.direction, color:item.color ?? '', parent:item.parentId ?? ''});
+    const name = node('input'); name.id = 'category-edit-name'; name.type = 'text'; name.maxLength = 60; name.value = draft.name; name.setAttribute('autocomplete', 'off');
     const direction = node('select');
     for (const [value, text] of [['spending', 'Spending'], ['income', 'Income']]) { const option = node('option', text); option.value = value; direction.append(option); }
-    direction.value = item.direction;
+    direction.value = draft.direction;
     const color = node('select');
     for (const [value, text] of [['', `Automatic (${COLOR_NAMES[item.parentId ? catalog().colorOf(item.parentId) : automaticColor(item.id)]})`], ...CATEGORY_COLORS.map(name => [name, COLOR_NAMES[name]])]) {
       const option = node('option', text); option.value = value; color.append(option);
     }
-    color.value = item.color ?? '';
+    color.value = draft.color;
     const parent = node('select');
     // A category with subcategories stays a top-level category in its list.
     const fillParents = () => addOptions(parent, hasChildren ? [] : catalog().choices(direction.value).filter(other => !other.parentId && other.id !== item.id).map(other => [other.id, other.label]),
-      direction.value === item.direction ? item.parentId ?? '' : '', 'Top level');
+      draft.parent, 'Top level');
     fillParents();
     direction.disabled = hasChildren;
     const save = button('Save', `Save ${item.label}`, 'primary-button'), cancel = button('Cancel', 'Cancel editing');
@@ -121,19 +122,24 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
       (color.value || null) !== item.color);
     const update = editable => { save.disabled = !editable || !changed(); for (const control of [name, direction, parent, color, cancel]) control.disabled = !editable; };
     controls.push(update);
-    name.addEventListener('input', refresh); parent.addEventListener('change', refresh); color.addEventListener('change', refresh);
-    direction.addEventListener('change', () => { fillParents(); refresh(); });
-    cancel.addEventListener('click', () => { editing = null; render(); });
+    const syncDraft = () => { draft.name = name.value; draft.direction = direction.value; draft.parent = parent.value; draft.color = color.value; refresh(); };
+    name.addEventListener('input', syncDraft); parent.addEventListener('change', syncDraft); color.addEventListener('change', syncDraft);
+    direction.addEventListener('change', () => { draft.direction = direction.value; draft.parent = ''; fillParents(); draft.parent = parent.value; refresh(); });
+    cancel.addEventListener('click', () => { editing = null; editDraft = null; render(); });
     save.addEventListener('click', () => {
       if (save.disabled) return;
       return run('Changing the category.', () => {
         session.manageCategories({type:'define', categoryId:item.id, label:name.value, direction:direction.value, parentId:parent.value || null, color:color.value || null}, currentMonth());
-        editing = null; render();
+        editing = null; editDraft = null; render();
         announce(`${catalog().path(item.id)} updated. Save changes to keep it.`, 'success');
       }, 'category-form-status', 'category-edit');
     });
     const actions = node('div', undefined, 'category-actions'); actions.append(save, cancel);
     const fields = node('div', undefined, 'category-editor');
+    fields.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { event.preventDefault(); cancel.click(); }
+      else if (event.key === 'Enter' && event.target?.tagName === 'INPUT') { event.preventDefault(); save.click(); }
+    });
     fields.append(field('Name', name), field('List', direction), field('Inside', parent), field('Color', color), actions);
     li.append(fields);
     return li;
@@ -186,7 +192,7 @@ export function mountCategoriesPage({$, node, document, session, run, action, re
       for (const update of controls) update(editable);
     },
     clear() {
-      editing = null; controls.length = 0; counts = {ledger:null, counts:new Map()}; ruleTexts = {ledger:null, texts:new Map()};
+      editing = null; editDraft = null; controls.length = 0; counts = {ledger:null, counts:new Map()}; ruleTexts = {ledger:null, texts:new Map()};
       collapsed.clear(); focusToggle = null; $('category-search').value = ''; $('category-search-count').textContent = '';
       for (const id of ['category-list-spending', 'category-list-income', 'category-add-parent']) $(id).replaceChildren();
       $('category-add-name').value = ''; $('category-form-status').textContent = '';

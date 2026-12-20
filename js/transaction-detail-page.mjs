@@ -56,6 +56,7 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
   function showDetail(activityId, {navigate = true} = {}) {
     const detail = getWorkspaceActivity(session.ledger, activityId);
     if (!detail) return;
+    const switched = activityId !== selectedActivity;
     selectedActivity = activityId;
     const activity = detail.activity;
     pages.openDetail({navigate});
@@ -118,7 +119,9 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
       entry.append(node('strong', label(event.eventType)), node('p', `Recorded ${recordedLabel(event.recordedAt)}`, 'review-meta'));
       if (event.eventType === 'classification') entry.append(node('p', `${label(event.priorActivityKind)} → ${label(event.activityKind)}`));
       if (event.eventType === 'category-correction') {
-        entry.append(node('p', `${event.priorCategoryId || 'No category'} → ${event.categoryId}`));
+        const priorName = event.priorCategoryId ? categoryLabel(event.priorCategoryId) : 'No category';
+        const nextName = event.categoryId ? categoryLabel(event.categoryId) : 'No category';
+        entry.append(node('p', `${priorName} → ${nextName}`));
         const rule = event.prospectiveRule;
         entry.append(node('p', rule?.enabled ? 'Applies to later imports with the same description.' : rule?.version === 2 && rule.requested ? 'Rule requested, but this description is empty, so it applies to this transaction only.' : rule?.version === 2 ? 'This transaction only. No rule for later imports.' : 'This transaction only.', 'field-help'));
       }
@@ -136,7 +139,18 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
     }
     if (detail.reviewDecisions.length) $('detail-history').append(evidenceDetails('Inspect source review decisions', () => detail.reviewDecisions));
     if (!detail.events.length && !detail.reviewDecisions.length) $('detail-history').append(node('p', 'No corrections recorded.'));
-    $('classification').value = ['income', 'spending', 'transfer', 'unclassified'].includes(activity.activityKind) ? activity.activityKind : 'unclassified';
+    const classification = $('classification');
+    for (const option of [...(classification.children || [])]) {
+      if (option.dataset?.activityKind) option.remove?.();
+    }
+    if (!['income', 'spending', 'transfer', 'unclassified'].includes(activity.activityKind)) {
+      const custom = node('option', label(activity.activityKind));
+      custom.value = activity.activityKind;
+      custom.dataset.activityKind = 'true';
+      if (typeof classification.prepend === 'function') classification.prepend(custom);
+      else classification.children = [custom, ...(classification.children || [])];
+    }
+    classification.value = activity.activityKind;
     addOptions($('transfer-account'), otherAccounts(activity), activity.transferAccountId ?? '', 'Choose an account');
     fillCategorySelect($('category'), directionFor(activity.activityKind), activity.categoryId);
     $('category').value = activity.categoryId && !catalog().retired(activity.categoryId) ? activity.categoryId : '';
@@ -145,6 +159,7 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
     $('posting-status').value = ['posted', 'pending', 'unknown'].includes(activity.lifecycleStatus) ? activity.lifecycleStatus : 'unknown';
     $('posting-date').value = activity.postedDate || '';
     if (activity.lifecycleStatus === 'unknown') $('correction-type').value = 'posting-status-correction';
+    else if (switched) $('correction-type').value = 'classification';
     // A transfer takes no category, so its category correction is not offered.
     $('correction-type-category').disabled = activity.activityKind === 'transfer';
     if (activity.activityKind === 'transfer' && $('correction-type').value === 'category-correction') $('correction-type').value = 'classification';
@@ -217,7 +232,15 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
     inspect: inspectActivity,
     show: showDetail,
     /** Show the selected activity again after the ledger changed, if it still exists. */
-    reshow() { if (selectedActivity && getWorkspaceActivity(session.ledger, selectedActivity)) showDetail(selectedActivity, {navigate:false}); },
+    reshow() {
+      if (!selectedActivity || !session.ledger) return;
+      if (!getEffectiveActivities(session.ledger).some(item => item.activityId === selectedActivity)) {
+        pages.closeDetail();
+        selectedActivity = null; detailEditorBaseline = null; detailActivity = null;
+        return;
+      }
+      showDetail(selectedActivity, {navigate:false});
+    },
     hasUnfinished: hasUnfinishedDetail,
     /** True when there is no unfinished edit, or the owner agrees to discard it. */
     confirmDiscard: confirmDiscardDetail,
@@ -230,7 +253,9 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
       for (const id of DETAIL_CONTROLS) $(id).disabled = !editable;
       const postingCorrection = $('correction-type').value === 'posting-status-correction';
       $('posting-date').disabled = !editable || !postingCorrection || $('posting-status').value !== 'posted';
+      const missingNewCategory = $('correction-type').value === 'category-correction' && $('category').value === NEW_CATEGORY && !$('category-new-name').value.trim();
       $('stage-correction').disabled = !editable || !selectedActivity || !$('correction-rationale').value.trim() ||
+        missingNewCategory ||
         ($('correction-type').value === 'classification' && $('classification').value === 'transfer' && !detailActivity?.transferGroupId && !$('transfer-account').value) ||
         (postingCorrection && $('posting-status').value === 'posted' && !isCalendarDate($('posting-date').value));
     },

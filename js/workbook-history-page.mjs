@@ -70,6 +70,7 @@ export function mountWorkbookHistoryPage({$, node, session, money, plural}) {
         $('workbook-history-status').textContent = '';
         show(rows);
       }).catch(() => {
+        if (loaded === ledger) loaded = null;
         if (request === token) $('workbook-history-status').textContent = 'The workbook months could not be shown. The saved records are unchanged.';
       });
     },

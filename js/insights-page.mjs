@@ -124,7 +124,7 @@ export function mountInsightsPage({$, node, money, monthLabel, dateLabel, onDism
     for (const finding of result.dismissed) dismissed.append(card(finding, true));
   }
   return {
-    render(next) { result = next; drawHome(); drawPage(); },
+    render(next) { failed = false; result = next; drawHome(); drawPage(); },
     refresh(canEdit) { editable = canEdit; for (const button of buttons) button.disabled = !editable; },
     /** Forget the findings; `failed` says they could not be calculated for the open ledger. */
     clear({failed: didFail = false} = {}) { result = null; failed = didFail; drawHome(); drawPage(); },

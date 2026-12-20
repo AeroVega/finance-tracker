@@ -197,6 +197,8 @@ export function mountHistoryMigration({
           const view = doc.defaultView;
           if (typed && typeof view?.confirm === 'function' && !view.confirm(`Remove “${row.label}” and the amounts typed for it?`)) return;
           rows[side] = rows[side].filter(item => item !== row);
+          for (const value of cells.values()) delete value[side][row.id];
+          if (typed && year !== null) { confirmations.delete(year); confirm.checked = false; }
           renderCategories(); renderGrid(); update();
         });
         item.append(input, remove);
@@ -238,8 +240,9 @@ export function mountHistoryMigration({
     if (event.key !== 'Enter') return;
     event.preventDefault?.();
     const position = gridInputs.findIndex(row => row.includes(input));
+    const col = position >= 0 ? gridInputs[position].indexOf(input) : 0;
     const next = gridInputs[position + (event.shiftKey ? -1 : 1)];
-    next?.[0]?.focus();
+    (next?.[col] ?? next?.[0])?.focus();
   }
   function markCell(input) {
     const parsed = parseCellAmount(input.value);
@@ -491,9 +494,9 @@ export function mountHistoryMigration({
     try {
       const decisions = built.input.records.map((_, recordIndex) => ({recordIndex, action:'accept', reason:note}));
       const result = await stageSummaries({input:built.input, expectedLedger, decisions});
-      if (version !== stageRevision || !isActive()) { staging = false; return; }
       for (const month of months) edited.delete(month);
       confirmations.delete(stagedYear);
+      if (version !== stageRevision || !isActive()) { staging = false; return; }
       const message = result === expectedLedger ? `${stagedYear} matches what is already saved. Nothing new was added.`
         : `${stagedYear} is added. Choose Save changes to store it in your database.`;
       staging = false;
@@ -509,6 +512,7 @@ export function mountHistoryMigration({
         : error?.code === 'reopen-before-editing' ? 'Reopen your saved data before adding a year.'
         : error?.code === 'stale-historical-summary-review' ? 'The workspace changed meanwhile. Review the year and add it again.'
         : 'This year could not be added. Nothing changed.';
+      stageStatus.focus?.();
       update();
     }
   }
@@ -542,6 +546,8 @@ export function mountHistoryMigration({
     ledger = null; saved = null; setup = null; year = null; renderedFor = null; staging = false; staleView = false;
     cells.clear(); edited.clear(); checks.clear(); confirmations.clear();
     for (const key of Object.keys(sheets)) delete sheets[key];
+    for (const input of [workbook, currency, last, opening, sheet, reason]) input.value = '';
+    confirm.checked = false;
     gridWrap.replaceChildren(); yearProblems.replaceChildren(); stageStatus.textContent = '';
     progressSummary.textContent = 'Open your saved data to start or continue the migration.';
     map.replaceChildren(); yearNav.replaceChildren(); mapFor = null;

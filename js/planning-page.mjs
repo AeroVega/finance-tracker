@@ -74,7 +74,11 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
   root.replaceChildren(header, status, budgets, projection, distribution);
   root.hidden = true;
   // The month arrows move the whole app's period, so Home and Activity show the same month.
-  const stepMonth = by => { month = shiftMonth(month, by); editing = false; onChooseMonth(month); draw(); };
+  const stepMonth = by => {
+    const next = shiftMonth(month, by);
+    if (onChooseMonth(next) === false) return;
+    month = next; editing = false; drafts = new Map(); added = []; openExclusion = null; exclusionText = ''; draw();
+  };
   prev.addEventListener('click', () => stepMonth(-1));
   next.addEventListener('click', () => stepMonth(1));
 
@@ -427,7 +431,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
       // lifetime period keeps Planning's month, because budgets are monthly.
       const shared = nextView?.scope?.month, current = today().slice(0, 7);
       if (isMonthPeriod(shared) && shared !== month && shared >= shiftMonth(current, -MONTHS_BACK) && shared <= shiftMonth(current, 1)) {
-        month = shared; editing = false; drawnFor = null;
+        month = shared; editing = false; drafts = new Map(); added = []; openExclusion = null; exclusionText = ''; drawnFor = null;
       }
       const nextAccountId = nextView?.scope?.accountId ?? '';
       if (nextAccountId !== accountId) { accountId = nextAccountId; drawnFor = null; }
@@ -454,7 +458,7 @@ export function mountPlanning({document, root, homeRoot = null, money, monthLabe
     hasUnfinishedWork: () => editing || openExclusion !== null,
     clear() {
       load = null; ledger = null; reader = null; view = null; history = null; checks = null; accountId = null; month = null;
-      editing = false; drafts = new Map(); added = []; openExclusion = null; drawnFor = null; homeFor = null;
+      editing = false; drafts = new Map(); added = []; openExclusion = null; exclusionText = ''; drawnFor = null; homeFor = null;
       root.hidden = true;
       budgetBody.replaceChildren(); distributionBody.replaceChildren(); projectionBody.replaceChildren(); monthTitle.textContent = ''; status.textContent = '';
       if (homeRoot) { homeRoot.dataset.key = ''; document.getElementById('home-budget-body')?.replaceChildren(); }

@@ -50,7 +50,7 @@ export function mountBalanceCheckPage({$, node, session, run, render, announce, 
       session.recordPosition({type:'quiet-period-withdrawal', accountId:account.accountId, quietPeriodEventId:period.eventId,
         reason:'The owner removed this quiet period.'});
       render();
-      announce(`${range(period.start, period.end)} no longer counts as having no transactions. Save changes to keep it.`, 'success');
+      announce(`${range(period.start, period.end)} no longer counts as having no transactions. Choose Undo to restore it, or Save changes to keep it.`, 'success');
     }, 'balance-check-status', 'quiet-period-withdrawal');
   }
   function balanceItem(account, balance) {
