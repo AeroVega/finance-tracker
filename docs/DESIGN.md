@@ -146,6 +146,12 @@ System sans with a fixed scale of 12/14/16/18/22/28/30px, and tabular numerals f
 
 4/8/12/16/24/32/48px spacing; 12px panel radius; 8px for controls.
 
+## Layering
+
+Every `z-index` is a `--z-*` token declared in order in `design-system.css`. `node scripts/check-css-layers.mjs` fails on a numeric `z-index` or an out-of-order token. Add a layer to the scale, not a number to a rule.
+
+Fixed and sticky chrome pins in one stack from the top of the screen: the status strip (height `--safe-top`), then the Activity filter bar (height `--filters-height`, measured in `js/workspace-chrome.mjs`), then month headers. `--filters-bottom` is the bottom edge of that stack. Content that must clear it, such as scroll targets and month headers, starts at `--filters-bottom`.
+
 ## Components
 
 - Figures are a statement row of label, exact value and one qualifier. They are not a card grid. At every width, the label and qualifier sit on the left and the value sits right-aligned in the same row.

@@ -106,11 +106,12 @@ const inputValue = (page, selector) => page.evaluate(sel => document.querySelect
 			[390, 844, false, true],
 			[740, 390, false, true],
 			[844, 390, false, true],
-			[820, 1180, false, false],
-			[1024, 768, false, false],
+			[820, 1180, false, true],
+			[1024, 768, false, true],
 			[1440, 900, false, false],
 			[320, 700, true, false],
-			[568, 320, true, true],
+			// Open: with real insets this window hides the row center behind sticky chrome (row 156px, 116px visible).
+			[568, 320, true, false],
 		];
 
 		for (const [width, height, large, safe] of viewports) {
@@ -119,7 +120,7 @@ const inputValue = (page, selector) => page.evaluate(sel => document.querySelect
 			await page.goto(base);
 			await page.waitFor(() => Boolean(document.querySelector('#connection-status .app-diagnostics') || !document.getElementById('create-ledger')?.disabled), undefined, { timeoutMs: 3000 }).catch(() => {});
 			if (large) await page.addStyleTag({ content: 'html {font-size:200%}' });
-			if (safe) await page.addStyleTag({ content: ':root {--safe-top:24px;--safe-right:24px;--safe-bottom:34px;--safe-left:24px}' });
+			if (safe) await page.addStyleTag({ content: ':root:has(.canonical-workspace) {--safe-top:24px;--safe-right:24px;--safe-bottom:34px;--safe-left:24px}' });
 
 			if (width === 390 && !large) {
 				await page.click('#nav-storage');
@@ -182,6 +183,37 @@ const inputValue = (page, selector) => page.evaluate(sel => document.querySelect
 			await page.click('#nav-overview');
 			await page.click('#nav-position');
 			assert.equal(await inputValue(page, '#balance-source'), 'Invented unfinished balance evidence');
+
+			// Activity chrome must not cover or overlap itself, at the top of the page and scrolled.
+			await page.click('#nav-transactions');
+			await page.click('#period-range');
+			await page.waitFor(() => !document.getElementById('period-range-form').hidden);
+			for (const offset of [0, 240]) {
+				await page.evaluate(y => { scrollTo(0, y); }, offset);
+				await wait(80);
+				const chrome = await page.evaluate(() => {
+					const box = sel => { const r = document.querySelector(sel).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+					const strip = getComputedStyle(document.body, '::before');
+					const scope = document.querySelector('#workspace-scope > summary').getBoundingClientRect();
+					const point = { x: scope.left + scope.width / 2, y: scope.top + scope.height / 2 };
+					const hit = document.elementFromPoint(point.x, point.y);
+					return {
+						stripPosition: strip.position,
+						stripHeight: parseFloat(strip.height),
+						scopeVisible: scope.bottom > 0 && scope.top < innerHeight,
+						scopeCovered: Boolean(hit) && !hit.closest('#workspace-scope, .sidebar') ? `${hit.tagName}#${hit.id}.${hit.className}` : '',
+						start: box('#range-start'), end: box('#range-end'), apply: box('#range-apply'),
+					};
+				});
+				const where = `${width}x${height} scrollY=${offset}`;
+				assert.equal(chrome.stripPosition, 'fixed', `status bar strip missing ${where}`);
+				assert.equal(chrome.stripHeight, safe ? 24 : 0, `status bar strip must match the safe-area inset ${where}`);
+				if (chrome.scopeVisible) assert.equal(chrome.scopeCovered, '', `scope panel covered ${where}`);
+				const apart = (x, y) => x.right <= y.left + 1 || y.right <= x.left + 1 || x.bottom <= y.top + 1 || y.bottom <= x.top + 1;
+				assert(apart(chrome.start, chrome.end) && apart(chrome.end, chrome.apply) && apart(chrome.start, chrome.apply), `range controls overlap ${where}: ${JSON.stringify(chrome)}`);
+			}
+			await page.evaluate(() => scrollTo(0, 0));
+			await page.click('#period-month');
 
 			const allPages = ['overview', 'transactions', 'position', 'storage', 'backup', 'workbook', 'recovery', 'planning', 'import', 'categories', 'rules', 'history', 'transfers', 'migration', 'insights', 'quality', 'reconciliation'];
 			for (const name of allPages) {

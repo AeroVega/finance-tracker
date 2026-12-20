@@ -78,7 +78,7 @@
 .migration-grid .migration-group { border-bottom-color: var(--line-strong); }
 .migration-grid .migration-in { box-shadow: inset 0 -2px 0 var(--series-in); }
 .migration-grid .migration-out { box-shadow: inset 0 -2px 0 var(--series-out); }
-.migration-grid .migration-month-col { position: sticky; left: 0; z-index: 1; min-width: 56px; padding-left: var(--s4); background: var(--surface); color: var(--text); font-size: var(--fs-sm); font-weight: 600; text-align: left; box-shadow: 1px 0 0 var(--line); }
+.migration-grid .migration-month-col { position: sticky; left: 0; z-index: var(--z-sticky-cell); min-width: 56px; padding-left: var(--s4); background: var(--surface); color: var(--text); font-size: var(--fs-sm); font-weight: 600; text-align: left; box-shadow: 1px 0 0 var(--line); }
 .migration-grid thead .migration-month-col { vertical-align: bottom; color: var(--muted); font-size: var(--fs-xs); }
 .migration-grid tbody tr:hover :is(td, th) { background: var(--surface-2); }
 .history-migration input.migration-cell { width: 104px; min-height: 40px; padding: 8px; border-color: var(--line); background: var(--input); font-size: var(--fs-md); font-variant-numeric: tabular-nums; text-align: right; }
