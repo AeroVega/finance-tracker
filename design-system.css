@@ -8,6 +8,19 @@
   --muted: #8a9b92;
   --line: rgb(255 255 255 / .09);
   --accent: #4be3ac;
+  /* Stacking scale, lowest to highest. Every z-index in every stylesheet is one of these tokens.
+     scripts/check-css-layers.mjs enforces that and the order. Add a layer here, not a number elsewhere. */
+  --z-sticky-cell: 1;       /* pinned first column inside a scrolling table */
+  --z-month-header: 2;      /* month header pinned under the filter bar */
+  --z-filters: 4;           /* Activity filter bar pinned under the status strip */
+  --z-bar: 8;               /* draft bar and save receipt */
+  --z-nav: 10;              /* phone bottom navigation */
+  --z-popover: 12;          /* facet panels, inside the filter bar's own layer */
+  --z-status-strip: 20;     /* opaque strip behind the translucent status bar */
+  --z-skip-link: 30;        /* skip link, visible above the status strip when focused */
+  --z-drawer-scrim: 40;     /* More drawer backdrop */
+  --z-drawer: 41;           /* More drawer */
+  --z-drawer-nav: 42;       /* side navigation kept above the drawer backdrop */
   --accent-soft: rgb(75 227 172 / .12);
   --violet: #a58cf5;
   --success: #4be3ac;
@@ -26,7 +39,7 @@ button, input, select, textarea { font: inherit; }
 button, a, input, select, textarea, summary { -webkit-tap-highlight-color: rgb(75 227 172 / .16); }
 :is(button, input, select, textarea, a, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 ::selection { color: var(--text); background: #1d5742; }
-.skip-link { position: fixed; top: -100px; left: 16px; z-index: 30; background: var(--accent); color: #042117; padding: 12px 18px; border-radius: 10px; font-weight: 650; }
+.skip-link { position: fixed; top: -100px; left: 16px; z-index: var(--z-skip-link); background: var(--accent); color: #042117; padding: 12px 18px; border-radius: 10px; font-weight: 650; }
 .skip-link:focus { top: 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }

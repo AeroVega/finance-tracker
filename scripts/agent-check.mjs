@@ -21,7 +21,7 @@ Modes (defaults to --fast if no individual check flag is passed):
   --full           Run --syntax, --contracts, --ui, --journeys, and --bench --quick
 Individual checks:
   --syntax         Check syntax (node --check) of all js/, components/, prototype/, scripts/ files
-  --contracts      Run audit-error-codes, generate-error-code-docs --check, and check-docs
+  --contracts      Run audit-error-codes, generate-error-code-docs --check, check-docs, and check-css-layers
   --ui             Run scripts/check-apple-ui.cjs across all 9 viewports
   --journeys       Run scripts/verify-journeys.mjs (pass --journey=<name> to filter)
   --bench          Run scripts/bench-app.mjs --quick
@@ -93,6 +93,7 @@ if (want.contracts) {
 		runNode(['scripts/audit-error-codes.mjs']);
 		runNode(['scripts/generate-error-code-docs.mjs', '--check']);
 		runNode(['scripts/check-docs.mjs']);
+		runNode(['scripts/check-css-layers.mjs']);
 	});
 }
 
