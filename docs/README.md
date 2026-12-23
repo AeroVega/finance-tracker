@@ -50,6 +50,7 @@ When documents disagree, resolve it at the source instead of adding another summ
 | --- | --- |
 | [Full-snapshot storage](FULL_SNAPSHOT_STORAGE.md) | The verified-snapshot protocol: authority, verification, recovery, bounds |
 | [Lean ledger storage](LEAN_LEDGER_STORAGE.md) | The format of new folders: what differs from full-snapshot v1, limits and audits |
+| [Five-year storage test](FIVE_YEAR_STORAGE_TEST.md) | The realistic five-year measurement against lean ledger v1 limits and the supported result |
 | [Backup and recovery](FULL_SNAPSHOT_BACKUP_RECOVERY.md) | Encrypted portable backup and restore |
 | [Persistence data class](PERSISTENCE_DATA_CLASS.md) | Synthetic versus production release gate |
 | [Storage terminology](STORAGE_TERMINOLOGY.md) | Active format versus retired version names |
