@@ -124,3 +124,62 @@ The fixture leaves out three parts that have no public input it can control: Ins
 - Open time is modelled with the `phone` latency profile and the invented HTTP Drive in Node. It is not an iPhone or a live Drive timing.
 - Memory use on the iPhone is not measured.
 - `--backup-out` writes an encrypted backup of the measured ledger for a device restore check. This run did not use it.
+
+## 2026-12-24: review decisions store an event count
+
+**Supported result:** lean ledger v1 holds five years of the same invented history at 28.9% of the stored-size limit and 34.3% of the record limit, and refuses the save in year 15, so it supports 14 years and passes the 10-year line.
+
+The lean encoding now stores a review decision's `existingEventIds` as a count. See [snapshot encoding](LEAN_LEDGER_STORAGE.md#snapshot-encoding). The canonical ledger and the fixture did not change.
+
+- **Code:** branch `fix/review-decision-event-prefix`, based on `main` at `deb2edc`.
+- **Node:** v26.13.1 on Windows. Seed 1. The 2026-12-23 run used Node v22.24.0 on Linux.
+- **Command:** `node scripts/bench-app.mjs --fixture=realistic --years=5 --find-limit --saves-per-year=50 --breakdown`
+- **Drive space trigger:** the owner raised `DRIVE_REVIEW_TRIGGER_BYTES` from 100 MB to 1 GB of saved history on 2026-12-24.
+
+| Measure | 2026-12-23 | 2026-12-24 | Pass line | Outcome |
+| --- | --- | --- | --- | --- |
+| Stored bytes at 5 years, 725 a year | 2,120,750, 42.4% | 1,445,111, 28.9% | 50% | Pass |
+| Record bytes at 5 years, 725 a year | 12,826,294, 38.2% | 11,502,727, 34.3% | 50% | Pass |
+| Stored bytes at 5 years, 1,450 a year | Refused | 2,566,496, 51.3% | 50% | Fail |
+| Record bytes at 5 years, 1,450 a year | 27,838,741, 83.0% | 21,276,838, 63.4% | 50% | Fail |
+| Years that fit, 725 a year | 8 | 14 | 10 years | Pass |
+| Drive space after 5 years at 50 saves a year | 257.9 MB | 185.3 MB in 250 saves | Review trigger, not a failure | No review |
+| Modelled phone open at 5 years | 5.41 s, 2,085 KB down. Save 14.02 s | 5.29 s, 33 requests, 1,425 KB down. Save 10.49 s | 60 s | Pass |
+
+Twice the owner's volume now saves at five years, but it is still over the 50% line.
+
+| Year | Stored bytes | Share of 5,000,000 | Record bytes | Share of 32 MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 297,642 | 6.0% | 2,357,302 | 7.0% |
+| 2 | 585,741 | 11.7% | 4,661,913 | 13.9% |
+| 3 | 873,442 | 17.5% | 6,947,046 | 20.7% |
+| 4 | 1,159,544 | 23.2% | 9,219,839 | 27.5% |
+| 5 | 1,445,111 | 28.9% | 11,502,727 | 34.3% |
+| 6 | 1,732,111 | 34.6% | 13,788,549 | 41.1% |
+| 7 | 2,018,672 | 40.4% | 16,068,937 | 47.9% |
+| 8 | 2,307,886 | 46.2% | 18,374,558 | 54.8% |
+| 9 | 2,591,026 | 51.8% | 20,645,864 | 61.5% |
+| 10 | 2,873,144 | 57.5% | 22,901,526 | 68.3% |
+| 11 | 3,157,636 | 63.2% | 25,165,107 | 75.0% |
+| 12 | 3,437,244 | 68.7% | 27,399,955 | 81.7% |
+| 13 | 3,720,771 | 74.4% | 29,655,521 | 88.4% |
+| 14 | 4,005,205 | 80.1% | 31,921,095 | 95.1% |
+| 15 | Refused | | 34,213,748 | 102.0% |
+
+The record limit now binds first. The year-15 records are over 32 MiB. Stored bytes grew by about 285,000 a year, so they would still be under 5,000,000. The benchmark prints `byte-limit` for both limits.
+
+Each collection gzipped alone at five years:
+
+| Collection | Records | Gzip bytes alone |
+| --- | ---: | ---: |
+| `observations` | 5,400 | 891,481 |
+| `events` | 3,801 | 349,292 |
+| `imports` | 300 | 147,610 |
+| `positionEvents` | 360 | 17,048 |
+| `activities` | 3,799 | 13,411 |
+| `reviewDecisions` | 20 | 1,683 |
+| Other collections | 298 | 22,366 |
+
+`reviewDecisions` fell from 677,306 bytes to 1,683. The other collections did not change.
+
+The record limit counts the stored records, so it no longer counts the event ID lists. Open and save still rebuild the lists in memory, and their size still grows with the square of the history. The 1.3 MB drop in record bytes at five years is those lists. Memory use on the iPhone is not measured.

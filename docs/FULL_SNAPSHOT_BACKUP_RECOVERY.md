@@ -28,7 +28,7 @@ A plaintext SHA-256 checksum detects accidental corruption, not malicious replac
 
 ## Retention and capacity
 
-**Owner review trigger (decided 2026-11-24):** when the saved history passes 100 MB, or Open takes over 60 seconds on the owner's iPhone, stop and revisit retention before continuing.
+**Owner review trigger:** when the saved history passes 1 GB, or Open takes over 60 seconds on the owner's iPhone, stop and revisit retention before continuing. The owner decided both triggers on 2026-11-24, with 100 MB of saved history, and raised that figure to 1 GB on 2026-12-24.
 
 Portable backup contains logical history and provenance, not original CSV payloads or physical Drive revision history. Restore must reject unsupported archives that carry originals. See [ADR-010](ARCHITECTURE_DECISIONS.md#adr-010-local-only-original-csv-files).
 

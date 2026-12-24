@@ -44,7 +44,9 @@ Keep the source folder until you have checked the restored copy. An interrupted 
 
 `js/lean-ledger-codec.mjs` turns a ledger into stored bytes in two steps.
 
-1. **Records.** An activity created from an observation is stored as `leanFrom`, the position of that observation, plus only the fields that differ from the observation's `candidate`. A field the activity lacks is listed in `leanAbsent`. A `candidate` field equal to the same field of its observation is dropped, and the bit mask `leanShared` names the dropped fields. The top-level `leanEncoding` is `lean-ledger-v1-records`. Every dropped value is an exact copy of a stored value. `encodeLeanLedger` decodes its own output and fails with `invalid-canonical-ledger` unless the canonical bytes match.
+1. **Records.** An activity created from an observation is stored as `leanFrom`, the position of that observation, plus only the fields that differ from the observation's `candidate`. A field the activity lacks is listed in `leanAbsent`. A `candidate` field equal to the same field of its observation is dropped, and the bit mask `leanShared` names the dropped fields. A review decision's `existingEventIds` lists every event ID at the time of the decision. When the list equals the first N event IDs of `events`, the decision stores `leanEventCount: N` in its place. Any other list is stored whole. The top-level `leanEncoding` is `lean-ledger-v1-records-2`. Every dropped value can be copied back from stored values. `encodeLeanLedger` decodes its own output and fails with `invalid-canonical-ledger` unless the canonical bytes match.
+
+   Snapshots and backups written before 2026-12-24 have `lean-ledger-v1-records` and whole lists. They still decode. A build that knows only that value refuses `lean-ledger-v1-records-2` with `invalid-canonical-ledger`, so it cannot open a folder or restore a backup that a newer build wrote.
 2. **Compression.** The canonical JSON of the records is gzipped with the browser's `CompressionStream`. Decompression stops once the output passes the record limit.
 
 The envelope's SHA-256 and byte length bind the stored gzip bytes. Open checks the hash, decompresses, decodes the records and validates the ledger. Save compares the decoded ledger with the candidate, so a compressor that produces different bytes for the same input still verifies.
@@ -57,7 +59,7 @@ Each limit has its derivation. Measurements use invented data.
 
 - **Stored snapshot: 5,000,000 bytes.** The app uploads with `uploadType=multipart`. Google's [upload guide](https://developers.google.com/workspace/drive/api/guides/manage-uploads) describes multipart as the upload type for "a small file (5 MB or less)" and recommends resumable uploads above 5 MB. Checked 2026-12-01.
 - **Records: 32 MiB of canonical lean JSON.** Lean records cost 1,728 bytes per transaction in the dense fixture (`node tests/benchmark-lean-ledger.mjs`), so 32 MiB holds about 19,400 transactions. At the owner's 725 transactions a year that is about 26 years. In Node 26, decoding and validating a lean snapshot raised peak resident memory by about 8 KB per transaction: 27 MB at 2,340 transactions, 71 MB at 7,020 and 95 MB at 11,700. At the limit that is about 160 MB while one snapshot decodes. A decoded ledger then retained about 1.9 KB of heap per transaction, about 37 MB at the limit. A save holds about five decoded ledgers at once: the input, the candidate, the base and the two re-reads after publication. This is Node memory, not iPhone Safari memory, which is not measured.
-- **Which limit binds first.** With random IDs the dense fixture compresses to about 171 bytes per transaction, so 5,000,000 stored bytes holds about 29,000 transactions and the record limit binds first. Real descriptions vary more and compress less. If real data compresses to half that ratio, the stored limit binds first at about 14,600 transactions, 20 years at the owner's volume. The [five-year storage test](FIVE_YEAR_STORAGE_TEST.md) measured a realistic invented history on 2026-12-23: the stored limit binds first, so 8 years fit and year 9 is refused.
+- **Which limit binds first.** With random IDs the dense fixture compresses to about 171 bytes per transaction, so 5,000,000 stored bytes holds about 29,000 transactions and the record limit binds first. Real descriptions vary more and compress less. If real data compresses to half that ratio, the stored limit binds first at about 14,600 transactions, 20 years at the owner's volume. The [five-year storage test](FIVE_YEAR_STORAGE_TEST.md#2026-12-24-review-decisions-store-an-event-count) measured a realistic invented history on 2026-12-24: the record limit binds first, so 14 years fit and year 15 is refused.
 
 - **History: 1,000,000 revisions.** No operation reads more than the two newest revisions, so the count bounds no cost. The limit keeps revision numbers far inside their 16-digit field. It is about 270 saves a day for ten years. Full-snapshot v1 keeps 10,000, because its Open reads every revision.
 
@@ -94,7 +96,7 @@ Drive space is the one cost that grows with the number of saves: each save keeps
 | 50, about 1 a week | 90 to 190 MB | 0.4 to 0.75 GB | 1.5 to 3 GB |
 | 150, about 3 a week | 280 to 560 MB | 1.1 to 2.3 GB | 4.5 to 9 GB |
 
-Drive files count against the owner's Google storage quota, which Gmail and Google Photos share. The [owner review trigger](FULL_SNAPSHOT_BACKUP_RECOVERY.md#retention-and-capacity) of 100 MB of saved history still applies.
+Drive files count against the owner's Google storage quota, which Gmail and Google Photos share. The [owner review trigger](FULL_SNAPSHOT_BACKUP_RECOVERY.md#retention-and-capacity) of 1 GB of saved history applies. It was 100 MB from 2026-11-24 to 2026-12-24.
 
 ## Backup format
 

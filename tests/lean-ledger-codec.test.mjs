@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {canonicalizeJcs} from '../js/transaction-protocol.mjs';
-import {randomBytes} from 'node:crypto';
+import {randomBytes, webcrypto} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {gzipSync} from 'node:zlib';
 import {encodeLeanLedger, decodeLeanLedger, encodeLeanSnapshot, decodeLeanSnapshot, LEAN_LEDGER_ENCODING, LEAN_LEDGER_LIMITS} from '../js/lean-ledger-codec.mjs';
 import {createSyntheticFinancialYear} from '../js/synthetic-financial-year.mjs';
 import {createSyntheticFinancialPosition} from '../js/synthetic-financial-position.mjs';
-import {createLedger, validateLedger} from '../js/canonical-import.mjs';
+import {createLedger, validateLedger, applyReviewDecision, reverseReviewDecision} from '../js/canonical-import.mjs';
+import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
+import {decodeFullSnapshotBackup} from '../js/full-snapshot-backup.mjs';
+import {classify, reviewDecisionLedger, reviewOptions, unreviewedLedger} from './helpers/review-decision-ledger.mjs';
+import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
+import {leanDriveStorage} from './helpers/lean-drive-storage.mjs';
 import {denseLedgerFixture} from './helpers/dense-ledger-fixture.mjs';
 
 // Invented ledgers only. Decoding must restore the exact canonical bytes.
@@ -62,6 +68,72 @@ test('a stored shape that is not lean ledger v1, or points at no observation, is
 	const stored = roundTrip(year);
 	stored.activities[0].leanFrom = stored.observations.length;
 	assert.throws(() => decodeLeanLedger(stored), /invalid-canonical-ledger/);
+});
+
+const reviewed = reviewDecisionLedger();
+
+test('a review decision stores how many events existed, not their IDs', () => {
+	assert.ok(reviewed.reviewDecisions.some(decision => decision.action === 'reverse'));
+	const stored = roundTrip(reviewed);
+	assert.deepEqual(stored.reviewDecisions.map(decision => decision.leanEventCount), reviewed.reviewDecisions.map(decision => decision.existingEventIds.length));
+	assert.ok(stored.reviewDecisions.every(decision => !Object.hasOwn(decision, 'existingEventIds')));
+	assert.ok(canonicalizeJcs(stored.reviewDecisions).length < canonicalizeJcs(reviewed.reviewDecisions).length);
+	assert.equal(validateLedger(decodeLeanLedger(stored)), true);
+});
+
+test('a list that is not the start of the events is stored whole', () => {
+	const ledger = structuredClone(reviewed), ids = ledger.events.map(event => event.eventId);
+	assert.ok(ids.length > 0);
+	const lists = [['00000000-0000-4000-8000-00000000ffff'], [...ids, ids[0]], [ids.at(-1), ...ids]];
+	lists.forEach((list, index) => { ledger.reviewDecisions[index].existingEventIds = list; });
+	const stored = roundTrip(ledger);
+	lists.forEach((list, index) => {
+		assert.deepEqual(stored.reviewDecisions[index].existingEventIds, list);
+		assert.equal(Object.hasOwn(stored.reviewDecisions[index], 'leanEventCount'), false);
+	});
+});
+
+test('an event count the stored events cannot satisfy is refused', () => {
+	const stored = roundTrip(reviewed);
+	for (const leanEventCount of [-1, 0.5, '1', stored.events.length + 1]) {
+		const bad = structuredClone(stored);
+		bad.reviewDecisions[0].leanEventCount = leanEventCount;
+		assert.throws(() => decodeLeanLedger(bad), {code:'invalid-canonical-ledger'});
+	}
+	stored.reviewDecisions[0].existingEventIds = [];
+	assert.throws(() => decodeLeanLedger(stored), {code:'invalid-canonical-ledger'});
+});
+
+test('a snapshot and a backup written with the first record encoding decode to the same ledger', async () => {
+	const fixture = JSON.parse(readFileSync(new URL('./fixtures/lean-ledger-records-v1.json', import.meta.url), 'utf8'));
+	const snapshot = new Uint8Array(Buffer.from(fixture.snapshot, 'base64'));
+	assert.equal(canonicalizeJcs(await decodeLeanSnapshot(snapshot)), canonicalizeJcs(reviewed));
+	const backup = new TextEncoder().encode(fixture.backup);
+	assert.equal(canonicalizeJcs(await decodeFullSnapshotBackup(backup, {cryptoImpl:webcrypto})), canonicalizeJcs(reviewed));
+});
+
+test('after save and reopen, a reversal is refused only when a later event touches the activity', async () => {
+	const options = reviewOptions();
+	let ledger = unreviewedLedger(options);
+	const [first, second] = ledger.observations.filter(observation => observation.disposition === 'review').map(observation => observation.observationId);
+	ledger = applyReviewDecision(ledger, {observationId:first, action:'keep-separate'}, options);
+	ledger = applyReviewDecision(ledger, {observationId:second, action:'keep-separate'}, options);
+	const [touched, untouched] = ledger.reviewDecisions;
+	ledger = classify(ledger, touched.activityId, options);
+
+	const storage = leanDriveStorage({http:new HttpFullSnapshotDrive()});
+	const session = new CanonicalWorkspaceSession({storage, online:() => true});
+	try {
+		session.preview(ledger);
+		await session.savePreviewToNewCopy();
+		await storage.reopenIndependent();
+		await session.reopen();
+		assert.throws(() => reverseReviewDecision(session.ledger, {reviewDecisionId:touched.reviewDecisionId}, options), {code:'review-reversal-dependency'});
+		const reversed = reverseReviewDecision(session.ledger, {reviewDecisionId:untouched.reviewDecisionId}, options);
+		assert.equal(reversed.reviewDecisions.at(-1).supersedesDecisionId, untouched.reviewDecisionId);
+	} finally {
+		await session.release().catch(() => {});
+	}
 });
 
 // Stored snapshot bytes: gzip of the canonical records, with both limits enforced.
