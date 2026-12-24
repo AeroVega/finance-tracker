@@ -3,9 +3,11 @@
 // Invented data only.
 // Usage:
 //   node scripts/bench-app.mjs [--years=1,3,5] [--quick] [--format=lean-ledger-v1|full-snapshot-v1] [--latency=phone|slow|none] [--no-browser] [--mobile] [--json] [--save=<file>] [--compare=<baseline.json>]
+//   node scripts/bench-app.mjs --fixture=realistic [--years=5] [--transactions-per-year=725] [--seed=1] [--find-limit] [--saves-per-year=50] [--backup-out=<dir>]
 import assert from 'node:assert/strict';
 import { randomUUID, webcrypto } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
@@ -15,11 +17,13 @@ import { CanonicalWorkspaceSession } from '../js/canonical-workspace-session.mjs
 import { buildDataQuality } from '../js/data-quality.mjs';
 import { GoogleDriveTransactionAdapter } from '../js/drive-transaction-engine.mjs';
 import { FullSnapshotApplication, inspectFullSnapshotFolder } from '../js/full-snapshot-application.mjs';
+import { encodeFullSnapshotBackup } from '../js/full-snapshot-backup.mjs';
 import { FULL_SNAPSHOT_LIMITS } from '../js/full-snapshot-storage.mjs';
 import { buildInsights } from '../js/insights.mjs';
 import { decodeLeanSnapshot, encodeLeanLedger, encodeLeanSnapshot, LEAN_LEDGER_LIMITS } from '../js/lean-ledger-codec.mjs';
 import { canonicalizeJcs } from '../js/transaction-protocol.mjs';
 import { denseLedgerFixture } from '../tests/helpers/dense-ledger-fixture.mjs';
+import { FIVE_YEAR_FIXTURE_DEFAULTS, fiveYearHistoryFixture } from '../tests/helpers/five-year-history-fixture.mjs';
 import { HttpFullSnapshotDrive } from '../tests/helpers/http-full-snapshot-drive.mjs';
 import { CdpBrowser } from './lib/cdp-browser.mjs';
 import { startSandboxServer } from './lib/sandbox-server.mjs';
@@ -40,7 +44,14 @@ if (args.help) {
   --mobile            Use 390x844 touch viewport for browser benchmarks
   --json              Emit JSON only
   --save=<file>       Save structured JSON results to <file>
-  --compare=<file>    Compare current results against a saved baseline JSON`);
+  --compare=<file>    Compare current results against a saved baseline JSON
+  --fixture=<name>    dense (default) or realistic, the invented five-year history
+  --transactions-per-year=<n>  Realistic fixture volume (default 725)
+  --seed=<n>          Realistic fixture seed (default 1)
+  --find-limit        Realistic fixture: grow a year at a time to the stored-size refusal or 30 years
+  --saves-per-year=<n>  Realistic fixture: saves a year for the Drive space model (default 50)
+  --backup-out=<dir>  Realistic fixture: write an encrypted backup of the measured ledger to <dir>
+  --breakdown         Realistic fixture: gzip each stored collection separately at the measured year`);
 	process.exit(0);
 }
 
@@ -52,6 +63,17 @@ const latencyName = typeof args.latency === 'string' ? args.latency : 'phone';
 const skipBrowser = Boolean(args['no-browser']);
 const mobile = Boolean(args.mobile);
 const jsonOnly = Boolean(args.json);
+
+// Realistic fixture pass lines. Owner choices, 2026-12-10, from the five-year storage test plan.
+const SAVES_PER_YEAR = 50;
+const PASS_SHARE = 0.5; // stored and record bytes each at or under this share of their limit at five years
+const MIN_YEARS_SUPPORTED = 10;
+// docs/LEAN_LEDGER_STORAGE.md: the owner's volume, about 725 transactions a year.
+const OWNER_TRANSACTIONS_PER_YEAR = 725;
+// docs/FULL_SNAPSHOT_BACKUP_RECOVERY.md, owner review trigger decided 2026-11-24.
+const DRIVE_REVIEW_TRIGGER_BYTES = 100_000_000;
+const PHONE_OPEN_REVIEW_SECONDS = 60;
+const FIND_LIMIT_MAX_YEARS = 30;
 
 const LATENCY_PROFILES = {
 	none: { readMs: 0, writeMs: 0, upBytesPerSecond: Infinity, downBytesPerSecond: Infinity },
@@ -329,6 +351,12 @@ function printRow(row) {
 	}
 }
 
+if (args.fixture === 'realistic') {
+	await runRealistic();
+	process.exit(0);
+}
+assert.ok(args.fixture === undefined || args.fixture === 'dense', `Unknown fixture "${args.fixture}"`);
+
 if (!jsonOnly) {
 	console.log(`Finance Tracker scale benchmark (${format}, Drive=${latencyName}, Node=${process.version})`);
 }
@@ -462,4 +490,127 @@ if (jsonOnly) {
 			console.log(`  ${row.years}y: ${parts.join(' | ')}`);
 		}
 	}
+}
+
+// Realistic five-year storage test. See docs/FIVE_YEAR_STORAGE_TEST.md.
+
+async function measureSize(ledger) {
+	const recordBytes = Buffer.byteLength(canonicalizeJcs(encodeLeanLedger(ledger)));
+	try {
+		return { recordBytes, storedBytes: (await encodeLeanSnapshot(ledger)).bytes.length, refused: null };
+	} catch (error) {
+		return { recordBytes, storedBytes: null, refused: error.code || error.message };
+	}
+}
+
+// Builds the fixture once, keeping month-end sizes, the ledger at `years`, and,
+// with `findLimit`, year-end sizes until the stored-size or record refusal.
+async function buildRealistic({ years, transactionsPerYear, seed, findLimit }) {
+	const monthStored = [], yearSizes = [];
+	let measured = null, refusal = null;
+	const stop = new Error('fixture-limit-reached');
+	const t0 = performance.now();
+	try {
+		await fiveYearHistoryFixture({
+			years: findLimit ? FIND_LIMIT_MAX_YEARS : years, transactionsPerYear, seed,
+			onMonthEnd: async (ledger, { index }) => {
+				const monthsDone = index + 1;
+				if (monthsDone <= years * 12) {
+					const size = await measureSize(ledger);
+					monthStored.push(size.storedBytes);
+					if (monthsDone === years * 12) measured = { ledger, ...size, transactions: getEffectiveActivities(ledger).length };
+				}
+				if (findLimit && monthsDone % 12 === 0) {
+					const size = monthsDone <= years * 12 && monthsDone === years * 12 ? measured : await measureSize(ledger);
+					yearSizes.push({ year: monthsDone / 12, recordBytes: size.recordBytes, storedBytes: size.storedBytes, refused: size.refused });
+					if (!jsonOnly) console.log(`  year ${monthsDone / 12}: stored ${size.storedBytes ?? size.refused}, records ${size.recordBytes} (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
+					if (size.refused || size.recordBytes > LEAN_LEDGER_LIMITS.recordBytes) { refusal = size.refused || 'byte-limit'; throw stop; }
+				}
+			},
+		});
+	} catch (error) {
+		if (error !== stop) throw error;
+	}
+	return { monthStored, yearSizes, measured, refusal, buildSeconds: +((performance.now() - t0) / 1000).toFixed(1) };
+}
+
+// Every save keeps a compressed copy of the whole ledger. A save is charged the
+// stored size at the end of its month, which slightly overstates mid-month saves.
+function driveSpace(monthStored, savesPerYear) {
+	let total = 0, saves = 0, triggerYear = null;
+	monthStored.forEach((stored, month) => {
+		const due = Math.round(savesPerYear * (month + 1) / 12) - saves;
+		total += due * stored;
+		saves += due;
+		if (triggerYear === null && total > DRIVE_REVIEW_TRIGGER_BYTES) triggerYear = Math.floor(month / 12) + 1;
+	});
+	return { totalBytes: total, saves, triggerYear };
+}
+
+async function runRealistic() {
+	const years = Number(args.years ?? FIVE_YEAR_FIXTURE_DEFAULTS.years);
+	const transactionsPerYear = Number(args['transactions-per-year'] ?? OWNER_TRANSACTIONS_PER_YEAR);
+	const seed = Number(args.seed ?? FIVE_YEAR_FIXTURE_DEFAULTS.seed);
+	const savesPerYear = Number(args['saves-per-year'] ?? SAVES_PER_YEAR);
+	const findLimit = Boolean(args['find-limit']);
+	assert.ok(Number.isInteger(years) && years >= 1 && Number.isInteger(transactionsPerYear) && Number.isInteger(seed) && savesPerYear > 0, 'Invalid realistic fixture options');
+	assert.equal(format, 'lean-ledger-v1', 'The realistic fixture measures lean ledger v1');
+	if (!jsonOnly) console.log(`Finance Tracker realistic storage test (lean-ledger-v1, ${years} years, ${transactionsPerYear}/year, seed ${seed}, Node=${process.version})`);
+
+	if (!jsonOnly) console.log('Building the owner-volume history...');
+	const base = await buildRealistic({ years, transactionsPerYear, seed, findLimit });
+	assert.ok(base.measured, 'The fixture stopped before the measured year');
+	if (!jsonOnly) console.log(`Building the ${transactionsPerYear * 2}/year history...`);
+	const double = await buildRealistic({ years, transactionsPerYear: transactionsPerYear * 2, seed, findLimit: false });
+
+	const share = size => ({
+		storedBytes: size.storedBytes,
+		storedShare: size.storedBytes === null ? null : +(size.storedBytes / LEAN_LEDGER_LIMITS.storedBytes).toFixed(3),
+		recordBytes: size.recordBytes,
+		recordShare: +(size.recordBytes / LEAN_LEDGER_LIMITS.recordBytes).toFixed(3),
+		refused: size.refused,
+	});
+	const passes = size => size.storedBytes !== null && size.storedBytes / LEAN_LEDGER_LIMITS.storedBytes <= PASS_SHARE && size.recordBytes / LEAN_LEDGER_LIMITS.recordBytes <= PASS_SHARE;
+	const atYears = { transactions: base.measured.transactions, ...share(base.measured), pass: passes(base.measured) };
+	const atDouble = { transactions: double.measured.transactions, ...share(double.measured), pass: passes(double.measured) };
+	let limit = null;
+	if (findLimit) {
+		const fits = base.yearSizes.filter(row => !row.refused && row.recordBytes <= LEAN_LEDGER_LIMITS.recordBytes);
+		const supportedYears = fits.at(-1)?.year ?? 0;
+		limit = { supportedYears, refusal: base.refusal, reachedCap: !base.refusal, pass: supportedYears >= MIN_YEARS_SUPPORTED, years: base.yearSizes };
+	}
+	const drive = driveSpace(base.monthStored, savesPerYear);
+	// Each collection gzipped alone. The parts sum to slightly more than the whole snapshot.
+	const breakdown = args.breakdown ? Object.fromEntries(Object.entries(encodeLeanLedger(base.measured.ledger))
+		.filter(([, value]) => Array.isArray(value))
+		.map(([key, value]) => [key, { records: value.length, gzipBytes: gzipSync(Buffer.from(canonicalizeJcs(value))).length }])) : null;
+	const open = await measureDrive(base.measured.ledger, years);
+	const modelledOpen = open.refused ? { refused: open.refused } : { ...open.open, saveSeconds: open.save.seconds, pass: open.open.seconds <= PHONE_OPEN_REVIEW_SECONDS };
+
+	if (typeof args['backup-out'] === 'string') {
+		mkdirSync(args['backup-out'], { recursive: true });
+		const file = join(args['backup-out'], `invented-${years}-year-lean-backup.json`);
+		writeFileSync(file, await encodeFullSnapshotBackup(base.measured.ledger, { format: 'lean-ledger-v1', cryptoImpl: webcrypto, password: 'Invented five-year backup' }));
+		if (!jsonOnly) console.log(`Encrypted backup written to ${file} (password "Invented five-year backup")`);
+	}
+
+	const payload = {
+		timestamp: new Date().toISOString(), node: process.version, platform: process.platform, fixture: 'realistic',
+		options: { years, transactionsPerYear, seed, savesPerYear, latency: latencyName },
+		passLines: { PASS_SHARE, MIN_YEARS_SUPPORTED, SAVES_PER_YEAR, OWNER_TRANSACTIONS_PER_YEAR, DRIVE_REVIEW_TRIGGER_BYTES, PHONE_OPEN_REVIEW_SECONDS, limits: LEAN_LEDGER_LIMITS },
+		atYears, atDoubleVolume: atDouble, limit, breakdown, drive: { ...drive, savesPerYear, years }, modelledOpen,
+		buildSeconds: { base: base.buildSeconds, double: double.buildSeconds },
+	};
+	if (args.save) writeFileSync(String(args.save), JSON.stringify(payload, null, 2) + '\n');
+	if (jsonOnly) { console.log(JSON.stringify(payload, null, 2)); return; }
+	const pct = value => value === null ? 'refused' : `${(value * 100).toFixed(1)}%`;
+	const verdict = ok => ok ? 'pass' : 'FAIL';
+	console.log(`\n=== Realistic history, ${years} years ===`);
+	console.log(`  ${transactionsPerYear}/year: ${atYears.transactions} transactions, stored ${atYears.storedBytes} bytes (${pct(atYears.storedShare)} of 5,000,000), records ${atYears.recordBytes} bytes (${pct(atYears.recordShare)} of 32 MiB): ${verdict(atYears.pass)} at ${PASS_SHARE * 100}%`);
+	console.log(`  ${transactionsPerYear * 2}/year: ${atDouble.transactions} transactions, stored ${atDouble.storedBytes ?? atDouble.refused} bytes (${pct(atDouble.storedShare)}), records ${atDouble.recordBytes} bytes (${pct(atDouble.recordShare)}): ${verdict(atDouble.pass)} at ${PASS_SHARE * 100}%`);
+	if (limit) console.log(`  Supported years: ${limit.supportedYears}${limit.reachedCap ? ` (cap ${FIND_LIMIT_MAX_YEARS})` : ` (refused in year ${limit.supportedYears + 1}: ${limit.refusal})`}: ${verdict(limit.pass)} at ${MIN_YEARS_SUPPORTED}`);
+	console.log(`  Drive space after ${years} years at ${savesPerYear} saves/year: ${(drive.totalBytes / 1e6).toFixed(1)} MB in ${drive.saves} saves; passes 100 MB in year ${drive.triggerYear ?? 'none'} (review trigger, not a failure)`);
+	if (breakdown) for (const [key, part] of Object.entries(breakdown)) console.log(`  ${key}: ${part.records} records, ${part.gzipBytes} gzip bytes alone`);
+	if (modelledOpen.refused) console.log(`  Modelled phone open: refused (${modelledOpen.refused})`);
+	else console.log(`  Modelled phone open (${latencyName} profile, not a device timing): ${modelledOpen.seconds} s, ${modelledOpen.requests} requests, ${modelledOpen.downloadedKB} KB; save ${modelledOpen.saveSeconds} s: ${verdict(modelledOpen.pass)} at ${PHONE_OPEN_REVIEW_SECONDS} s`);
 }
