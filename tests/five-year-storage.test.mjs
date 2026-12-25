@@ -2,10 +2,8 @@
 // invented year of it, through save, reopen, encrypted backup and restore.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {webcrypto} from 'node:crypto';
 import {getEffectiveActivities, summarizeLedgerPeriods} from '../js/canonical-import.mjs';
 import {CanonicalWorkspaceSession} from '../js/canonical-workspace-session.mjs';
-import {FullSnapshotApplication} from '../js/full-snapshot-application.mjs';
 import {categoryCatalog} from '../js/category-catalog.mjs';
 import {ruleCatalog} from '../js/rule-catalog.mjs';
 import {buildFinancialPosition} from '../js/financial-position.mjs';
@@ -13,22 +11,11 @@ import {encodeLeanSnapshot, LEAN_LEDGER_LIMITS} from '../js/lean-ledger-codec.mj
 import {canonicalizeJcs} from '../js/transaction-protocol.mjs';
 import {fiveYearHistoryFixture} from './helpers/five-year-history-fixture.mjs';
 import {HttpFullSnapshotDrive} from './helpers/http-full-snapshot-drive.mjs';
+import {leanDriveStorage} from './helpers/lean-drive-storage.mjs';
 
 const first = await fiveYearHistoryFixture({years:1, seed:7});
 const {ledger} = first;
 
-function driveStorage(drive) {
-  const create = () => new FullSnapshotApplication({folderId:drive.http.folderId, format:'lean-ledger-v1',
-    accessToken:() => 'invented-test-token', fetchImpl:drive.http.fetch, cryptoImpl:webcrypto, visibilityDelayMs:0,
-    setIntervalImpl:() => 1, clearIntervalImpl:() => {}, lifecycleTarget:null, isOnline:() => true});
-  return {
-    lifecycle:null,
-    async connect({requireExisting = false} = {}) { this.lifecycle = create(); await this.lifecycle.start({initialize:!requireExisting}); },
-    createLedgerStore() { return this.lifecycle.createLedgerStore(); },
-    async release() { const result = await this.lifecycle?.release(); this.lifecycle = null; return result; },
-    async reopenIndependent() { await this.release(); await this.connect({requireExisting:true}); return this.lifecycle; },
-  };
-}
 // Every report total the owner reads for the year, and the year-end position.
 function reports(value) {
   const months = Array.from({length:12}, (_, i) => {
@@ -71,7 +58,7 @@ test('lean ledger v1 admits the save, reopens it byte for byte, and restores its
   const encoded = await encodeLeanSnapshot(ledger);
   assert.ok(encoded.bytes.length < LEAN_LEDGER_LIMITS.storedBytes);
   const expected = canonicalizeJcs(ledger), expectedReports = reports(ledger);
-  const drive = {http:new HttpFullSnapshotDrive()}, storage = driveStorage(drive);
+  const drive = {http:new HttpFullSnapshotDrive()}, storage = leanDriveStorage(drive);
   const session = new CanonicalWorkspaceSession({storage, online:() => true});
   try {
     session.preview(ledger);

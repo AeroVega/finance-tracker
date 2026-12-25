@@ -70,8 +70,9 @@ const PASS_SHARE = 0.5; // stored and record bytes each at or under this share o
 const MIN_YEARS_SUPPORTED = 10;
 // docs/LEAN_LEDGER_STORAGE.md: the owner's volume, about 725 transactions a year.
 const OWNER_TRANSACTIONS_PER_YEAR = 725;
-// docs/FULL_SNAPSHOT_BACKUP_RECOVERY.md, owner review trigger decided 2026-11-24.
-const DRIVE_REVIEW_TRIGGER_BYTES = 100_000_000;
+// docs/FULL_SNAPSHOT_BACKUP_RECOVERY.md, owner review triggers. The Drive space one was
+// 100 MB (2026-11-24) and is 1 GB since 2026-12-24.
+const DRIVE_REVIEW_TRIGGER_BYTES = 1_000_000_000;
 const PHONE_OPEN_REVIEW_SECONDS = 60;
 const FIND_LIMIT_MAX_YEARS = 30;
 
@@ -609,7 +610,7 @@ async function runRealistic() {
 	console.log(`  ${transactionsPerYear}/year: ${atYears.transactions} transactions, stored ${atYears.storedBytes} bytes (${pct(atYears.storedShare)} of 5,000,000), records ${atYears.recordBytes} bytes (${pct(atYears.recordShare)} of 32 MiB): ${verdict(atYears.pass)} at ${PASS_SHARE * 100}%`);
 	console.log(`  ${transactionsPerYear * 2}/year: ${atDouble.transactions} transactions, stored ${atDouble.storedBytes ?? atDouble.refused} bytes (${pct(atDouble.storedShare)}), records ${atDouble.recordBytes} bytes (${pct(atDouble.recordShare)}): ${verdict(atDouble.pass)} at ${PASS_SHARE * 100}%`);
 	if (limit) console.log(`  Supported years: ${limit.supportedYears}${limit.reachedCap ? ` (cap ${FIND_LIMIT_MAX_YEARS})` : ` (refused in year ${limit.supportedYears + 1}: ${limit.refusal})`}: ${verdict(limit.pass)} at ${MIN_YEARS_SUPPORTED}`);
-	console.log(`  Drive space after ${years} years at ${savesPerYear} saves/year: ${(drive.totalBytes / 1e6).toFixed(1)} MB in ${drive.saves} saves; passes 100 MB in year ${drive.triggerYear ?? 'none'} (review trigger, not a failure)`);
+	console.log(`  Drive space after ${years} years at ${savesPerYear} saves/year: ${(drive.totalBytes / 1e6).toFixed(1)} MB in ${drive.saves} saves; passes ${DRIVE_REVIEW_TRIGGER_BYTES / 1e9} GB in year ${drive.triggerYear ?? 'none'} (review trigger, not a failure)`);
 	if (breakdown) for (const [key, part] of Object.entries(breakdown)) console.log(`  ${key}: ${part.records} records, ${part.gzipBytes} gzip bytes alone`);
 	if (modelledOpen.refused) console.log(`  Modelled phone open: refused (${modelledOpen.refused})`);
 	else console.log(`  Modelled phone open (${latencyName} profile, not a device timing): ${modelledOpen.seconds} s, ${modelledOpen.requests} requests, ${modelledOpen.downloadedKB} KB; save ${modelledOpen.saveSeconds} s: ${verdict(modelledOpen.pass)} at ${PHONE_OPEN_REVIEW_SECONDS} s`);
