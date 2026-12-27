@@ -12,7 +12,7 @@ Run the default preflight after edits:
 node scripts/agent-check.mjs --fast
 ```
 
-This command checks JS/MJS/CJS syntax across `js/`, `components/`, `prototype/`, and `scripts/`, validates error codes and documentation links, and runs all six browser journeys against the local simulated Drive.
+This command checks JS/MJS/CJS syntax across `js/`, `components/`, `prototype/`, and `scripts/`, validates error codes and documentation links, and runs all seven browser journeys against the local simulated Drive.
 
 Pass `--full` to include the nine-viewport UI check and the quick 1-year and 3-year scale benchmark. Pass `--tests=name1,name2` to run targeted files in `tests/` alongside the preflight checks.
 

@@ -31,20 +31,23 @@ async function saved({release=true}={}){
 
 test('an admitted open reads history before its session claim completes and returns the serial result',async()=>{
  const {http,ledger}=await saved(),admission=await admit(http),store=make(http),start=http.requests.length;
- // The audit reads four objects in sequence and the claim takes fewer requests, so
- // their order depends on scheduling. Hold the claim update until the first snapshot
- // read is dispatched, for at most two seconds, so the overlap is deterministic.
- // A serial implementation never dispatches that read first and still fails.
+ // Hold the claim update's response until the first snapshot read is dispatched,
+ // for at most two seconds, so the overlap is deterministic. Record the check
+ // while the claim is still pending because beforeResponse runs after the claim
+ // request is appended to http.requests. A serial implementation waits for the
+ // claim response before starting the audit and still fails.
+ let snapshotWhileClaimPending=false;
  http.beforeResponse=async({category,row})=>{
   if(category!=='update'||row.kind!=='session-marker')return;
   const deadline=Date.now()+2000;
   while(!http.requests.slice(start).some(r=>r.kind==='snapshot-object'&&r.category==='media')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,5));
+  snapshotWhileClaimPending=http.requests.slice(start).some(r=>r.kind==='snapshot-object'&&r.category==='media');
  };
  try{
   assert.deepEqual(await store.start({admission}),ledger);
-  const rows=http.requests.slice(start),claim=rows.findIndex(r=>r.kind==='session-marker'&&r.category==='update');
+  const rows=http.requests.slice(start),claim=rows.find(r=>r.kind==='session-marker'&&r.category==='update');
   const firstSnapshot=rows.findIndex(r=>r.kind==='snapshot-object'&&r.category==='media');
-  assert.ok(claim>0&&firstSnapshot>=0&&firstSnapshot<claim,'history reads overlap the claim');
+  assert.ok(claim&&claim.status===200&&firstSnapshot>=0&&snapshotWhileClaimPending,'history reads overlap the claim');
   assert.equal(financialWrites(http,start).length,0);assert.equal(store.recoveryRequired,false);
   assert.deepEqual(store.verifiedManifest,http.json(store.manifestFileId));
   await store.release();

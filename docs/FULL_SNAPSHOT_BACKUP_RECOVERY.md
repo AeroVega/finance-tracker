@@ -2,7 +2,7 @@
 
 ## Acceptance contract
 
-The implemented route is synthetic-only. Backup exports the last verified saved logical database; staged drafts are either saved first or explicitly excluded. Portable exports preserve the complete validated logical ledger, historical entries, source records, provenance and relationships, while excluding physical Drive revisions, ownership state and credentials. Restore is fresh-empty-folder-only and requires independent verification using a fresh application/adapter instance, full open, exact logical equality and recomputed-report equality.
+Backup exports the last verified saved logical database; staged drafts are either saved first or explicitly excluded. Automated tests and CI use invented data only. See [Current state](CURRENT_STATE.md#owner-decision-go-for-real-financial-data) for real-data authorization status. Portable exports preserve the complete validated logical ledger, historical entries, source records, provenance and relationships, while excluding physical Drive revisions, ownership state and credentials. Restore is fresh-empty-folder-only and requires independent verification using a fresh application/adapter instance, full open, exact logical equality and recomputed-report equality.
 
 ## Save and recovery outcomes
 

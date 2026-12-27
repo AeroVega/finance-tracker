@@ -1,6 +1,6 @@
 # Next steps
 
-**Updated:** 2026-12-02
+**Updated:** 2026-12-27
 **Release target:** v1.0.0 on 2027-01-01, conditional on every release gate.
 
 The dated execution plan is the [roadmap to v1.0.0](ROADMAP.md). It lists unfinished milestones only and sets an owner, due date, and exit condition for each one. The [product definition](PRODUCT_DEFINITION.md) owns release scope. [Current state](CURRENT_STATE.md) owns implementation evidence and authorization.
