@@ -77,6 +77,8 @@ When documents disagree, resolve it at the source instead of adding another summ
 | [Testing](TESTING.md) | Automated checks and commands |
 | [Agent verification and benchmarking](AGENT_TESTING_AND_BENCHMARKING.md) | Local sandbox server, browser journeys, UI checks, and multi-year benchmarks |
 | [Release verification](RELEASE_VERIFICATION.md) | Manual safeguards checklist for each versioned minor release |
+| [Release notes (v1.0.0-rc.1 draft)](RELEASE_NOTES_v1.0.0.md) | Supported behavior, storage compatibility, known limitations, and open gates for v1.0.0 |
+| [Weekly check-in and import guide](WEEKLY_CHECK_IN_GUIDE.md) | How-to guide for weekly imports, review, balance checks, saving, and backups |
 | [Owner acceptance (archived)](archive/OWNER_ACCEPTANCE_2026-11-24.md) | Historical pre-GO checklist, superseded 2026-11-24 |
 | [Synthetic data](SYNTHETIC_DATA.md) | The invented-year recipe |
 | [Application diagnostics](APP_DIAGNOSTICS.md), [error codes](ERROR_CODES.md) | Privacy-safe reports and registered codes (the code list is generated) |
