@@ -22,7 +22,7 @@ CI, deployment identity, owner acceptance and production approval are separate f
 - [Current project state](docs/CURRENT_STATE.md): current main baseline, evidence, open gates, and permissions.
 - [Documentation map](docs/README.md): find only the relevant contract.
 - [Roadmap](docs/ROADMAP.md) and [Next steps](docs/NEXT_STEPS.md): dated milestones and release working rules.
-- [Weekly check-in and import guide](docs/WEEKLY_CHECK_IN_GUIDE.md) and [v1.0.0-rc.1 draft release notes](docs/RELEASE_NOTES_v1.0.0.md).
+- [Weekly check-in and import guide](docs/WEEKLY_CHECK_IN_GUIDE.md) and [v1.0.0 draft release notes](docs/RELEASE_NOTES_v1.0.0.md).
 - [Project history](docs/PROJECT_STATUS.md): dated milestone timeline, not a second current-state summary.
 - [Contributor and agent instructions](AGENTS.md): mandatory privacy, Git, and engineering rules.
 

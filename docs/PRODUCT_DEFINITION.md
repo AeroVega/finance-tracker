@@ -380,6 +380,8 @@ The following capabilities should have useful but deliberately limited initial i
 - **Projections:** a straightforward three-month baseline cash-balance projection with clearly stated assumptions.
 - **Data quality:** clear indicators for stale imports, missing coverage, and reconciliation problems.
 
+**Owner-confirmed 2026-12-15:** The cash projection line, budget against spent bars, monthly spending histogram, and Home's phone trend bars are part of v1.0.0.
+
 Live investment pricing, investment performance calculations and advanced tax-lot analysis, debt-payoff modelling, sophisticated forecasting, goals and saved what-if scenarios, advanced budget rollover/customization, multi-currency support, extensive dashboard/report customization, additional institution integrations, and simultaneous multi-device operation are not v1.0.0 release requirements. They may be considered for later releases subject to compatibility, correctness, privacy, cost, and product review.
 
 The minor-version sequence is an opportunity, not an automatic commitment to a particular feature or date. A refinement belongs in a 1.1.x or 1.2.x release when it can be added compatibly without weakening established financial meaning or requiring an unplanned breaking migration. The v1.0.0 release remains conditional on functional completeness, data integrity/security/recovery acceptance, and explicit owner acceptance after reconciliation. If those gates are not met by January 1, move the release date rather than lower the standard.

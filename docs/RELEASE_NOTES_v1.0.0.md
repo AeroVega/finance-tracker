@@ -1,6 +1,6 @@
-# Release notes: v1.0.0-rc.1 (draft for v1.0.0)
+# Release notes: v1.0.0 (draft)
 
-- **Status.** Draft release candidate notes. Final `v1.0.0` is not tagged until every remaining gate passes and the owner signs off.
+- **Status.** Draft until the owner accepts. `v1.0.0` is not tagged until every remaining gate passes and the owner signs off.
 - **Target release date.** 2027-01-01.
 - **Companion docs.** [Product definition](PRODUCT_DEFINITION.md), [Roadmap](ROADMAP.md), [Current state](CURRENT_STATE.md), [Release verification](RELEASE_VERIFICATION.md), and [Weekly check-in and import guide](WEEKLY_CHECK_IN_GUIDE.md).
 
@@ -26,6 +26,7 @@ Since PR 115 (2026-12-24), lean ledger v1 writes `leanEncoding: "lean-ledger-v1-
 ## Known limitations
 
 - **Single-device best-effort coordination.** Drive lacks atomic compare-and-swap. Opening the same folder on another tab or device moves the session there, and simultaneous editing is unsupported.
+- **First restore attempt.** On 2026-12-14 a first restore failed once with `no-session-context` and passed on retry. On 2026-12-20 the owner reported a first-try restore passing. `js/session-coordination.mjs`, `js/canonical-workspace-session.mjs`, and the `js/full-snapshot-*.mjs` modules have not changed since 2026-12-15. The record codec that backup and restore use, `js/lean-ledger-codec.mjs`, changed on 2026-12-24 (PR 115), after that report.
 - **No offline mode or service worker.** Viewing and editing require connectivity. Unsaved drafts stay in memory only and are lost if the tab closes.
 - **In-memory expansion of review decisions.** Open and save still rebuild `existingEventIds` lists in memory. Memory use on physical iPhone Safari is not measured.
 - **Compression API requirement.** Lean ledger v1 requires `CompressionStream` and `DecompressionStream` with `gzip` (Safari 16.4 or newer).
@@ -42,4 +43,4 @@ Since PR 115 (2026-12-24), lean ledger v1 writes `leanEncoding: "lean-ledger-v1-
 - Complete and record the [release verification checklist](RELEASE_VERIFICATION.md) and three-month encrypted backup and restore check on the final candidate commit.
 - Switch GitHub Pages **Source** in repository Settings from branch deployment (`legacy`) to **GitHub Actions** to remove the deployment race with `pages-build-deployment`.
 - Reconfirm Google Cloud Console billing and quota posture remains at $0 recurring cost.
-- Bump the footer version label in `index.html` from `1.0.0-rc.1` to `1.0.0`, rerun the required checks on the exact candidate commit, verify the served build stamp and Google configuration, and tag `v1.0.0`.
+- Rerun the required checks on the exact candidate commit, verify the served build stamp and Google configuration, and tag `v1.0.0`.
