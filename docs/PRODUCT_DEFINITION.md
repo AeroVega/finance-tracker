@@ -65,11 +65,11 @@ The user owns the financial history, not a particular app generation. Provide co
 
 ### 2.8 Deliberate evolution
 
-v1.0.0 is the first complete release of this product direction, not the end of development. Prefer additive, backward-compatible changes. Major changes require documented migration paths and preservation of financial meaning. Keep the architecture modular and maintainable over many years.
+v1.0.0 is the intended end of active beta development. After release, the owner plans to use the app for normal tracking and request further work only as needed. Prefer additive, backward-compatible changes. Major changes require documented migration paths and preservation of financial meaning. Keep the architecture modular and maintainable over many years.
 
 ## 3. Intended user and platforms
 
-- **Initial audience:** one individual managing their own finances. This is not a household or multi-user product in v1.0.0.
+- **Audience:** the owner alone manages their own finances. The owner confirmed on 2026-12-30 that this remains a personal single-user app, not a public or multi-user product.
 - **Primary platform:** mobile-first, with iPhone as the priority experience.
 - **Tablet:** iPad-friendly, using the additional space for dashboards, charts, comparisons, and detail.
 - **Desktop:** fully capable for all core features, not a crippled companion.
