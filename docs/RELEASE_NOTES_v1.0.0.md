@@ -35,12 +35,12 @@ Since PR 115 (2026-12-24), lean ledger v1 writes `leanEncoding: "lean-ledger-v1-
 - **VoiceOver is out of scope.** The owner decided on 2026-11-26 not to test, tune, or claim VoiceOver behavior. Semantic markup, labels, and keyboard navigation remain supported.
 - **Deferred capabilities.** Dashboard customization, live investment pricing, investment performance math, tax-lot analysis, debt-payoff modeling, goals, saved scenarios, subcategory budgets, multi-currency conversion, and the numerical Data Quality Health Score are deferred past v1.0.0.
 
-## Open gates before tagging v1.0.0
+## Remaining release checks
 
-- Complete the live synthetic lean-ledger iPhone and Drive check (create, CSV import, save, close, reopen, encrypted backup, restore to a new empty folder).
-- Complete the synthetic Alpha and multi-provider acceptance run (Wells Fargo, SoFi Checking, SoFi Savings, Fidelity, budgets, projection exclusions, blocked prerequisites, and workbook history survival).
-- Complete the physical iPhone and iPad Safari pass across every tab, including standalone launch, keyboard use, safe areas, portrait, and landscape.
-- Complete and record the [release verification checklist](RELEASE_VERIFICATION.md) and three-month encrypted backup and restore check on the final candidate commit.
-- Switch GitHub Pages **Source** in repository Settings from branch deployment (`legacy`) to **GitHub Actions** to remove the deployment race with `pages-build-deployment`.
-- Reconfirm Google Cloud Console billing and quota posture remains at $0 recurring cost.
-- Rerun the required checks on the exact candidate commit, verify the served build stamp and Google configuration, and tag `v1.0.0`.
+The [owner acceptance record](CURRENT_STATE.md#v100-owner-acceptance) records the 2026-12-30 decision and evidence. The owner accepts the normal single-user tracking workflow based on actual use. Prior accepted checks remain evidence for unchanged behavior. A comprehensive new physical-device or multi-provider synthetic pass is not claimed. Unverified cases remain documented, not marked passed.
+
+- Owner: repeat the encrypted backup and independent restore check after PR 115's codec change. Record the result before release.
+- Engineering: pass required checks on the final candidate, confirm GitHub Pages source and the served build stamp, Google configuration, release profile, and $0 recurring-cost posture. Resolve any release-blocking failure.
+- Owner: review the remaining evidence, merge PR 117, and tag `v1.0.0`. No automatic merge or tag.
+
+Cosmetic findings and optional improvements stay deferred unless the owner identifies a defect that blocks normal use. No financial correctness, privacy, or recovery safeguards are relaxed.
