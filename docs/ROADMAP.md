@@ -65,3 +65,18 @@ Incorrect totals, duplicate or missing financial records, data loss, privacy fai
 ## Deferred work
 
 Dashboard customization, live investment pricing, investment performance calculations, advanced tax-lot analysis, debt-payoff modeling, sophisticated forecasting, goals, saved what-if scenarios, advanced budget customization, additional institution integrations, and simultaneous multi-device editing remain outside v1.0.0. The [product definition](PRODUCT_DEFINITION.md#minimum-coherent-v100-scope-owner-confirmed-2026-11-05) records the full deferred scope. A later release requires a separate product decision.
+
+### Design review findings
+
+The owner decided on 2026-12-30 to address these findings in a later minor version, together with the deferred work that the owner schedules for it. No version number or date is set. They do not block v1.0.0 unless the iPhone or iPad pass shows a defect.
+
+The Impeccable design detector reported 10 findings and 1 advisory for `index.html` on 2026-12-30. `impeccable detect index.html` regenerates the list. Nobody has checked the findings in a browser.
+
+| Finding | Count | Where | What to check |
+| --- | --- | --- | --- |
+| Text at 11px | 3 | The notes under the Home figures (`.metric-note`) | Read them on an iPhone. The detector recommends at least 14px and flags text below 12px. |
+| Glow shadow | 4 | The brand mark (`.brand-mark`), **Open a folder** (`#open-ledger`), and **Show results** (`#apply-filter-sheet`). One result has no line number and repeats the brand mark's color. | Decide whether the glow is intended. |
+| Content flush against a border | 1 | The Activity table (`#transaction-table-wrap`) | Check the table's edges on a phone. |
+| Cards inside cards | 1 | `article` elements. The detector gives no line number. | Decide whether to flatten the layout. |
+| Repeated sentence pattern | 1 | Interface copy, such as "Search changes rows only. No folder is open yet." | Keep the sentences that tell the reader the current state. |
+| Striped gradient (advisory) | 1 | The detector gives no line number. | Decide whether the stripes are intended. |
