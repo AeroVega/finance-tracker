@@ -1,6 +1,6 @@
 # Release verification
 
-Run this checklist on each versioned minor release candidate, such as v1.0 or v1.1, before publishing it. Do not repeat the full manual checklist for each PR.
+Use this checklist to assess each versioned release candidate. Reuse dated acceptance and applicable automated evidence for unchanged behavior. Repeat affected checks after changes to safeguards, when evidence is insufficient for a material risk, or when a defect warrants it. Do not repeat the whole manual checklist for each PR. The [v1.0.0 owner acceptance record](CURRENT_STATE.md#v100-owner-acceptance) identifies the remaining owner and engineering checks.
 
 Use dedicated synthetic Google accounts, synthetic folders, and invented records. Never use the owner's real account or folder. Do not put credentials, account identifiers, backup files, passphrases, or financial records in the repository, CI, or public release notes.
 
@@ -40,4 +40,4 @@ Run this section when the release changes storage limits, request budgets, or pr
 
 Record the release version, candidate commit, test date, device and browser, result for each section, failures, and remaining limitations in [Current state](CURRENT_STATE.md#acceptance-and-verification). Do not include private identifiers or backup material.
 
-Every applicable section must pass before publishing the release. Fix a failure through a PR, rerun its automated suites, and repeat the affected release checks on the candidate build.
+Distinguish previous evidence, current automated verification, new manual results, and unverified cases. Do not mark a check passed without evidence. Incorrect totals, missing or duplicate records, data loss, privacy failures, failed recovery, and an unverified deployed build block release. Fix a failure through a PR, rerun its automated suites, and repeat the affected release checks on the candidate build.
