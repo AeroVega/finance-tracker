@@ -1,6 +1,6 @@
 import { fail } from './app-error.mjs';
 import { HISTORICAL_COLLECTIONS, prepareHistoricalReconciliation, prepareHistoricalSummaries } from './historical-monthly-summary.mjs';
-import { applyFinancialEvent, applyFinancialEvents, applyReviewDecision, reverseReviewDecision, registerAccount, getEffectiveActivities } from './canonical-import.mjs';
+import { applyFinancialEvent, applyFinancialEvents, applyReviewDecision, reverseReviewDecision, mergeDuplicateActivity, registerAccount, getEffectiveActivities } from './canonical-import.mjs';
 import { persistenceDataClass } from './persistence-data-class.mjs';
 import { canonicalizeJcs } from './transaction-protocol.mjs';
 import { exactSignedDecimal } from './import-reconciliation.mjs';
@@ -179,6 +179,15 @@ export const workspaceDraftMethods = {
     const next = applyReviewDecision(this.ledger, { observationId, action, activityId, rationale: rationale.trim(), currency });
     this.stageCheckpoint();
     this.ledger = next;
+    this.updateDirty();
+    return next;
+  },
+
+  mergeDuplicate({ duplicateActivityId, keepActivityId, rationale }) {
+    if (!this.canEdit()) fail('reopen-before-editing');
+    const next=mergeDuplicateActivity(this.ledger,{duplicateActivityId,keepActivityId,rationale});
+    this.stageCheckpoint();
+    this.ledger=next;
     this.updateDirty();
     return next;
   },
@@ -406,7 +415,7 @@ export const workspaceDraftMethods = {
 };
 
 export const workspaceDraftCommands = Object.freeze([
-	'preview', 'correct', 'quickClassify', 'linkTransfer', 'linkTransfers', 'reviewSource', 'reverseSourceReview',
+	'preview', 'correct', 'quickClassify', 'linkTransfer', 'linkTransfers', 'reviewSource', 'reverseSourceReview', 'mergeDuplicate',
 	'stageCanonicalImport', 'stageHistoricalSummaries', 'stageHistoricalReconciliation',
 	'addAccount', 'recordPosition', 'recordPositions', 'manageCategories', 'manageRules', 'applyRules', 'recordPlanning',
 	'undoLastStagedChange', 'revertAllStagedChanges', 'stagedChanges'

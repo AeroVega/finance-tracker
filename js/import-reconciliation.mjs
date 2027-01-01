@@ -225,6 +225,16 @@ export function reconcileImport({
     return (negative && normalized !== "0." ? "-" : "") + normalized;
   };
   let compositeIndex = null;
+  // SoFi's Type is provider metadata, not a stable transaction ID. A changed
+  // Type on an otherwise identical row opens review rather than adding money.
+  const sofiOverlap = institutionId === "sofi" && sourceFormat === "sofi-csv-v1";
+  const sofiVisibleIndex = new Map();
+  const sofiVisibleKey = activity => {
+    const fields = compositeFields(activity).slice(0, -1);
+    if (!fields.every(field => typeof field === "string")) return null;
+    const amount = decimalKey(activity);
+    return amount === null ? null : JSON.stringify([...fields, amount]);
+  };
   const compositeBucket = (activity, create) => {
     let node = compositeIndex;
     for (const field of compositeFields(activity)) {
@@ -274,6 +284,13 @@ export function reconcileImport({
     })];
     for (const evidence of compositeEvidence) {
       if (evidence.institutionId !== institutionId || evidence.accountId !== accountId) continue;
+      if (sofiOverlap) {
+        const key = sofiVisibleKey(evidence);
+        if (key !== null) {
+          if (!sofiVisibleIndex.has(key)) sofiVisibleIndex.set(key, new Set());
+          sofiVisibleIndex.get(key).add(evidence.activityId);
+        }
+      }
       const bucket = compositeBucket(evidence, true);
       if (!bucket) continue;
       rawBucket(bucket, evidence, true)?.set(evidence.activityId, evidence);
@@ -281,7 +298,7 @@ export function reconcileImport({
       if (decimal !== null) amountBucket(bucket, decimalMoney, decimal, true).set(evidence.activityId, evidence);
     }
   };
-  const compositeCandidatesByRow = new Map(), candidateUseCounts = new Map();
+  const compositeCandidatesByRow = new Map(), candidateUseCounts = new Map(), changedTypeRows = new Set();
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex];
     if (!row || row.valid === false || row.sourceRecordId || row.reversalOfActivityId ||
@@ -296,6 +313,16 @@ export function reconcileImport({
         if (sameComposite(evidence, incoming)) {
           candidates.add(evidence.activityId);
           if (candidates.size === 2) break candidateAmounts;
+        }
+      }
+    }
+    if (!candidates.size && sofiOverlap) {
+      const possible = sofiVisibleIndex.get(sofiVisibleKey(incoming));
+      if (possible?.size) {
+        changedTypeRows.add(rowIndex);
+        for (const id of possible) {
+          candidates.add(id);
+          if (candidates.size === 2) break;
         }
       }
     }
@@ -403,7 +430,7 @@ export function reconcileImport({
       if (candidates.size === 1) {
         const [candidateId] = candidates;
         const active = activeActivityById.get(candidateId);
-        if (candidateUseCounts.get(candidateId) === 1 && !compositeGroupNode(incoming, false)?.has(ambiguousGroupMarker) &&
+        if (!changedTypeRows.has(rowIndex) && candidateUseCounts.get(candidateId) === 1 && !compositeGroupNode(incoming, false)?.has(ambiguousGroupMarker) &&
             exactSignedDecimal(incoming) !== null &&
             active && samePostingEvidence(active, incoming)) {
           match = active;

@@ -2786,3 +2786,27 @@ test('Insights and Data quality say they failed, not that nothing is open', asyn
   // The open still succeeds; the report stays under Recent problems.
   assert.ok(text(h.get('recent-problems')).length > 0);
 });
+test('detail duplicate control retains the chosen transaction through save and reopen',async()=>{
+ const row=replayRow();
+ const {ledger}=replayFixture(2,[row,{...row,rowOrdinal:2,physicalLine:3}]);
+ const h=await workspacePage({ledger});await h.click('open-ledger');await h.choose('month-filter','');
+ await h.navigate('#transactions');await h.search(row.sourceDescription);
+ assert.equal(records(h).length,2);
+ await records(h)[0].children.at(-1).children[0].click();
+ assert.equal(h.get('duplicate-panel').hidden,false);
+ assert.equal(h.get('merge-duplicate').disabled,true);
+ const keep=h.get('duplicate-keep').children.find(option=>option.value).value;
+ await h.choose('duplicate-keep',keep);
+ assert.equal(h.get('merge-duplicate').disabled,false);
+ await h.click('merge-duplicate');
+ assert.equal(h.state.writes,0);
+ assert.equal(getEffectiveActivities(h.modelSession.ledger).filter(a=>a.active).length,1);
+ assert.equal(h.modelSession.ledger.observations.every(o=>o.activityId===keep),true);
+ await h.click('undo-last-change');assert.equal(getEffectiveActivities(h.modelSession.ledger).filter(a=>a.active).length,2);
+ await h.navigate('#transactions');await h.search(row.sourceDescription);
+ await records(h)[0].children.at(-1).children[0].click();
+ await h.choose('duplicate-keep',h.get('duplicate-keep').children.find(option=>option.value).value);
+ await h.click('merge-duplicate');await h.click('save-ledger');await h.click('reopen-ledger');
+ assert.equal(getEffectiveActivities(h.modelSession.ledger).filter(a=>a.active).length,1);
+ await h.click('release-ledger');assert.equal(h.get('duplicate-keep').children.length,0);
+});

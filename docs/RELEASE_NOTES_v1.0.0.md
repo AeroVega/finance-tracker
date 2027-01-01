@@ -15,6 +15,8 @@
 - **Storage and portability.** New folders and restores use **lean ledger v1** (gzipped lean records, a 5,000,000-byte stored limit, a 32 MiB record limit, and newest-transition audit on open and backup). Existing **full-snapshot v1** folders remain supported. Portable encrypted backup (AES-256-GCM with PBKDF2-HMAC-SHA-256) and fresh-empty-folder restore are included.
 - **Privacy and diagnostics.** Use Google Drive `drive.file` scope with designated-account pinning, folder-title data-class selection (`synthetic` versus private), allowlisted diagnostics, and a zero-recurring-cost static GitHub Pages architecture.
 
+A possible SoFi overlap with a changed provider Type goes to source review. Activity detail can resolve a confirmed duplicate without discarding either source observation or the retained transaction's existing transfer link.
+
 ## Storage compatibility note
 
 Since PR 115 (2026-12-24), lean ledger v1 writes `leanEncoding: "lean-ledger-v1-records-2"`, storing `leanEventCount` in place of each review decision's `existingEventIds` prefix.
@@ -39,7 +41,7 @@ Since PR 115 (2026-12-24), lean ledger v1 writes `leanEncoding: "lean-ledger-v1-
 
 The [owner acceptance record](CURRENT_STATE.md#v100-owner-acceptance) records the 2026-12-30 decision and evidence. The owner accepts the normal single-user tracking workflow based on actual use. Prior accepted checks remain evidence for unchanged behavior. A comprehensive new physical-device or multi-provider synthetic pass is not claimed. Unverified cases remain documented, not marked passed.
 
-- Owner: repeat the encrypted backup and independent restore check after PR 115's codec change. Record the result before release.
+- Owner: the encrypted backup and independent restore passed on 2026-12-31. Verify the duplicate-transfer repair on the served candidate before release.
 - Engineering: pass required checks on the final candidate, confirm GitHub Pages source and the served build stamp, Google configuration, release profile, and $0 recurring-cost posture. Resolve any release-blocking failure.
 - Owner: review the remaining evidence, merge PR 117, and tag `v1.0.0`. No automatic merge or tag.
 

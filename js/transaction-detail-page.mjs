@@ -5,6 +5,7 @@
    the selected activity and the unfinished correction form. */
 import { fail } from './app-error.mjs';
 import { isCalendarDate } from './import-reconciliation.mjs';
+import { duplicateActivityCandidates } from './canonical-import.mjs';
 import { getWorkspaceActivity } from './canonical-workspace-model.mjs';
 
 const DETAIL_FIELDS = ['classification', 'transfer-account', 'category', 'category-new-name', 'category-new-parent', 'amount', 'posting-status', 'posting-date', 'correction-rationale', 'transfer-counterparty', 'transfer-link-rationale'];
@@ -98,6 +99,10 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
         : 'No exact-amount incoming candidate is currently available. Both activities must be classified as transfers, in different accounts, with the same currency and opposite equal amounts.';
       transferPanel.hidden = false;
     }
+    const duplicates=duplicateActivityCandidates(session.ledger,activityId);
+    $('duplicate-panel').hidden=duplicates.length===0;
+    addOptions($('duplicate-keep'),duplicates.map(a=>[a.activityId,
+      `${a.effectiveDate} · ${a.sourceDescription} · ${money(exactSignedDecimal(a),a.currency)} · ${a.transferGroupId?'Already linked transfer':label(a.activityKind)} · Imported ${recordedLabel(a.createdAt)}`]),'', 'Choose the transaction to keep');
     $('detail-source').replaceChildren();
     for (const observation of detail.observations) {
       const source = node('article', undefined, 'review-item');
@@ -188,6 +193,14 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
     render(); showDetail(selectedActivity);
     announce('Transfer activities linked with an auditable relationship. Save changes to persist the link.', 'success');
   });
+  action('merge-duplicate','Checking and resolving the duplicate locally.',async()=>{
+    const keepActivityId=$('duplicate-keep').value;
+    if(!confirmDiscardDetail()) return;
+    session.mergeDuplicate({duplicateActivityId:selectedActivity,keepActivityId,rationale:'Confirmed by user as a duplicate of the selected transaction.'});
+    render();showDetail(keepActivityId);
+    announce('Duplicate resolved. Both source records are retained. Undo or Save changes.', 'success');
+  });
+  $('duplicate-keep').addEventListener('change',refresh);
   action('stage-correction', 'Checking your correction locally.', async () => {
     const category = detailCategory();
     if ($('correction-type').value === 'category-correction' && $('category').value === NEW_CATEGORY && !category.newCategory) fail('category-name-required');
@@ -249,6 +262,8 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
     refresh(editable) {
       const busy = isBusy();
       $('link-transfer').disabled = busy || !editable || !selectedActivity || !$('transfer-counterparty').value || !$('transfer-link-rationale').value.trim();
+      $('merge-duplicate').disabled=busy||!editable||!selectedActivity||$('duplicate-panel').hidden||!$('duplicate-keep').value;
+      $('duplicate-keep').disabled=!editable;
       $('close-detail').disabled = busy;
       for (const id of DETAIL_CONTROLS) $(id).disabled = !editable;
       const postingCorrection = $('correction-type').value === 'posting-status-correction';
@@ -263,6 +278,7 @@ export function mountTransactionDetail({$, node, document, window, pages, sessio
     reset({clearValues = false} = {}) {
       selectedActivity = null; detailEditorBaseline = null; detailActivity = null;
       if (clearValues) for (const id of DETAIL_FIELDS) $(id).value = '';
+      $('duplicate-keep').replaceChildren();$('duplicate-keep').value='';$('duplicate-panel').hidden=true;
     }
   };
 }

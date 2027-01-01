@@ -174,6 +174,11 @@ function validateAndProject(ledger, expectedClass='synthetic') {
     const o=byId.observations.get(d.observationId);
     if(!o || !['keep-separate','match','reject','reverse'].includes(d.action) || d.reviewer!=='user' || !Number.isFinite(Date.parse(d.createdAt))) fail('invalid-review-decision');
     if(d.activityId!==null && findActivity(d.activityId).accountId!==o.accountId) fail('invalid-review-target');
+    if (Object.hasOwn(d,'priorActivityId')) {
+      if(d.action!=='match'||d.activityId===null||d.priorActivityId===d.activityId||
+        findActivity(d.priorActivityId).accountId!==o.accountId||!['created','matched'].includes(d.priorDisposition)||
+        typeof d.rationale!=='string'||!d.rationale.trim()) fail('invalid-review-decision');
+    }
     if(d.action==='reverse') {
       const prior=priorDecisions.get(d.supersedesDecisionId);
       if(!prior || prior.observationId!==d.observationId || prior.action==='reverse') fail('invalid-review-reversal');
@@ -471,6 +476,42 @@ export function applyReviewDecision(ledger, {observationId,action,activityId=nul
   next.reviewDecisions.push({reviewDecisionId:id(options),observationId,activityId,action,priorDisposition,rationale,currency,existingEventIds:next.events.map(e=>e.eventId),reviewer:'user',createdAt:time});
   for(const run of next.imports.filter(r=>r.observationIds.includes(observationId))) refreshRun(next,run);
   validateKnownLedger(next); return next;
+}
+
+// A user can identify two accepted rows as one transaction. Compare only
+// same-account, same-day, same-description and exact signed amounts. Do not
+// discard a linked transfer, dependent refund, correction or other source review.
+export function duplicateActivityCandidates(ledger, duplicateActivityId) {
+  const activities=getEffectiveActivities(ledger);
+  const duplicate=activities.find(a=>a.activityId===duplicateActivityId);
+  if(!duplicate?.active||duplicate.transferGroupId||duplicate.lifecycleStatus!=='posted') return [];
+  const observations=ledger.observations.filter(o=>o.activityId===duplicateActivityId);
+  if(!observations.length||observations.some(o=>o.resolved||!['created','matched'].includes(o.disposition))) return [];
+  if(ledger.events.some(e=>(e.activityId===duplicateActivityId&&!['classification','transfer-account'].includes(e.eventType))||
+    e.originalActivityId===duplicateActivityId||e.counterpartyActivityId===duplicateActivityId)) return [];
+  const sameVisible=(a,b)=>a.accountId===b.accountId&&a.institutionId===b.institutionId&&a.currency===b.currency&&
+    a.effectiveDate===b.effectiveDate&&(a.normalizedDescription??a.sourceDescription)===(b.normalizedDescription??b.sourceDescription)&&
+    exactSignedDecimal(a)!==null&&exactSignedDecimal(b)!==null&&compare(exactSignedDecimal(a),exactSignedDecimal(b))===0;
+  if(observations.some(o=>!sameVisible(o.candidate,duplicate))) return [];
+  return activities.filter(a=>a.active&&a.activityId!==duplicateActivityId&&a.lifecycleStatus==='posted'&&
+    sameVisible(a,duplicate)&&(!duplicate.transferAccountId||
+      duplicate.transferAccountId===(a.transferAccountId??activities.find(other=>other.activityId===a.transferCounterpartyActivityId)?.accountId))&&
+    (duplicate.activityKind==='unclassified'||a.activityKind===duplicate.activityKind));
+}
+
+export function mergeDuplicateActivity(ledger,{duplicateActivityId,keepActivityId,rationale},options={}) {
+  if(typeof rationale!=='string'||!rationale.trim()||!duplicateActivityCandidates(ledger,duplicateActivityId).some(a=>a.activityId===keepActivityId)) fail('invalid-review');
+  const next=clone(ledger),runs=new Set();
+  for(const o of next.observations.filter(o=>o.activityId===duplicateActivityId)) {
+    const priorDisposition=o.disposition;
+    o.activityId=keepActivityId;o.disposition='matched';o.resolved=true;
+    next.reviewDecisions.push({reviewDecisionId:id(options),observationId:o.observationId,activityId:keepActivityId,
+      priorActivityId:duplicateActivityId,action:'match',priorDisposition,rationale:rationale.trim(),currency:null,
+      existingEventIds:next.events.map(e=>e.eventId),reviewer:'user',createdAt:stamp(options)});
+    runs.add(o.importRunId);
+  }
+  for(const run of next.imports.filter(r=>runs.has(r.importRunId))) refreshRun(next,run);
+  validateKnownLedger(next);return next;
 }
 
 function activeActivityIds(ledger) {

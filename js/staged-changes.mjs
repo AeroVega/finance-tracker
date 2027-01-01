@@ -64,6 +64,8 @@ export function describeStagedChanges(checkpoints, ledger) {
     const details = [];
     let title = null;
     for (const account of added(before, after, 'accounts')) { title ??= 'Added an account'; details.push(account.displayName); }
+    if(added(before,after,'reviewDecisions').some(decision=>decision.priorActivityId))
+      return {title:'Resolved a duplicate transaction',details:['Both source records retained on the selected transaction.']};
     if (added(before, after, 'imports').length || (after.imports?.length && !sameList(before.imports, after.imports))) return importStep(before, after, names);
     const events = added(before, after, 'events');
     if (events.length) {
