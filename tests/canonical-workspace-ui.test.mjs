@@ -1863,7 +1863,10 @@ test('redesigned shell keeps one connect panel, one save action per mode, and a 
   assert.equal(h.get('period-prev').hidden, true);
   assert.equal(h.get('home-trend-title').textContent, 'By year');
   const years = h.get('home-trend-months').children.map(item => item.children[0]);
-  assert.deepEqual(years.map(column => column.dataset.month), ['2025', '2026']);
+  // Lifetime runs from the fixture's first year through the local current year, even when the current year has no data.
+  const currentYear=Number(currentMonth().slice(0,4));
+  const expectedYears=Array.from({length:currentYear-2025+1},(_,i)=>String(2025+i));
+  assert.deepEqual(years.map(column => column.dataset.month),expectedYears);
   await years[0].click();
   await findText(h.get('home-trend-readout'), child => child.tagName === 'BUTTON').click();
   assert.equal(h.get('month-filter').value, '2025', 'a year column opens that year');
