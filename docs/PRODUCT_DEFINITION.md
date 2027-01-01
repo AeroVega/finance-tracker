@@ -65,11 +65,11 @@ The user owns the financial history, not a particular app generation. Provide co
 
 ### 2.8 Deliberate evolution
 
-v1.0.0 is the first complete release of this product direction, not the end of development. Prefer additive, backward-compatible changes. Major changes require documented migration paths and preservation of financial meaning. Keep the architecture modular and maintainable over many years.
+v1.0.0 is the intended end of active beta development. After release, the owner plans to use the app for normal tracking and request further work only as needed. Prefer additive, backward-compatible changes. Major changes require documented migration paths and preservation of financial meaning. Keep the architecture modular and maintainable over many years.
 
 ## 3. Intended user and platforms
 
-- **Initial audience:** one individual managing their own finances. This is not a household or multi-user product in v1.0.0.
+- **Audience:** the owner alone manages their own finances. The owner confirmed on 2026-12-30 that this remains a personal single-user app, not a public or multi-user product.
 - **Primary platform:** mobile-first, with iPhone as the priority experience.
 - **Tablet:** iPad-friendly, using the additional space for dashboards, charts, comparisons, and detail.
 - **Desktop:** fully capable for all core features, not a crippled companion.
@@ -379,6 +379,8 @@ The following capabilities should have useful but deliberately limited initial i
 - **Budgets:** basic category budgets and spending comparisons.
 - **Projections:** a straightforward three-month baseline cash-balance projection with clearly stated assumptions.
 - **Data quality:** clear indicators for stale imports, missing coverage, and reconciliation problems.
+
+**Owner-confirmed 2026-12-15:** The cash projection line, budget against spent bars, monthly spending histogram, and Home's phone trend bars are part of v1.0.0.
 
 Live investment pricing, investment performance calculations and advanced tax-lot analysis, debt-payoff modelling, sophisticated forecasting, goals and saved what-if scenarios, advanced budget rollover/customization, multi-currency support, extensive dashboard/report customization, additional institution integrations, and simultaneous multi-device operation are not v1.0.0 release requirements. They may be considered for later releases subject to compatibility, correctness, privacy, cost, and product review.
 

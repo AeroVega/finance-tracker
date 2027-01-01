@@ -598,7 +598,7 @@ export function getWorkspaceActivity(ledger, activityId) {
   const reviewReasons = reviewReasonsFor(activity, excludedReviewReasons(reports), categoryCatalog(ledger));
   // A reversed decision can detach its observation from an inactive activity.
   // Its evidence and reversal still belong in that activity's audit detail.
-  const observationIds = new Set(ledger.reviewDecisions.filter(value => value.activityId === activityId).map(value => value.observationId));
+  const observationIds = new Set(ledger.reviewDecisions.filter(value => value.activityId === activityId || value.priorActivityId === activityId).map(value => value.observationId));
   const observations = ledger.observations.filter(value => value.activityId === activityId || observationIds.has(value.observationId));
   observations.forEach(value => observationIds.add(value.observationId));
   const importIds = new Set(observations.map(value => value.importRunId));

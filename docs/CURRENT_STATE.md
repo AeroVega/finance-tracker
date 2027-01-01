@@ -1,6 +1,6 @@
 # Current project state
 
-**Checked:** 2026-12-27
+**Checked:** 2026-12-30
 **Repository:** [AeroVega/finance-tracker](https://github.com/AeroVega/finance-tracker)
 
 This is the one place for mutable project status and the permission boundary. Other documents link here instead of copying it. [Project history](PROJECT_STATUS.md) holds the dated timeline.
@@ -31,7 +31,7 @@ The [security and cost review](SECURITY_AND_COST_REVIEW.md) retains its dated fi
 
 The owner selected **full-snapshot v1** after live synthetic testing. Each save writes one immutable full logical-ledger snapshot and one small commit envelope, then verifies the published/clean authority update. Open and recovery audit the complete ancestry. Save validates the current and new financial transition. Reports are recomputed from validated canonical data.
 
-- **Lean ledger v1** merged in [PR 100](https://github.com/AeroVega/finance-tracker/pull/100); [PR 101](https://github.com/AeroVega/finance-tracker/pull/101) accepts Drive's gzip MIME type. New folders and restores use lean ledger v1. Existing full-snapshot v1 folders still open, save, and back up unchanged. It uses gzipped lean records, a 5,000,000-byte stored limit, and audits only the newest transition on Open and backup. The owner chose to keep every save and to ship lean ledger v1 before v1.0.0 (2026-12-01). See [ADR-012](ARCHITECTURE_DECISIONS.md#adr-012-lean-ledger-v1-storage-redesign) and [lean ledger storage](LEAN_LEDGER_STORAGE.md). Node tests only; the live iPhone and Drive acceptance check remains open.
+- **Lean ledger v1** merged in [PR 100](https://github.com/AeroVega/finance-tracker/pull/100); [PR 101](https://github.com/AeroVega/finance-tracker/pull/101) accepts Drive's gzip MIME type. New folders and restores use lean ledger v1. Existing full-snapshot v1 folders still open, save, and back up unchanged. It uses gzipped lean records, a 5,000,000-byte stored limit, and audits only the newest transition on Open and backup. The owner chose to keep every save and to ship lean ledger v1 before v1.0.0 (2026-12-01). See [ADR-012](ARCHITECTURE_DECISIONS.md#adr-012-lean-ledger-v1-storage-redesign) and [lean ledger storage](LEAN_LEDGER_STORAGE.md). See [v1.0.0 owner acceptance](#v100-owner-acceptance) for current live-use and restore evidence.
 - **Creating:** *Create a new folder* needs a fresh empty folder, and *Open a folder* opens a supported copy. The folder title selects the class ([PR 95](https://github.com/AeroVega/finance-tracker/pull/95)).
 - **Older layouts** (per-record, grouped, fragmented, partitioned) are unsupported. They are not converted, overwritten or deleted. Their code and exclusive tests are removed; see [retired storage designs](archive/RETIRED_STORAGE_DESIGNS.md).
 - **Limits (full-snapshot v1):** snapshot 8 MiB, envelope/manifest 16 KiB, history 10,000 commits. Full-history cost grows with retained snapshots. These are not whole-database memory or Safari capacity claims. There is no compare-and-swap guarantee.
@@ -83,7 +83,7 @@ Post-merge Node and Pages workflow success is not an independent live-browser ch
 
 ## Acceptance and verification
 
-The table is dated evidence behind the 2026-11-24 GO, not a list of open gates.
+The table records dated evidence, including the 2026-11-24 GO. It is not a list of open gates.
 
 | Claim | Evidence | Scope |
 | --- | --- | --- |
@@ -103,6 +103,16 @@ The table is dated evidence behind the 2026-11-24 GO, not a list of open gates.
 | **User-confirmed** overlapped reads (2026-11-27) | Live synthetic run of `t3/optimize-drive-load-save`: open 5 s, save of 3 changes 8 s. Release then reopen confirmed persistence. After a tab closed without releasing, a second tab reopened the folder through the recovery flow in nearly the time of a regular open. | One synthetic folder. Device, exact head SHA, backup and restore were not recorded or exercised. |
 
 **Deployment** must be checked independently: verify the served source stamp and generated Google configuration. Branch-source Pages publication can omit those generated assets, and CI success alone does not prove a usable configured deployment. The [Nov 23 verification update](SECURITY_AND_COST_REVIEW.md#november-23-verification-update) records one checked build.
+
+### v1.0.0 owner acceptance
+
+**User-confirmed, 2026-12-30.** The owner has used the current deployed app for about a week. Normal CSV imports across all tracked accounts, review of every flagged transaction, save, close, and reopen worked. The owner reports no outstanding review items or unresolved functional problems. Month-end balance entry is planned ordinary use, not a completed test. The precise served commit, devices, and individual test dates were not recorded. This is practical owner acceptance of the normal workflow, not a fresh synthetic test suite.
+
+The owner is the sole intended user. Prior accepted manual checks and current applicable automated evidence can satisfy unchanged requirements. Do not demand a repeat of completed acceptance work or cosmetic review without evidence of a defect or a change that affects it. The exact-device matrix, dedicated multi-provider synthetic journey, and unexercised planning cases were not reported as freshly completed. Retain those limitations and use focused verification if a relevant fault or change warrants it.
+
+**User-confirmed, 2026-12-31.** The owner exported an encrypted backup, restored it into a separate empty folder, opened the restored copy, and verified its data. This satisfies the requested post-PR 115 restore check. The exact build and device were not recorded.
+
+**Open engineering checks.** The owner found duplicate outgoing transfers after overlapping CSV imports on 2026-12-31. PR 117 adds a conservative SoFi overlap review and explicit duplicate resolution. The owner verified four duplicate repairs survived save and reopen on a restored copy. A wider export revealed a further duplicate with a dash versus bullet in its SoFi transfer description. The candidate now recognizes that narrow variant for review and explicit duplicate resolution. Verify this last case on the served candidate before release. Required CI on its final head, served build/configuration verification, Pages source and zero-cost posture still need confirmation before tagging. Do not claim those checks have passed until verified. No new application feature or broad polish pass is required. The owner will merge and tag only after the acceptance record and release checks are satisfactory.
 
 ## Authorization and data boundaries
 
