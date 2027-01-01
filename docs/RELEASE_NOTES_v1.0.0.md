@@ -15,7 +15,7 @@
 - **Storage and portability.** New folders and restores use **lean ledger v1** (gzipped lean records, a 5,000,000-byte stored limit, a 32 MiB record limit, and newest-transition audit on open and backup). Existing **full-snapshot v1** folders remain supported. Portable encrypted backup (AES-256-GCM with PBKDF2-HMAC-SHA-256) and fresh-empty-folder restore are included.
 - **Privacy and diagnostics.** Use Google Drive `drive.file` scope with designated-account pinning, folder-title data-class selection (`synthetic` versus private), allowlisted diagnostics, and a zero-recurring-cost static GitHub Pages architecture.
 
-A possible SoFi overlap with a changed provider Type goes to source review. Activity detail can resolve a confirmed duplicate without discarding either source observation or the retained transaction's existing transfer link.
+A possible SoFi overlap with a changed provider Type or a changed dash or bullet in a transfer description goes to source review. Activity detail can resolve a confirmed duplicate without discarding either source observation or the retained transaction's existing transfer link.
 
 ## Storage compatibility note
 

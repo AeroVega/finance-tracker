@@ -2813,3 +2813,17 @@ test('detail duplicate control retains the chosen transaction through save and r
  assert.equal(getEffectiveActivities(h.modelSession.ledger).filter(a=>a.active).length,1);
  await h.click('release-ledger');assert.equal(h.get('duplicate-keep').children.length,0);
 });
+test('Activity detail offers a same-reference SoFi transfer with a different separator',async()=>{
+ const first=replayRow(0,{sourceDescription:'To Savings - 9876',normalizedDescription:'to savings - 9876',sourceAction:'Transfer'});
+ const second=replayRow(1,{sourceDescription:'To Savings \u2022 9876',normalizedDescription:'to savings \u2022 9876',sourceAction:'Transfer'});
+ const {ledger}=replayFixture(2,[first,second]);
+ const h=await workspacePage({ledger});await h.click('open-ledger');await h.choose('month-filter','');
+ await h.navigate('#transactions');await h.search('To Savings');
+ assert.equal(records(h).length,2);
+ await records(h)[0].children.at(-1).children[0].click();
+ assert.equal(h.get('duplicate-panel').hidden,false);
+ const target=h.get('duplicate-keep').children.find(option=>option.value).value;
+ await h.choose('duplicate-keep',target);await h.click('merge-duplicate');
+ assert.equal(getEffectiveActivities(h.modelSession.ledger).filter(a=>a.active).length,1);
+ assert.equal(h.modelSession.ledger.observations.every(o=>o.activityId===target),true);
+});

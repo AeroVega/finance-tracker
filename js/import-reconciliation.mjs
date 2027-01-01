@@ -34,6 +34,24 @@ export function isCalendarDate(value) {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+// SoFi has used a dash and a bullet as separators before the same numeric
+// account reference. Keep all other text and digits significant. This key
+// can only suggest explicit review; it never changes stored source text.
+function sofiTransferDescriptionKey(description) {
+  if (typeof description !== "string") return null;
+  const match = /^(to|from) (checking|savings)\s*[-\u2010\u2011\u2013\u2014\u2022\u00b7\u25cf]\s*(\d+)$/i.exec(description.trim());
+  return match ? match[1].toLowerCase() + " " + match[2].toLowerCase() + " " + match[3] : null;
+}
+
+export function sameDuplicateDescription(a, b) {
+  const left = a.normalizedDescription ?? a.sourceDescription;
+  const right = b.normalizedDescription ?? b.sourceDescription;
+  if (left === right) return true;
+  if (a.institutionId !== "sofi" || b.institutionId !== "sofi") return false;
+  const key = sofiTransferDescriptionKey(left);
+  return key !== null && key === sofiTransferDescriptionKey(right);
+}
+
 export function sameComposite(a, b) {
   return a.institutionId === b.institutionId &&
     a.accountId === b.accountId &&
@@ -226,14 +244,15 @@ export function reconcileImport({
   };
   let compositeIndex = null;
   // SoFi's Type is provider metadata, not a stable transaction ID. A changed
-  // Type on an otherwise identical row opens review rather than adding money.
+  // Type or an observed transfer separator change opens review rather than adding money.
   const sofiOverlap = institutionId === "sofi" && sourceFormat === "sofi-csv-v1";
   const sofiVisibleIndex = new Map();
   const sofiVisibleKey = activity => {
     const fields = compositeFields(activity).slice(0, -1);
     if (!fields.every(field => typeof field === "string")) return null;
     const amount = decimalKey(activity);
-    return amount === null ? null : JSON.stringify([...fields, amount]);
+    const key = sofiTransferDescriptionKey(fields[4]);
+    return amount === null ? null : JSON.stringify([...fields.slice(0,4), key === null ? ["literal", fields[4]] : ["transfer", key], amount]);
   };
   const compositeBucket = (activity, create) => {
     let node = compositeIndex;
@@ -298,7 +317,7 @@ export function reconcileImport({
       if (decimal !== null) amountBucket(bucket, decimalMoney, decimal, true).set(evidence.activityId, evidence);
     }
   };
-  const compositeCandidatesByRow = new Map(), candidateUseCounts = new Map(), changedTypeRows = new Set();
+  const compositeCandidatesByRow = new Map(), candidateUseCounts = new Map(), possibleOverlapRows = new Set();
   for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
     const row = rows[rowIndex];
     if (!row || row.valid === false || row.sourceRecordId || row.reversalOfActivityId ||
@@ -319,7 +338,7 @@ export function reconcileImport({
     if (!candidates.size && sofiOverlap) {
       const possible = sofiVisibleIndex.get(sofiVisibleKey(incoming));
       if (possible?.size) {
-        changedTypeRows.add(rowIndex);
+        possibleOverlapRows.add(rowIndex);
         for (const id of possible) {
           candidates.add(id);
           if (candidates.size === 2) break;
@@ -430,7 +449,7 @@ export function reconcileImport({
       if (candidates.size === 1) {
         const [candidateId] = candidates;
         const active = activeActivityById.get(candidateId);
-        if (!changedTypeRows.has(rowIndex) && candidateUseCounts.get(candidateId) === 1 && !compositeGroupNode(incoming, false)?.has(ambiguousGroupMarker) &&
+        if (!possibleOverlapRows.has(rowIndex) && candidateUseCounts.get(candidateId) === 1 && !compositeGroupNode(incoming, false)?.has(ambiguousGroupMarker) &&
             exactSignedDecimal(incoming) !== null &&
             active && samePostingEvidence(active, incoming)) {
           match = active;

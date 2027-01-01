@@ -6,7 +6,7 @@ import { validatePlanningEvents } from './planning-contract.mjs';
 import { validateCategoryEvents } from './category-catalog.mjs';
 import { validateRuleEvents, legacyRuleBoundaries } from './rule-catalog.mjs';
 import { canonicalizeJcs } from './transaction-protocol.mjs';
-import { parseMoney, reconcileImport, isCalendarDate, exactSignedDecimal, sameComposite } from './import-reconciliation.mjs';
+import { parseMoney, reconcileImport, isCalendarDate, exactSignedDecimal, sameComposite, sameDuplicateDescription } from './import-reconciliation.mjs';
 
 const collections = { accounts:'accountId', imports:'importRunId', observations:'observationId', activities:'activityId', events:'eventId', reviewDecisions:'reviewDecisionId' };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -490,7 +490,7 @@ export function duplicateActivityCandidates(ledger, duplicateActivityId) {
   if(ledger.events.some(e=>(e.activityId===duplicateActivityId&&!['classification','transfer-account'].includes(e.eventType))||
     e.originalActivityId===duplicateActivityId||e.counterpartyActivityId===duplicateActivityId)) return [];
   const sameVisible=(a,b)=>a.accountId===b.accountId&&a.institutionId===b.institutionId&&a.currency===b.currency&&
-    a.effectiveDate===b.effectiveDate&&(a.normalizedDescription??a.sourceDescription)===(b.normalizedDescription??b.sourceDescription)&&
+    a.effectiveDate===b.effectiveDate&&sameDuplicateDescription(a,b)&&
     exactSignedDecimal(a)!==null&&exactSignedDecimal(b)!==null&&compare(exactSignedDecimal(a),exactSignedDecimal(b))===0;
   if(observations.some(o=>!sameVisible(o.candidate,duplicate))) return [];
   return activities.filter(a=>a.active&&a.activityId!==duplicateActivityId&&a.lifecycleStatus==='posted'&&

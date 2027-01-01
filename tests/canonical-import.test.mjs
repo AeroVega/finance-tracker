@@ -474,8 +474,8 @@ test('SoFi transfer overlap with a changed provider Type is reviewed, not duplic
 });
 test('confirmed duplicate repair keeps the linked transfer, accepted source history, and undo',async()=>{
  const {ledger,opt,accountId}=setup();
- const transfer=row({sourceDescription:'INVENTED TRANSFER',normalizedDescription:'invented transfer',sourceAction:'Transfer',amountText:'-321.00'});
- let next=prepareCanonicalImport(ledger,input(accountId,[transfer,{...transfer,rowOrdinal:2,physicalLine:3}]),opt).ledger;
+ const transfer=row({sourceDescription:'To Savings - 9876',normalizedDescription:'to savings - 9876',sourceAction:'Transfer',amountText:'-321.00'});
+ let next=prepareCanonicalImport(ledger,input(accountId,[transfer,{...transfer,rowOrdinal:2,physicalLine:3,sourceDescription:'To Savings \u2022 9876',normalizedDescription:'to savings \u2022 9876'}]),opt).ledger;
  const [keep,duplicate]=next.activities.map(a=>a.activityId);
  next=registerAccount(next,{institutionId:'wells-fargo',name:'Invented receiving account',currency:'USD',accountType:'checking'},opt);
  const intoAccount=next.accounts.at(-1).accountId;
@@ -528,4 +528,32 @@ test('parsed SoFi overlaps with changed Type retain row identity evidence and ge
  const pending=second.observations.find(o=>o.disposition==='review');
  assert.equal(pending.sourceFields.Type,'ACH debit');
  assert.equal(first.observations[0].sourceFields.Type,'Transfer');
+});
+test('SoFi transfer separator variants enter review without collapsing a different account reference or purchase',async()=>{
+ const {ledger,opt,accountId}=setup();
+ const parsed=async rows=>parseProviderCsv({sourceFormat:'sofi-csv-v1',bytes:new TextEncoder().encode('Date,Description,Type,Amount,Current balance,Status\n'+rows.join('\n'))});
+ const first=prepareCanonicalImport(ledger,{...input(accountId),parsed:await parsed(['2026-01-15,To Savings - 9876,Transfer,-321.00,1000.00,Posted','2026-01-15,INVENTED SHOP - 9876,Card purchase,-15.00,985.00,Posted'])},opt).ledger;
+ const second=prepareCanonicalImport(first,{...input(accountId),parsed:await parsed(['2026-01-15,To Savings \u2022 9876,Transfer,-321.00,1000.00,Posted','2026-01-15,To Savings \u2022 9875,Transfer,-321.00,679.00,Posted','2026-01-15,From Savings \u2022 9876,Transfer,-321.00,358.00,Posted','2026-01-15,INVENTED SHOP \u2022 9876,Card purchase,-15.00,343.00,Posted'])},opt).ledger;
+ assert.equal(second.imports.at(-1).counts.review,1);
+ assert.equal(second.imports.at(-1).counts.created,3);
+ assert.equal(second.observations[2].disposition,'review');
+ const resolved=applyReviewDecision(second,{observationId:second.observations[2].observationId,action:'match',activityId:first.activities[0].activityId,rationale:'Invented same transfer'},opt);
+ assert.equal(resolved.observations[2].candidate.sourceDescription,'To Savings \u2022 9876');
+ assert.equal(resolved.activities[0].sourceDescription,'To Savings - 9876');
+ const third=prepareCanonicalImport(resolved,{...input(accountId),parsed:await parsed(['2026-01-15,To Savings \u2022 9876,Transfer,-321.00,1000.00,Posted'])},opt).ledger;
+ assert.equal(third.activities.length,resolved.activities.length);
+ assert.equal(third.observations.at(-1).activityId,first.activities[0].activityId);
+});
+test('existing SoFi separator duplicate can be repaired without allowing different references',async()=>{
+ const {ledger,opt,accountId}=setup();
+ const rows=['To Savings - 9876','To Savings \u2022 9876','To Savings \u2022 9875'].map((sourceDescription,i)=>row({rowOrdinal:i+1,physicalLine:i+2,sourceDescription,normalizedDescription:sourceDescription.toLowerCase(),sourceAction:'Transfer',amountText:'-321.00'}));
+ const next=prepareCanonicalImport(ledger,input(accountId,rows),opt).ledger;
+ const [keep,duplicate,other]=next.activities.map(a=>a.activityId);
+ const {mergeDuplicateActivity,duplicateActivityCandidates}=await import('../js/canonical-import.mjs');
+ assert.deepEqual(duplicateActivityCandidates(next,duplicate).map(a=>a.activityId),[keep]);
+ assert.throws(()=>mergeDuplicateActivity(next,{duplicateActivityId:duplicate,keepActivityId:other,rationale:'Wrong reference'},opt),/invalid-review/);
+ const repaired=mergeDuplicateActivity(next,{duplicateActivityId:duplicate,keepActivityId:keep,rationale:'Confirmed invented reference'},opt);
+ assert.equal(repaired.observations[1].activityId,keep);
+ assert.equal(getEffectiveActivities(repaired).find(a=>a.activityId===duplicate).active,false);
+ assert.equal(getEffectiveActivities(repaired).find(a=>a.activityId===other).active,true);
 });
